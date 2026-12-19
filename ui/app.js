@@ -108,6 +108,8 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     if (state.mouseBattery) renderMouseBattery(state.mouseBattery);
     if (state.headsetBattery) renderHeadsetBattery(state.headsetBattery);
     if (state.bloodyStatus) renderBloodyUI(state.bloodyStatus);
+    if (state.motospeedStatus) renderMotospeedUI(state.motospeedStatus);
+    updateMotospeedLabels();
     if (state.audioDevices.length) {
       renderAudioDevices(state.audioDevices);
       renderPreferredHeadsetOptions(state.audioDevices);
@@ -139,11 +141,15 @@ const state = {
   presets: [],
   presence: {
     tuf_connected: false,
+    motospeed_connected: false,
+    motospeed_model: "",
     mouse_connected: false,
     bloody_connected: false,
     headset_name: null,
   },
   systemModel: null,
+  motospeedStatus: null,
+  motospeedDirection: 0,
   mouse: null,
   mouseLoadedOnce: false,
   mouseButtons: [],
@@ -458,7 +464,9 @@ document.querySelectorAll(".dev-tile").forEach((btn) => {
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     const target = btn.dataset.tab;
-    $(`tab-${target}`).classList.add("active");
+    const panel = $(`tab-${target}`) || $(`panel-${target}`);
+    if (panel) panel.classList.add("active");
+    if (target === "motospeed") loadMotospeedStatus();
     if (target === "mouse" && !state.mouseLoadedOnce) loadMouseStatus(false);
     if (target === "bloody") loadBloodyStatus();
     if (target === "audio" || target === "settings") loadAudioDevices();
@@ -978,6 +986,147 @@ $("btnApplyMouseDpi").addEventListener("click", async () => {
   }
 });
 
+// --- Motospeed / EVision USB HID RGB Keyboard ---
+const MOTO_BRIGHTNESS_LABELS = [null, "25%", "50%", "75%", "100%"];
+
+function motoBrightnessText(level) {
+  const clamped = Math.max(0, Math.min(4, Math.round(Number(level) || 0)));
+  if (clamped === 0) return t("moto_brightness_off");
+  return MOTO_BRIGHTNESS_LABELS[clamped] || "100%";
+}
+
+function motoUiSpeedToHw(uiSpeed) {
+  const clamped = Math.max(0, Math.min(5, Math.round(Number(uiSpeed) || 0)));
+  return 5 - clamped;
+}
+
+function motoHwSpeedToUi(hwSpeed) {
+  const clamped = Math.max(0, Math.min(5, Math.round(Number(hwSpeed) || 0)));
+  return 5 - clamped;
+}
+
+function motoSpeedText(uiSpeed) {
+  const clamped = Math.max(0, Math.min(5, Math.round(Number(uiSpeed) || 0)));
+  const step = clamped + 1;
+  if (clamped === 0) return t("moto_speed_slowest");
+  if (clamped === 5) return t("moto_speed_fastest");
+  return t("moto_speed_value", { step });
+}
+
+function updateMotospeedLabels() {
+  const brightEl = $("motoBrightness");
+  const speedEl = $("motoSpeed");
+  const colorEl = $("motoColor");
+  const randomEl = $("motoRandomColor");
+  if (!brightEl || !speedEl || !colorEl || !randomEl) return;
+
+  $("lblMotoBrightness").textContent = motoBrightnessText(brightEl.value);
+  $("lblMotoSpeed").textContent = motoSpeedText(speedEl.value);
+  $("lblMotoHex").textContent = String(colorEl.value || "#ff6400").toUpperCase();
+  const controls = $("motoColorControls");
+  if (controls) {
+    controls.classList.toggle("is-random", Boolean(randomEl.checked));
+  }
+}
+
+function renderMotospeedUI(st) {
+  if (!st) return;
+  state.motospeedStatus = st;
+  const connected = Boolean(st.connected);
+  const modelName = st.model_name || t("moto_tile_default");
+
+  $("dotMotospeed").classList.toggle("online", connected);
+  $("motoModelTitle").textContent = modelName;
+  $("lblMotospeedTile").textContent = modelName.slice(0, 18);
+  $("motoVidPid").textContent = st.vid_pid || "—";
+  $("badgeMotospeed").textContent = connected
+    ? t("moto_connected")
+    : t("moto_disconnected");
+  $("badgeMotospeed").classList.toggle("online", connected);
+
+  const cfg = st.config;
+  if (cfg) {
+    if (cfg.mode) $("motoMode").value = cfg.mode;
+    if (cfg.color) {
+      $("motoColor").value = rgbToHex(cfg.color).toLowerCase();
+    }
+    if (cfg.brightness !== undefined && cfg.brightness !== null) {
+      $("motoBrightness").value = String(Math.max(0, Math.min(4, Number(cfg.brightness) || 0)));
+    }
+    if (cfg.speed !== undefined && cfg.speed !== null) {
+      $("motoSpeed").value = String(motoHwSpeedToUi(cfg.speed));
+    }
+    const dir = Number(cfg.direction) === 1 ? 1 : 0;
+    state.motospeedDirection = dir;
+    setActiveInGroup("motoDirection", dir);
+    $("motoRandomColor").checked = Boolean(cfg.random_color);
+  }
+  updateMotospeedLabels();
+}
+
+async function loadMotospeedStatus() {
+  try {
+    const st = await invoke("get_motospeed_status");
+    renderMotospeedUI(st);
+  } catch (err) {
+    showToast(t("toast_moto_error", { err }));
+  }
+}
+
+$("btnMotoRefresh").addEventListener("click", loadMotospeedStatus);
+$("motoBrightness").addEventListener("input", updateMotospeedLabels);
+$("motoSpeed").addEventListener("input", updateMotospeedLabels);
+$("motoColor").addEventListener("input", () => {
+  $("motoRandomColor").checked = false;
+  updateMotospeedLabels();
+});
+$("motoRandomColor").addEventListener("change", updateMotospeedLabels);
+
+document.querySelectorAll("#motoSwatches .moto-swatch").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const hex = btn.dataset.hex;
+    if (!hex) return;
+    $("motoColor").value = hex.toLowerCase();
+    $("motoRandomColor").checked = false;
+    updateMotospeedLabels();
+  });
+});
+
+document.querySelectorAll("#motoDirection button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const dir = Number(btn.dataset.val) === 1 ? 1 : 0;
+    state.motospeedDirection = dir;
+    setActiveInGroup("motoDirection", dir);
+  });
+});
+
+$("btnMotoApply").addEventListener("click", async () => {
+  const rgb = hexToRgb($("motoColor").value) || { r: 255, g: 100, b: 0 };
+  const mode = $("motoMode").value;
+  const brightness = Math.max(0, Math.min(4, Number($("motoBrightness").value) || 0));
+  const speed = motoUiSpeedToHw($("motoSpeed").value);
+  const direction = state.motospeedDirection === 1 ? 1 : 0;
+  const randomColor = Boolean($("motoRandomColor").checked);
+  try {
+    const applied = await invoke("apply_motospeed_rgb", {
+      mode,
+      r: rgb.r,
+      g: rgb.g,
+      b: rgb.b,
+      brightness,
+      speed,
+      direction,
+      randomColor,
+    });
+    if (applied && state.motospeedStatus) {
+      state.motospeedStatus.config = applied;
+    }
+    showToast(t("toast_moto_applied"));
+  } catch (err) {
+    showToast(t("toast_moto_error", { err }));
+  }
+});
+
 // --- A4Tech Bloody Mouse ---
 function renderBloodyUI(st) {
   state.bloodyStatus = st;
@@ -1446,6 +1595,16 @@ function syncPresenceUI(presence) {
     document.querySelector('.dev-tile[data-tab="keyboard"]').click();
   }
 
+  const motoConnected = Boolean(presence.motospeed_connected);
+  $("dotMotospeed").classList.toggle("online", motoConnected);
+  const motoName = presence.motospeed_model || t("moto_tile_default");
+  $("lblMotospeedTile").textContent = motoName.slice(0, 18);
+  const hideMoto = state.hideDisconnected && !motoConnected;
+  $("navMotospeed").classList.toggle("hidden", hideMoto);
+  if (hideMoto && $("panel-motospeed").classList.contains("active")) {
+    document.querySelector('.dev-tile[data-tab="keyboard"]').click();
+  }
+
   $("dotBloody").classList.toggle("online", Boolean(presence.bloody_connected));
   const hideBloody = state.hideDisconnected && !presence.bloody_connected;
   $("tileBloody").classList.toggle("hidden", hideBloody);
@@ -1662,6 +1821,8 @@ async function init() {
     state.mouseBattery = overview.mouse_battery || null;
     state.presence = {
       tuf_connected: overview.tuf_connected,
+      motospeed_connected: Boolean(overview.motospeed_connected),
+      motospeed_model: overview.motospeed_model || "",
       mouse_connected: overview.mouse_connected,
       bloody_connected: overview.bloody_connected,
       headset_name: overview.headset_name,
@@ -1710,6 +1871,11 @@ async function init() {
     renderSystemModel(state.systemModel);
     syncPresenceUI(state.presence);
     updateAccentUI();
+    updateMotospeedLabels();
+    if (!overview.tuf_connected && overview.motospeed_connected) {
+      const motoNav = $("navMotospeed");
+      if (motoNav) motoNav.click();
+    }
     renderPresets();
     renderHotkeyStatus(state.hotkeyStatus);
     if (state.headsetBattery) renderHeadsetBattery(state.headsetBattery);

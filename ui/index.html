@@ -30,6 +30,15 @@
           <span class="led-dot" id="dotTuf" aria-hidden="true"></span>
         </button>
 
+        <button type="button" class="dev-tile hidden" id="navMotospeed" data-tab="motospeed">
+          <span class="dev-ico" aria-hidden="true">⌨</span>
+          <span class="dev-meta">
+            <strong id="lblMotospeedTile" data-i18n="moto_tile_default">Motospeed / EVision</strong>
+            <small data-i18n="moto_tile_sub">USB HID RGB</small>
+          </span>
+          <span class="led-dot" id="dotMotospeed" aria-hidden="true"></span>
+        </button>
+
         <button type="button" class="dev-tile hidden" id="tileMouse" data-tab="mouse">
           <span class="dev-ico" aria-hidden="true">🖱</span>
           <span class="dev-meta">
@@ -277,6 +286,107 @@
               </div>
             </div>
           </aside>
+        </div>
+      </section>
+
+      <!-- TAB 1B: MOTOSPEED / EVISION USB HID RGB KEYBOARD -->
+      <section class="tab-panel" id="panel-motospeed">
+        <div class="sub-header">
+          <div>
+            <h2><span id="motoModelTitle" data-i18n="moto_tile_default">Motospeed / EVision</span> <span class="model-tag" id="motoVidPid">0C45 / 320F</span></h2>
+            <span class="stage-status" id="badgeMotospeed" data-i18n="moto_searching">Searching for device...</span>
+          </div>
+          <button type="button" class="f-btn ghost" id="btnMotoRefresh" data-i18n="refresh_btn" aria-label="Refresh Motospeed keyboard status" data-i18n-aria-label="moto_refresh_aria">↻ Refresh</button>
+        </div>
+
+        <div class="fusion-panel">
+          <div class="panel-title" data-i18n="moto_panel_title">MOTOSPEED / EVISION USB HID RGB KEYBOARD</div>
+
+          <div class="grid-2">
+            <div class="slider-block">
+              <div class="slider-head"><label for="motoMode" data-i18n="moto_mode_label">EFFECT / MODE</label></div>
+              <select id="motoMode">
+                <option value="static" data-i18n="moto_mode_static">Static</option>
+                <option value="breathing" data-i18n="moto_mode_breathing">Breathing</option>
+                <option value="spectrum" data-i18n="moto_mode_spectrum">Spectrum Cycle</option>
+                <option value="wave_short" data-i18n="moto_mode_wave_short">Wave (Short)</option>
+                <option value="wave_long" data-i18n="moto_mode_wave_long">Wave (Long)</option>
+                <option value="wheel" data-i18n="moto_mode_wheel">Color Wheel</option>
+                <option value="reactive" data-i18n="moto_mode_reactive">Reactive (Keypress)</option>
+                <option value="ripple" data-i18n="moto_mode_ripple">Ripple</option>
+                <option value="reactive_line" data-i18n="moto_mode_reactive_line">Reactive Line</option>
+                <option value="starlight_fast" data-i18n="moto_mode_starlight_fast">Starlight Fast</option>
+                <option value="blooming" data-i18n="moto_mode_blooming">Blooming</option>
+                <option value="rainbow_vertical" data-i18n="moto_mode_rainbow_vertical">Rainbow Vertical</option>
+                <option value="hurricane" data-i18n="moto_mode_hurricane">Hurricane</option>
+                <option value="visor" data-i18n="moto_mode_visor">Visor</option>
+                <option value="rainbow_circle" data-i18n="moto_mode_rainbow_circle">Rainbow Circle</option>
+              </select>
+
+              <div class="slider-block" style="margin-top:8px">
+                <div class="slider-head"><span data-i18n="moto_direction_label">WAVE DIRECTION</span></div>
+                <div class="segmented" id="motoDirection" role="group" aria-label="Wave direction" data-i18n-aria-label="moto_direction_label">
+                  <button type="button" class="seg-btn active" data-val="0" data-i18n="moto_direction_right">Right →</button>
+                  <button type="button" class="seg-btn" data-val="1" data-i18n="moto_direction_left">← Left</button>
+                </div>
+              </div>
+
+              <label class="f-check" style="margin-top:8px">
+                <input type="checkbox" id="motoRandomColor" />
+                <span data-i18n="moto_random_color">Rainbow / Random color</span>
+              </label>
+            </div>
+
+            <div class="moto-color-controls" id="motoColorControls">
+              <div class="slider-block">
+                <div class="slider-head"><label for="motoColor" data-i18n="moto_color_label">COLOR</label><strong id="lblMotoHex">#FF6400</strong></div>
+                <input type="color" id="motoColor" value="#ff6400" class="color-native" aria-label="Keyboard RGB color" data-i18n-aria-label="moto_color_aria" />
+              </div>
+
+              <div class="swatches" id="motoSwatches">
+                <button type="button" class="swatch moto-swatch" data-hex="#FF1844" style="--sw:#FF1844" title="Red" data-i18n-title="moto_swatch_red" aria-label="Red" data-i18n-aria-label="moto_swatch_red"></button>
+                <button type="button" class="swatch moto-swatch" data-hex="#FF6400" style="--sw:#FF6400" title="Orange" data-i18n-title="moto_swatch_orange" aria-label="Orange" data-i18n-aria-label="moto_swatch_orange"></button>
+                <button type="button" class="swatch moto-swatch" data-hex="#FFB000" style="--sw:#FFB000" title="Amber" data-i18n-title="moto_swatch_amber" aria-label="Amber" data-i18n-aria-label="moto_swatch_amber"></button>
+                <button type="button" class="swatch moto-swatch" data-hex="#10FF84" style="--sw:#10FF84" title="Green" data-i18n-title="moto_swatch_green" aria-label="Green" data-i18n-aria-label="moto_swatch_green"></button>
+                <button type="button" class="swatch moto-swatch" data-hex="#00E5FF" style="--sw:#00E5FF" title="Cyan" data-i18n-title="moto_swatch_cyan" aria-label="Cyan" data-i18n-aria-label="moto_swatch_cyan"></button>
+                <button type="button" class="swatch moto-swatch" data-hex="#2563EB" style="--sw:#2563EB" title="Blue" data-i18n-title="moto_swatch_blue" aria-label="Blue" data-i18n-aria-label="moto_swatch_blue"></button>
+                <button type="button" class="swatch moto-swatch" data-hex="#A855F7" style="--sw:#A855F7" title="Purple" data-i18n-title="moto_swatch_purple" aria-label="Purple" data-i18n-aria-label="moto_swatch_purple"></button>
+                <button type="button" class="swatch moto-swatch" data-hex="#FFFFFF" style="--sw:#FFFFFF" title="White" data-i18n-title="moto_swatch_white" aria-label="White" data-i18n-aria-label="moto_swatch_white"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-top:4px">
+            <div class="slider-block">
+              <div class="slider-head">
+                <label for="motoBrightness" data-i18n="moto_brightness_label">BRIGHTNESS</label>
+                <strong id="lblMotoBrightness">100%</strong>
+              </div>
+              <input type="range" id="motoBrightness" min="0" max="4" step="1" value="4" aria-label="Keyboard RGB brightness" data-i18n-aria-label="moto_brightness_aria" />
+              <div class="moto-scale-labels" aria-hidden="true">
+                <span data-i18n="moto_brightness_off">Off</span>
+                <span>25%</span>
+                <span>50%</span>
+                <span>75%</span>
+                <span>100%</span>
+              </div>
+            </div>
+
+            <div class="slider-block">
+              <div class="slider-head">
+                <label for="motoSpeed" data-i18n="moto_speed_label">EFFECT SPEED</label>
+                <strong id="lblMotoSpeed">4/6</strong>
+              </div>
+              <input type="range" id="motoSpeed" min="0" max="5" step="1" value="3" aria-label="Keyboard RGB effect speed" data-i18n-aria-label="moto_speed_aria" />
+              <div class="moto-scale-labels" aria-hidden="true">
+                <span data-i18n="moto_speed_slow">Slow</span>
+                <span data-i18n="moto_speed_fast">Fast</span>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="f-btn primary full" id="btnMotoApply" data-i18n="moto_apply_btn">APPLY TO KEYBOARD</button>
+          <p class="muted-text" data-i18n="moto_note">Supports EVision-based USB RGB keyboards (VID 0x0C45 / 0x320F, UsagePage 0xFF1C). Sinowealth (0x258A) devices are intentionally excluded for hardware safety.</p>
         </div>
       </section>
 

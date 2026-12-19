@@ -3,6 +3,7 @@ pub mod attack_shark;
 pub mod audio;
 pub mod battery;
 pub mod bloody;
+pub mod motospeed;
 pub mod openrgb;
 pub mod system;
 pub mod usb_headset;

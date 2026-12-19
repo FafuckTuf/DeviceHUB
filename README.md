@@ -16,7 +16,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ---
 
-### What it can do right now (v0.6.0)
+### What it can do right now (v0.6.1)
 
 #### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
@@ -55,6 +55,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 | Device / Subsystem | Status | Notes |
 | --- | --- | --- |
 | ASUS TUF Laptop Keyboard (`\\.\ATKACPI`) | Verified on hardware | Direct Win32 `DeviceIoControl` RGB, brightness & power states |
+| Motospeed / EVision USB RGB Keyboards (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Verified by OpenRGB protocol spec / tests; hardware check pending | 15 EVision lighting modes, color/random, brightness (`0–4`), speed (`0–5`), direction; Sinowealth `0x258A` intentionally excluded for safety |
 | Attack Shark X11 (`VID 0x1D57`) | Verified on hardware | USB HID DPI, polling, buttons, lighting & battery |
 | Attack Shark X6 / X3 / X3 Max / M3 | Verified by spec/code | Shared PAW3311/HID report protocol |
 | A4Tech Bloody (`VID 0x09DA`) | Verified by spec/code | Feature Report `0x07` backlight control (`A70/A80/A90/V/R/AL/J`) |
@@ -96,7 +97,7 @@ The project is actively evolving! Planned future updates include:
 
 ---
 
-### Что уже умеет программа (v0.6.0)
+### Что уже умеет программа (v0.6.1)
 
 #### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
@@ -135,6 +136,7 @@ The project is actively evolving! Planned future updates include:
 | Устройство / подсистема | Статус | Примечание |
 | --- | --- | --- |
 | Клавиатура ASUS TUF (`\\.\ATKACPI`) | Проверено на железе | Прямой Win32 `DeviceIoControl` (цвет, яркость, режимы питания) |
+| USB RGB клавиатуры Motospeed / EVision (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Проверено по спецификации OpenRGB / тестам; ожидает проверки на железе | 15 режимов подсветки EVision, цвет/случайный, яркость (`0–4`), скорость (`0–5`), направление; Sinowealth `0x258A` намеренно исключён ради безопасности |
 | Attack Shark X11 (`VID 0x1D57`) | Проверено на железе | USB HID DPI, polling rate, кнопки, подсветка и заряд |
 | Attack Shark X6 / X3 / X3 Max / M3 | Проверено по спецификации/коду | Общий протокол PAW3311 / HID-отчётов |
 | A4Tech Bloody (`VID 0x09DA`) | Проверено по спецификации/коду | Управление подсветкой через Feature Report `0x07` |

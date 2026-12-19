@@ -5,6 +5,16 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-19
+
+### Added
+- Native **Motospeed / EVision USB HID RGB Keyboard** support (`src-tauri/src/backends/motospeed.rs`) targeting `VID 0x0C45` / `0x320F` (`UsagePage 0xFF1C`) with 15 EVision lighting modes, RGB color, rainbow/random color toggle, brightness (`0–4`), speed (`0–5`), and direction (`0`/`1`). Sinowealth (`0x258A`) devices are intentionally excluded for hardware safety.
+- Two new Tauri IPC commands: `get_motospeed_status` and `apply_motospeed_rgb` (36 commands total), plus `motospeed_connected` and `motospeed_model` fields in `get_overview` and `get_presence`.
+- Dedicated Motospeed nav tile (`#navMotospeed`, auto-hidden until connected and auto-selected on startup when ASUS TUF is unavailable) and control panel (`#panel-motospeed`) with inverted speed slider (sliding right = faster), quick color swatches, and full UA / RU / EN localization (51 new i18n keys, 327 total).
+
+### Changed
+- Updated hardware verification tables in `README.md` (EN/RU) to document Motospeed / EVision status honestly as verified by OpenRGB protocol spec / tests with hardware verification pending.
+
 ## [0.6.0] - 2026-12-19
 
 ### Added

@@ -1,6 +1,6 @@
 [package]
 name = "device-hub"
-version = "0.6.0"
+version = "0.6.1"
 description = "Lightweight Rust + Tauri RGB & peripheral control hub for ASUS TUF, Attack Shark, A4Tech Bloody, 2.4GHz/BT Headsets, Windows Audio, and OpenRGB"
 authors = ["DeviceHUB Contributors"]
 license = "GPL-3.0-only"

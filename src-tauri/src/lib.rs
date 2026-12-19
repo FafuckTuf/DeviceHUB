@@ -793,6 +793,8 @@ pub fn run() {
             commands::apply_mouse_buttons,
             commands::get_bloody_status,
             commands::set_bloody_brightness,
+            commands::get_motospeed_status,
+            commands::apply_motospeed_rgb,
             commands::set_autostart,
             commands::check_updates,
             commands::install_ota_update,

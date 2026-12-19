@@ -10,6 +10,9 @@ use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
 use crate::backends::bloody::{BloodyController, BloodyStatus};
+use crate::backends::motospeed::{
+    mode_to_byte as motospeed_mode_to_byte, MotospeedConfig, MotospeedController, MotospeedStatus,
+};
 use crate::backends::openrgb::{OpenRgbClient, OpenRgbStatus};
 use crate::backends::system::{
     battery_percent_to_color, check_github_updates, detect_system_model,
@@ -357,6 +360,8 @@ pub struct HardwareOverview {
     pub tuf_connected: bool,
     pub mouse_connected: bool,
     pub bloody_connected: bool,
+    pub motospeed_connected: bool,
+    pub motospeed_model: String,
     pub headset_name: Option<String>,
     pub headset_battery: HeadsetBatteryInfo,
     pub mouse_battery: MouseBatteryInfo,
@@ -370,6 +375,8 @@ pub struct DevicePresence {
     pub tuf_connected: bool,
     pub mouse_connected: bool,
     pub bloody_connected: bool,
+    pub motospeed_connected: bool,
+    pub motospeed_model: String,
     pub headset_name: Option<String>,
 }
 
@@ -526,18 +533,29 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
     let preferred_headset_id = cfg.preferred_headset_id.clone();
     let pref_for_thread = preferred_headset_id.clone();
 
-    let (tuf_connected, bloody_connected, headset_name, autostart_enabled, system_model) =
-        tauri::async_runtime::spawn_blocking(move || {
-            let tuf = AsusTufController::new().is_connected();
-            let bloody = BloodyController::new().is_connected();
-            let hs = active_headset_name(pref_for_thread.as_deref());
-            let auto = is_autostart_enabled();
-            let model = detect_system_model();
-            (tuf, bloody, hs, auto, model)
-        })
-        .await
-        .map_err(|e| e.to_string())?;
+    let (
+        tuf_connected,
+        bloody_connected,
+        motospeed_info,
+        headset_name,
+        autostart_enabled,
+        system_model,
+    ) = tauri::async_runtime::spawn_blocking(move || {
+        let tuf = AsusTufController::new().is_connected();
+        let bloody = BloodyController::new().is_connected();
+        let motospeed = MotospeedController::new().detected_device_info();
+        let hs = active_headset_name(pref_for_thread.as_deref());
+        let auto = is_autostart_enabled();
+        let model = detect_system_model();
+        (tuf, bloody, motospeed, hs, auto, model)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
 
+    let (motospeed_connected, motospeed_model) = match motospeed_info {
+        Some((model, _)) => (true, model),
+        None => (false, String::new()),
+    };
     let mouse_connected = batt.mouse.connected;
     Ok(HardwareOverview {
         app_version: APP_VERSION.into(),
@@ -546,6 +564,8 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
         tuf_connected,
         mouse_connected,
         bloody_connected,
+        motospeed_connected,
+        motospeed_model,
         headset_name,
         headset_battery: batt.headset,
         mouse_battery: batt.mouse,
@@ -559,11 +579,20 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
 #[tauri::command]
 pub async fn get_presence(state: State<'_, AppState>) -> Result<DevicePresence, String> {
     let preferred = lock_unpoisoned(&state.config).preferred_headset_id.clone();
-    tauri::async_runtime::spawn_blocking(move || DevicePresence {
-        tuf_connected: AsusTufController::new().is_connected(),
-        mouse_connected: AttackSharkController::new().is_connected(),
-        bloody_connected: BloodyController::new().is_connected(),
-        headset_name: active_headset_name(preferred.as_deref()),
+    tauri::async_runtime::spawn_blocking(move || {
+        let (motospeed_connected, motospeed_model) =
+            match MotospeedController::new().detected_device_info() {
+                Some((model, _)) => (true, model),
+                None => (false, String::new()),
+            };
+        DevicePresence {
+            tuf_connected: AsusTufController::new().is_connected(),
+            mouse_connected: AttackSharkController::new().is_connected(),
+            bloody_connected: BloodyController::new().is_connected(),
+            motospeed_connected,
+            motospeed_model,
+            headset_name: active_headset_name(preferred.as_deref()),
+        }
     })
     .await
     .map_err(|e| e.to_string())
@@ -944,6 +973,67 @@ pub async fn set_bloody_brightness(level: u8) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn get_motospeed_status(state: State<'_, AppState>) -> Result<MotospeedStatus, String> {
+    let config = lock_unpoisoned(&state.config).motospeed.clone();
+    let info = tauri::async_runtime::spawn_blocking(move || {
+        MotospeedController::new().detected_device_info()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let (connected, model_name, vid_pid) = match info {
+        Some((name, id)) => (true, name, id),
+        None => (false, String::new(), String::new()),
+    };
+
+    Ok(MotospeedStatus {
+        connected,
+        model_name,
+        vid_pid,
+        config,
+    })
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn apply_motospeed_rgb(
+    state: State<'_, AppState>,
+    mode: String,
+    r: u8,
+    g: u8,
+    b: u8,
+    brightness: u8,
+    speed: u8,
+    direction: u8,
+    random_color: bool,
+) -> Result<MotospeedConfig, String> {
+    motospeed_mode_to_byte(&mode)?;
+    let applied = MotospeedConfig {
+        mode,
+        color: RgbColor::new(r, g, b),
+        brightness: brightness.min(4),
+        speed: speed.min(5),
+        direction: direction.min(1),
+        random_color,
+    };
+
+    let hw_cfg = applied.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        MotospeedController::new().apply_lighting(&hw_cfg)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.motospeed = applied.clone();
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(applied)
+}
+
+#[tauri::command]
 pub async fn set_autostart(enabled: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || set_autostart_enabled(enabled))
         .await
@@ -1069,7 +1159,7 @@ pub async fn sync_all_rgb(
     color2: Option<RgbColor>,
     effect: RgbEffect,
 ) -> Result<SyncResult, String> {
-    let (kb, host, port, saved_mouse_lighting, cfg_snapshot) = {
+    let (kb, host, port, saved_mouse_lighting, saved_motospeed, cfg_snapshot) = {
         let mut cfg = lock_unpoisoned(&state.config);
         let c2 = color2.unwrap_or(cfg.keyboard.color2);
         cfg.keyboard.color = color;
@@ -1084,13 +1174,14 @@ pub async fn sync_all_rgb(
             cfg.openrgb_host.clone(),
             cfg.openrgb_port,
             cfg.mouse.lighting.clone(),
+            cfg.motospeed.clone(),
             cfg.clone(),
         )
     };
     state.schedule_save(cfg_snapshot);
 
     let engine = state.dual_engine.clone();
-    let (tuf_res, mouse_ok, updated_mouse_lighting, openrgb_count, mut details) =
+    let (tuf_res, mouse_ok, updated_mouse_lighting, updated_motospeed, openrgb_count, mut details) =
         tauri::async_runtime::spawn_blocking(move || {
             let tuf_res = apply_keyboard_config(&engine, &kb);
 
@@ -1140,6 +1231,45 @@ pub async fn sync_all_rgb(
                 }
             } else {
                 (false, None)
+            };
+
+            let motospeed = MotospeedController::new();
+            let updated_motospeed = if let Some((ms_label, _)) = motospeed.detected_device_info() {
+                let ms_mode = match effect {
+                    RgbEffect::Breathing | RgbEffect::DualPulse | RgbEffect::AudioReactive => {
+                        "breathing"
+                    }
+                    RgbEffect::BatteryLevel => {
+                        if batt_pct <= 20 || (batt_plugged && batt_pct < 100) {
+                            "breathing"
+                        } else {
+                            "static"
+                        }
+                    }
+                    RgbEffect::ColorCycle | RgbEffect::DualFade | RgbEffect::Strobe => "spectrum",
+                    RgbEffect::Static => "static",
+                };
+                let ms_color = if effect == RgbEffect::BatteryLevel {
+                    batt_color
+                } else {
+                    color
+                };
+                let mut mscfg = saved_motospeed;
+                mscfg.mode = ms_mode.into();
+                mscfg.color = ms_color;
+                match motospeed.apply_lighting(&mscfg) {
+                    Ok(()) => {
+                        details.push(format!("{ms_label}: synced"));
+                        Some(mscfg)
+                    }
+                    Err(e) => {
+                        log::warn!("SYNC ALL failed for {ms_label}: {e}");
+                        details.push(format!("{ms_label}: {e}"));
+                        None
+                    }
+                }
+            } else {
+                None
             };
 
             let openrgb_count = if effect == RgbEffect::BatteryLevel {
@@ -1203,6 +1333,7 @@ pub async fn sync_all_rgb(
                 tuf_res,
                 mouse_ok,
                 updated_mouse_lighting,
+                updated_motospeed,
                 openrgb_count,
                 details,
             )
@@ -1210,10 +1341,15 @@ pub async fn sync_all_rgb(
         .await
         .map_err(|e| e.to_string())?;
 
-    if let Some(mcfg) = updated_mouse_lighting {
+    if updated_mouse_lighting.is_some() || updated_motospeed.is_some() {
         let cfg_snapshot = {
             let mut cfg = lock_unpoisoned(&state.config);
-            cfg.mouse.lighting = mcfg;
+            if let Some(mcfg) = updated_mouse_lighting {
+                cfg.mouse.lighting = mcfg;
+            }
+            if let Some(mscfg) = updated_motospeed {
+                cfg.motospeed = mscfg;
+            }
             cfg.clone()
         };
         state.schedule_save(cfg_snapshot);

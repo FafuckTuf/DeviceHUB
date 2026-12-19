@@ -1,6 +1,7 @@
 use crate::backends::attack_shark::{
     default_button_bindings, MouseButtonBinding, MouseDpiConfig, MouseLightingConfig,
 };
+use crate::backends::motospeed::MotospeedConfig;
 use crate::traits::{RgbColor, RgbEffect, RgbSpeed};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -133,6 +134,8 @@ pub struct AppConfig {
     pub theme: String, // "fusion", "cyber", "crimson", "violet"
     #[serde(default)]
     pub mouse: SavedMouseConfig,
+    #[serde(default)]
+    pub motospeed: MotospeedConfig,
     #[serde(default = "default_last_nonzero_brightness")]
     pub last_nonzero_brightness: u8,
     #[serde(default)]
@@ -314,6 +317,7 @@ impl Default for AppConfig {
             language: "uk".into(),
             theme: "fusion".into(),
             mouse: SavedMouseConfig::default(),
+            motospeed: MotospeedConfig::default(),
             last_nonzero_brightness: 100,
             preferred_headset_id: None,
         }

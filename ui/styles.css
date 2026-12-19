@@ -1064,6 +1064,24 @@ a:focus-visible,
   }
 }
 
+.moto-color-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: opacity 0.16s ease;
+}
+
+.moto-color-controls.is-random {
+  opacity: 0.55;
+}
+
+.moto-scale-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+}
+
 .hidden {
   display: none !important;
 }
