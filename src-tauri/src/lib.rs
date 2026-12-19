@@ -410,6 +410,8 @@ pub fn run() {
             commands::apply_mouse_polling,
             commands::get_mouse_buttons,
             commands::apply_mouse_buttons,
+            commands::get_bloody_status,
+            commands::set_bloody_brightness,
             commands::set_autostart,
             commands::check_updates,
             commands::open_release_url,

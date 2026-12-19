@@ -7,6 +7,7 @@ use crate::backends::audio::{AudioController, AudioDeviceInfo};
 use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
+use crate::backends::bloody::{BloodyController, BloodyStatus};
 use crate::backends::openrgb::{OpenRgbClient, OpenRgbStatus};
 use crate::backends::system::{
     battery_percent_to_color, check_github_updates, get_laptop_battery_status,
@@ -202,6 +203,7 @@ pub struct HardwareOverview {
     pub autostart_enabled: bool,
     pub tuf_connected: bool,
     pub mouse_connected: bool,
+    pub bloody_connected: bool,
     pub headset_name: Option<String>,
     pub headset_battery: HeadsetBatteryInfo,
     pub mouse_battery: MouseBatteryInfo,
@@ -241,16 +243,17 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
     let headset_battery = state.headset_battery.lock().unwrap().clone();
     let mouse_battery = state.mouse_battery.lock().unwrap().clone();
 
-    let (tuf_connected, headset_name, autostart_enabled) =
+    let (tuf_connected, bloody_connected, headset_name, autostart_enabled) =
         tauri::async_runtime::spawn_blocking(move || {
             let tuf = AsusTufController::new().is_connected();
+            let bloody = BloodyController::new().is_connected();
             let hs = AudioController::new().list_devices().ok().and_then(|list| {
                 list.into_iter()
                     .find(|d| d.kind == "output" && d.is_headset_match)
                     .map(|d| d.name)
             });
             let auto = is_autostart_enabled();
-            (tuf, hs, auto)
+            (tuf, bloody, hs, auto)
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -261,6 +264,7 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
         autostart_enabled,
         tuf_connected,
         mouse_connected,
+        bloody_connected,
         headset_name,
         headset_battery,
         mouse_battery,
@@ -455,6 +459,20 @@ pub async fn apply_mouse_buttons(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_bloody_status() -> Result<BloodyStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || BloodyController::new().read_status())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_bloody_brightness(level: u8) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || BloodyController::new().set_brightness(level))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

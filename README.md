@@ -14,7 +14,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ---
 
-### What it can do right now (v0.2.4)
+### What it can do right now (v0.3.0)
 
 #### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
@@ -27,7 +27,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 - **Power states, Autostart, Auto-Update & Global Hotkeys**: 1-click **Start with Windows**, built-in **GitHub update checker**, backlight power states (`Awake / Boot / Sleep / Shutdown`), and global hotkeys `Ctrl + Alt + ↑ / ↓` (±10%) and `Ctrl + Alt + L` (toggle On/Off).
 
 #### 2. Gaming Mice — Attack Shark Series & Universal Support
-- Native USB HID support for the **Attack Shark** family (**X11, X6, X3, X3 Max, M3** and other Beken/PAW3311-based models over 2.4GHz wireless and USB-C wired — no vendor bloatware needed).
+- Native USB HID support for the **Attack Shark** family (**X11, X6, X3, X3 Max, M3**) and **all A4Tech Bloody mice** (`VID 0x09DA`: **A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S**, etc. — backlight control without Bloody 7).
 - Plus **universal RGB mouse support** for other brands via the built-in **OpenRGB SDK** client and modular Rust driver traits.
 - **6 DPI stages (50–26,000 DPI)** with individual stage colors.
 - **Sensor & performance**: Polling Rate (`125 / 250 / 500 / 1000 Hz`), Lift-Off Distance (`1 / 2 / 3 mm`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 ms`), and sleep timers.
@@ -77,7 +77,7 @@ The project is actively evolving! Planned future updates include:
 
 ---
 
-### Что уже умеет программа (v0.2.4)
+### Что уже умеет программа (v0.3.0)
 
 #### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
@@ -90,7 +90,7 @@ The project is actively evolving! Planned future updates include:
 - **Автозапуск, автопроверка обновлений и хоткеи**: **автозапуск вместе с Windows** в один клик, **проверка обновлений с GitHub**, режимы питания (`Awake / Boot / Sleep / Shutdown`) и глобальные хоткеи `Ctrl + Alt + ↑ / ↓` (±10%) и `Ctrl + Alt + L` (вкл/выкл).
 
 #### 2. Игровые мышки (вся линейка Attack Shark + другие бренды)
-- Нативная работа по USB HID со всей линейкой **Attack Shark** (**X11, X6, X3, X3 Max, M3** и совместимые модели на базе Beken/PAW3311 по 2.4GHz и USB-C) — без тяжёлого фирменного софта.
+- Нативная работа по USB HID со всей линейкой **Attack Shark** (**X11, X6, X3, X3 Max, M3**) и **всеми мышками A4Tech Bloody** (`VID 0x09DA`: **A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S** и др.) — без тяжёлого фирменного софта Bloody 7.
 - Поддержка **любых других RGB-мышек** (Logitech, Razer, HyperX, SteelSeries, Ajazz и др.) через встроенный **OpenRGB SDK** и модульную систему драйверов.
 - **6 уровней DPI (от 50 до 26 000 DPI)** с индивидуальным цветом под каждый уровень.
 - **Тонкая настройка сенсора**: Polling Rate (`125 / 250 / 500 / 1000 Гц`), высота отрыва LOD (`1 / 2 / 3 мм`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 мс`) и таймеры сна.

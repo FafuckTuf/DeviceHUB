@@ -1,6 +1,6 @@
 [package]
 name = "asuslight-hub"
-version = "0.2.4"
+version = "0.3.0"
 description = "Lightweight Rust + Tauri RGB & peripheral control hub for ASUS TUF, Attack Shark X11, Windows Audio, and OpenRGB"
 authors = ["ASUSlightHub Contributors"]
 license = "GPL-3.0-only"

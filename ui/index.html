@@ -33,13 +33,22 @@
           <span class="led-dot" id="dotTuf"></span>
         </button>
 
-        <button class="dev-tile" id="tileMouse" data-tab="mouse">
+        <button class="dev-tile hidden" id="tileMouse" data-tab="mouse">
           <span class="dev-ico">🖱</span>
           <span class="dev-meta">
-            <strong>Attack Shark X11</strong>
+            <strong>Attack Shark</strong>
             <small id="lblMouseTileSub">USB HID</small>
           </span>
           <span class="led-dot" id="dotMouse"></span>
+        </button>
+
+        <button class="dev-tile hidden" id="tileBloody" data-tab="bloody">
+          <span class="dev-ico">🩸</span>
+          <span class="dev-meta">
+            <strong id="lblBloodyTile">A4Tech Bloody</strong>
+            <small>USB HID 09DA</small>
+          </span>
+          <span class="led-dot" id="dotBloody"></span>
         </button>
 
         <button class="dev-tile" id="tileAudio" data-tab="audio">
@@ -386,6 +395,34 @@
         </div>
       </section>
 
+      <!-- TAB 2B: A4TECH BLOODY MICE (ALL MODELS VID 0x09DA) -->
+      <section class="tab-panel" id="tab-bloody">
+        <div class="sub-header">
+          <div>
+            <h2><span id="bloodyModelTitle">A4Tech Bloody</span> <span class="model-tag" id="bloodyPidTag">VID 09DA</span></h2>
+            <span class="stage-status" id="badgeBloody">Пошук пристрою...</span>
+          </div>
+          <button class="f-btn ghost" id="btnRefreshBloody">↻ Оновити</button>
+        </div>
+
+        <div class="fusion-panel">
+          <div class="panel-title" data-i18n="bloody_led_title">ПІДСВІТКА МИШКИ A4TECH BLOODY (A80 / A70 / A90 / V / R / AL / J)</div>
+          <div class="slider-block">
+            <div class="slider-head">
+              <span data-i18n="bloody_bright_lbl">ЯСКРАВІСТЬ ПІДСВІТКИ (REPORT 0x07)</span>
+              <strong id="lblBloodyBright">100%</strong>
+            </div>
+            <div class="segmented" id="bloodyBrightGroup">
+              <button class="seg-btn" data-val="0">Off (0%)</button>
+              <button class="seg-btn" data-val="1">Low (33%)</button>
+              <button class="seg-btn" data-val="2">Medium (66%)</button>
+              <button class="seg-btn active" data-val="3">High (100%)</button>
+            </div>
+          </div>
+          <p class="muted-text" data-i18n="bloody_note">Підтримуються всі дротові та бездротові мишки A4Tech Bloody (VID 0x09DA: A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S тощо) напряму через USB HID без фірмового ПЗ Bloody 7.</p>
+        </div>
+      </section>
+
       <!-- TAB 3: ONIKUMA GT808 & AUDIO -->
       <section class="tab-panel" id="tab-audio">
         <div class="sub-header">
@@ -466,7 +503,7 @@
           <div class="mini-head">
             <span class="panel-title" style="margin:0" data-i18n="settings_title">НАЛАШТУВАННЯ ASUSLIGHTHUB</span>
             <div class="inline-form">
-              <span class="model-tag" id="lblAppVersion">v0.2.4</span>
+              <span class="model-tag" id="lblAppVersion">v0.3.0</span>
               <button class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Перевірити оновлення</button>
               <button class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="download_update">Завантажити</button>
             </div>

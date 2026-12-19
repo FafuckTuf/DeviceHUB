@@ -26,6 +26,9 @@ const I18N = {
     pref_min_tray_sub: "0% навантаження на CPU у фоні та активні хоткеї яскравості",
     pref_restore: "Відновлювати підсвітку при запуску",
     pref_restore_sub: "Автоматично застосовує активний профіль після старту",
+    bloody_led_title: "ПІДСВІТКА МИШКИ A4TECH BLOODY (A80 / A70 / A90 / V / R / AL / J)",
+    bloody_bright_lbl: "ЯСКРАВІСТЬ ПІДСВІТКИ (REPORT 0x07)",
+    bloody_note: "Підтримуються всі мишки A4Tech Bloody (VID 0x09DA: A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S тощо) напряму через USB HID без фірмового ПЗ Bloody 7.",
   },
   ru: {
     fx_dual_pulse: "Пульс 2 цветов",
@@ -51,6 +54,9 @@ const I18N = {
     pref_min_tray_sub: "0% нагрузки на CPU в фоне и активные хоткеи яркости",
     pref_restore: "Восстанавливать подсветку при запуске",
     pref_restore_sub: "Автоматически применяет активный профиль после старта",
+    bloody_led_title: "ПОДСВЕТКА МЫШКИ A4TECH BLOODY (A80 / A70 / A90 / V / R / AL / J)",
+    bloody_bright_lbl: "ЯРКОСТЬ ПОДСВЕТКИ (REPORT 0x07)",
+    bloody_note: "Поддерживаются все мышки A4Tech Bloody (VID 0x09DA: A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S и др.) напрямую через USB HID без фирменного ПО Bloody 7.",
   },
   en: {
     fx_dual_pulse: "2-Color Pulse",
@@ -76,6 +82,9 @@ const I18N = {
     pref_min_tray_sub: "0% idle CPU usage in background with active global hotkeys",
     pref_restore: "Restore lighting on startup",
     pref_restore_sub: "Automatically applies your active RGB profile on launch",
+    bloody_led_title: "A4TECH BLOODY MOUSE LIGHTING (A80 / A70 / A90 / V / R / AL / J)",
+    bloody_bright_lbl: "BACKLIGHT BRIGHTNESS (REPORT 0x07)",
+    bloody_note: "Supports all A4Tech Bloody mice (VID 0x09DA: A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S, etc.) natively over USB HID without Bloody 7 software.",
   },
 };
 
@@ -347,6 +356,7 @@ document.querySelectorAll(".dev-tile").forEach((btn) => {
     btn.classList.add("active");
     $(`tab-${btn.dataset.tab}`).classList.add("active");
     if (btn.dataset.tab === "mouse" && !state.mouse) loadMouseStatus();
+    if (btn.dataset.tab === "bloody") loadBloodyStatus();
     if (btn.dataset.tab === "audio") loadAudioDevices();
   });
 });
@@ -747,6 +757,41 @@ $("btnApplyMouseDpi").addEventListener("click", async () => {
   }
 });
 
+// --- A4Tech Bloody Mouse ---
+async function loadBloodyStatus() {
+  try {
+    const st = await invoke("get_bloody_status");
+    $("dotBloody").classList.toggle("online", st.connected);
+    $("bloodyModelTitle").textContent = st.model || "A4Tech Bloody";
+    $("lblBloodyTile").textContent = (st.model || "A4Tech Bloody").slice(0, 16);
+    $("bloodyPidTag").textContent = st.pid_hex || "VID 09DA";
+    $("badgeBloody").textContent = st.connected ? "Підключено (USB HID)" : "Не підключена";
+    $("badgeBloody").classList.toggle("online", st.connected);
+    if (st.brightness !== null && st.brightness !== undefined) {
+      setActiveInGroup("bloodyBrightGroup", st.brightness);
+      $("lblBloodyBright").textContent = `${[0, 33, 66, 100][st.brightness] ?? 100}%`;
+    }
+  } catch (err) {
+    showToast(`Помилка Bloody: ${err}`);
+  }
+}
+
+$("btnRefreshBloody").addEventListener("click", loadBloodyStatus);
+
+document.querySelectorAll("#bloodyBrightGroup button").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const level = Number(btn.dataset.val);
+    setActiveInGroup("bloodyBrightGroup", level);
+    $("lblBloodyBright").textContent = `${[0, 33, 66, 100][level] ?? 100}%`;
+    try {
+      await invoke("set_bloody_brightness", { level });
+      showToast(`Bloody підсвітка: ${[0, 33, 66, 100][level]}%`);
+    } catch (err) {
+      showToast(`Помилка Bloody: ${err}`);
+    }
+  });
+});
+
 // --- Audio ---
 async function loadAudioDevices() {
   try {
@@ -954,6 +999,13 @@ function syncDeviceTiles(overview) {
   const hideMouse = state.hideDisconnected && !overview.mouse_connected;
   $("tileMouse").classList.toggle("hidden", hideMouse);
   if (hideMouse && $("tab-mouse").classList.contains("active")) {
+    document.querySelector('.dev-tile[data-tab="keyboard"]').click();
+  }
+
+  $("dotBloody").classList.toggle("online", Boolean(overview.bloody_connected));
+  const hideBloody = state.hideDisconnected && !overview.bloody_connected;
+  $("tileBloody").classList.toggle("hidden", hideBloody);
+  if (hideBloody && $("tab-bloody").classList.contains("active")) {
     document.querySelector('.dev-tile[data-tab="keyboard"]').click();
   }
 
