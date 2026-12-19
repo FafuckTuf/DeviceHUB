@@ -319,7 +319,7 @@ impl OpenRgbClient {
     fn connect_and_handshake(host: &str, port: u16) -> Result<(TcpStream, u32), String> {
         let mut stream = Self::connect(host, port)?;
         let proto = Self::negotiate_protocol(&mut stream);
-        if let Err(e) = Self::send_packet(&mut stream, 0, PKT_SET_CLIENT_NAME, b"ASUSlightHub\0") {
+        if let Err(e) = Self::send_packet(&mut stream, 0, PKT_SET_CLIENT_NAME, b"DeviceHUB\0") {
             log::warn!("OpenRGB SET_CLIENT_NAME failed: {e}");
         }
         Ok((stream, proto))

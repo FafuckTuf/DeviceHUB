@@ -3,19 +3,21 @@ const { listen } = window.__TAURI__.event;
 
 // Minimal embedded English fallback used only if fetching ./i18n/<lang>.json fails
 const FALLBACK_I18N = {
-  app_title: "ASUSlightHub — RGB Fusion Control",
+  app_title: "DeviceHUB — RGB & Peripheral Control",
   refresh_btn: "↻ Refresh",
   preferred_headset_auto: "Auto",
   hotkey_active: "Active",
   hotkey_conflict: "Busy / Conflict",
   mouse_from_cache: "Cached",
+  audio_batt_charging: "Charging ⚡",
   toast_error: "Error: {err}",
   toast_prefs_saved: "Settings saved",
   toast_init_error: "Initialization error: {err}",
 };
 
 const VALID_LANGS = new Set(["uk", "ru", "en"]);
-const LANG_OVERRIDE_KEY = "asuslighthub_lang_explicit";
+const LANG_OVERRIDE_KEY = "devicehub_lang_explicit";
+const LEGACY_LANG_OVERRIDE_KEY = "asuslighthub_lang_explicit";
 const PRESENCE_POLL_MS = 6000;
 const WHEEL_APPLY_THROTTLE_MS = 80;
 
@@ -49,7 +51,9 @@ async function loadTranslations(lang) {
 function detectInitialLanguage(cfgLanguage) {
   let explicit = false;
   try {
-    explicit = localStorage.getItem(LANG_OVERRIDE_KEY) === "1";
+    explicit =
+      localStorage.getItem(LANG_OVERRIDE_KEY) === "1" ||
+      localStorage.getItem(LEGACY_LANG_OVERRIDE_KEY) === "1";
   } catch (_) {}
 
   if (explicit && VALID_LANGS.has(cfgLanguage)) {
@@ -1200,19 +1204,32 @@ function renderHeadsetBattery(info) {
   const sub = $("lblAudioTileSub");
   if (info.detected && info.percent !== null && info.percent !== undefined) {
     const dev = info.device_name || t("audio_header_default");
-    badge.textContent = `🔋 ${info.percent}%`;
-    sub.textContent = t("audio_tile_sub_bt", { percent: info.percent });
+    const isChg = Boolean(info.is_charging);
+    const chgIcon = isChg ? " ⚡" : "";
+    const connType =
+      info.connection_type || (info.source === "usb_hid" ? "2.4GHz USB HID" : "Bluetooth");
+    badge.textContent = `🔋 ${info.percent}%${chgIcon}`;
+    sub.textContent = t("audio_tile_sub_bt", {
+      percent: info.percent,
+      conn: connType,
+      chg: chgIcon,
+    });
     const devStrong = document.createElement("strong");
     devStrong.textContent = dev;
     const pctStrong = document.createElement("strong");
-    pctStrong.style.color = info.percent <= 20 ? "var(--danger)" : "var(--ok)";
+    pctStrong.style.color = info.percent <= 20 && !isChg ? "var(--danger)" : "var(--ok)";
     pctStrong.textContent = `${info.percent}%`;
-    status.replaceChildren(
+    const parts = [
       devStrong,
       document.createTextNode(t("audio_batt_charge_word")),
       pctStrong,
-      document.createTextNode(t("audio_batt_detail_suffix"))
-    );
+    ];
+    if (isChg) {
+      parts.push(document.createTextNode(` (${t("audio_batt_charging")})`));
+    }
+    parts.push(document.createTextNode(` · ${connType}`));
+    parts.push(document.createTextNode(t("audio_batt_detail_suffix")));
+    status.replaceChildren(...parts);
   } else {
     badge.textContent = t("audio_batt_no_data");
     sub.textContent = t("audio_tile_sub_wasapi");

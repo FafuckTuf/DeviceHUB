@@ -1,9 +1,22 @@
 # Changelog
 
-All notable changes to **ASUSlightHub** are documented in this file.
+All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.6.0] - 2026-12-19
+
+### Added
+- Native **2.4 GHz USB HID headset battery** backend (`src-tauri/src/backends/usb_headset.rs`) supporting SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer, and standard HID Battery devices, including `connection_type` and `is_charging` reporting.
+- Automatic one-time migration from `%APPDATA%\ASUSlightHub\config.json` to `%APPDATA%\DeviceHUB\config.json` (never overwrites an existing DeviceHUB config).
+- DeviceHUB image brand logo (`ui/logo.png`) rendered cleanly in the top bar.
+
+### Changed
+- Rebranded application from **ASUSlightHub** to **DeviceHUB** across Cargo package/binary/lib (`device-hub`, `DeviceHUB.exe`, `device_hub_lib`), Tauri config (`io.github.devicehub`), single-instance mutex (`Local\DeviceHUB_SingleInstance_v1`), logs (`%APPDATA%\DeviceHUB\logs\devicehub.log`), Windows Run autostart entry, tray menus, notifications, UI, i18n (`uk`, `ru`, `en`), release workflow, and docs.
+- Updated OTA validator and asset matcher to allow both `FafuckTuf/DeviceHUB` and legacy `FafuckTuf/ASUSlightHub` URLs, preferring `DeviceHUB.exe` / `DeviceHUB.exe.sha256` with fallback to legacy `ASUSlightHub.exe` assets.
+- Updated autostart management to remove legacy `ASUSlightHub` Run entries when enabling/disabling `DeviceHUB` autostart, and extended OTA artifact cleanup to remove both `DeviceHUB_ota_*` and legacy `ASUSlightHub_ota_*` files.
+- Updated headset battery UI and i18n strings (UA/RU/EN) to document both Bluetooth and 2.4 GHz USB HID support and display connection type and charging indicator (`⚡`).
 
 ## [0.5.0] - 2026-12-19
 

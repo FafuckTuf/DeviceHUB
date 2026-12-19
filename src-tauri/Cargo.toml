@@ -1,17 +1,17 @@
 [package]
-name = "asuslight-hub"
-version = "0.5.0"
-description = "Lightweight Rust + Tauri RGB & peripheral control hub for ASUS TUF, Attack Shark, A4Tech Bloody, Windows Audio, and OpenRGB"
-authors = ["ASUSlightHub Contributors"]
+name = "device-hub"
+version = "0.6.0"
+description = "Lightweight Rust + Tauri RGB & peripheral control hub for ASUS TUF, Attack Shark, A4Tech Bloody, 2.4GHz/BT Headsets, Windows Audio, and OpenRGB"
+authors = ["DeviceHUB Contributors"]
 license = "GPL-3.0-only"
 edition = "2021"
 
 [[bin]]
-name = "ASUSlightHub"
+name = "DeviceHUB"
 path = "src/main.rs"
 
 [lib]
-name = "asuslight_hub_lib"
+name = "device_hub_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]

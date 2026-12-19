@@ -503,15 +503,15 @@ fn validate_preset(
 fn localized_low_battery_test_copy(language: &str, threshold: u8) -> (&'static str, String) {
     match language {
         "en" => (
-            "ASUSlightHub — Low Headset Battery",
+            "DeviceHUB — Low Headset Battery",
             format!("Test notification: headset battery is below {threshold}%. Please charge it!"),
         ),
         "ru" => (
-            "ASUSlightHub — Низкий заряд гарнитуры",
+            "DeviceHUB — Низкий заряд гарнитуры",
             format!("Тестовое уведомление: заряд гарнитуры ниже {threshold}%. Подключите зарядку!"),
         ),
         _ => (
-            "ASUSlightHub — Низький заряд гарнітури",
+            "DeviceHUB — Низький заряд гарнітури",
             format!("Тестове сповіщення: заряд гарнітури нижче {threshold}%. Підключіть зарядку!"),
         ),
     }

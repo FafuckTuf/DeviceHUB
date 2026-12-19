@@ -9,8 +9,8 @@ mod single_instance {
         FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
     };
 
-    const MUTEX_NAME: PCWSTR = w!("Local\\ASUSlightHub_SingleInstance_v1");
-    const WINDOW_TITLE: PCWSTR = w!("ASUSlightHub — RGB & Peripheral Control");
+    const MUTEX_NAME: PCWSTR = w!("Local\\DeviceHUB_SingleInstance_v1");
+    const WINDOW_TITLE: PCWSTR = w!("DeviceHUB — RGB & Peripheral Control");
 
     pub struct SingleInstanceGuard(HANDLE);
 
@@ -68,5 +68,5 @@ fn main() {
         None => return,
     };
 
-    asuslight_hub_lib::run()
+    device_hub_lib::run()
 }

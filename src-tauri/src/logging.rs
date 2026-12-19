@@ -6,16 +6,16 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_LOG_BYTES: u64 = 1_048_576; // 1 MB
-const LOG_FILE_NAME: &str = "asuslighthub.log";
-const LOG_BACKUP_NAME: &str = "asuslighthub.1.log";
+const LOG_FILE_NAME: &str = "devicehub.log";
+const LOG_BACKUP_NAME: &str = "devicehub.1.log";
 
 static LOGGER: OnceLock<FileLogger> = OnceLock::new();
 
-/// Returns `%APPDATA%\ASUSlightHub\logs` (falling back to `%TEMP%\ASUSlightHub\logs`).
+/// Returns `%APPDATA%\DeviceHUB\logs` (falling back to `%TEMP%\DeviceHUB\logs`).
 pub fn logs_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("ASUSlightHub")
+        .join("DeviceHUB")
         .join("logs")
 }
 
@@ -162,7 +162,7 @@ mod tests {
     fn rotates_log_when_exceeding_max_size() {
         let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "asuslighthub_log_rotate_test_{}_{}",
+            "devicehub_log_rotate_test_{}_{}",
             std::process::id(),
             seq
         ));
