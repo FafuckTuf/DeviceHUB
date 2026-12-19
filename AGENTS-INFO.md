@@ -1,15 +1,15 @@
-# AGENTS-INFO.md — Технический справочник DeviceHUB v0.6.1
+# AGENTS-INFO.md — Технический справочник DeviceHUB v0.7.0
 
-> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.6.1** (ранее **ASUSlightHub**).
+> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.7.0** (ранее **ASUSlightHub**).
 
 ---
 
-## 1. Общая сводка проекта (Snapshot v0.6.1)
+## 1. Общая сводка проекта (Snapshot v0.7.0)
 
 | Параметр | Значение |
 |---|---|
 | Название / crate | `DeviceHUB` (`device-hub` / lib `device_hub_lib`) |
-| Версия | `0.6.1` (единственный источник: `src-tauri/Cargo.toml`) |
+| Версия | `0.7.0` (единственный источник: `src-tauri/Cargo.toml`) |
 | Платформа | **Windows-only** (Win32 ACPI, SetupAPI, WASAPI, Registry, USB HID) |
 | Стек | Rust (`edition = "2021"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера) |
 | Лицензия | `GPL-3.0-only` |
@@ -34,7 +34,7 @@
 ### Cargo (`src-tauri/Cargo.toml`)
 - **Build dependency**: `tauri-build = "2"` (features: `[]`).
 - **Core dependencies**:
-  - `tauri = "2"` (features: `["tray-icon", "image-png"]`)
+  - `tauri = "2"` (features: `["tray-icon"]`; unused `image-png` removed in v0.7.0)
   - `tauri-plugin-global-shortcut = "2"`
   - `serde = "1"` (features: `["derive"]`)
   - `serde_json = "1"`
@@ -81,23 +81,24 @@
 ### Backend (Rust — `src-tauri/src/`)
 | Файл | Строк | Тесты | Назначение и ключевые символы |
 |---|---:|---:|---|
-| `src-tauri/src/main.rs` | 72 | 0 | Точка входа. Модуль `single_instance` (`SingleInstanceGuard`, `Local\DeviceHUB_SingleInstance_v1`, `acquire_or_focus_existing` с `FindWindowW`/`ShowWindow`/`SetForegroundWindow`), вызов `device_hub_lib::run()`. |
-| `src-tauri/src/lib.rs` | ~830 | 0 | Инициализация Tauri, `TrayMenuHandles`, локализация трея/уведомлений (`tr`, `format_low_battery_body`), глобальные хоткеи, фоновые потоки (мышь HID + гарнитура BT/USB HID), 3 треевых иконки (`main-tray`, `headset-batt-tray`, `mouse-batt-tray`), `invoke_handler!` (36 команд), flush/shutdown `ConfigSaver` на выходе. |
-| `src-tauri/src/logging.rs` | ~190 | 1 | `FileLogger` с ротацией на **1 MB** (`devicehub.log` → `devicehub.1.log`) в `%APPDATA%\DeviceHUB\logs`, `logs_dir()`, `init_logging()` + panic hook. |
-| `src-tauri/src/config.rs` | ~870 | 8 | `AppConfig`, `KeyboardConfig`, `TufPowerFlags`, `ColorPreset`, `SavedMouseConfig`, автомиграция `%APPDATA%\ASUSlightHub\config.json` → `%APPDATA%\DeviceHUB\config.json`, миграция v1→v2 яркости (`migrate_v1_brightness`), бэкап битого JSON (`*.bad-<ts>`), атомарная запись (`*.tmp` → `sync_all` → `rename`), `ConfigSaver` (coalescing debounce **500 ms**, `Box<AppConfig>` в `SaverMsg::Schedule`). |
-| `src-tauri/src/commands.rs` | ~1450 | 7 | `AppState`, `lock_unpoisoned`, `compute_hybrid_brightness`, `compute_dual_color`, `DualEffectEngine` (поток `dual-effect-engine`), `apply_keyboard_config`, shared-хелперы яркости, валидация DPI/пресетов и все **36** `#[tauri::command]`-эндпоинтов. |
-| `src-tauri/src/traits.rs` | 137 | 2 | Общие типы `RgbColor` (`lerp`, `scale`, `from_hex`, `to_hex`), `RgbEffect` (`is_software_dual`, `as_tuf_byte`), `RgbSpeed` (`as_tuf_byte`, `cycle_seconds`), трейт `RgbController: Send + Sync`. |
-| `src-tauri/src/tray_badge.rs` | 209 | 2 | Генератор 32×32 RGBA-иконок заряда (`render_battery_tray_icon`): пиксельный шрифт 5×7 для цифр `0–100`/`--`, бейдж `M`/`H` 5×5 (colorblind-friendly) и нижняя полоса цвета. |
-| `src-tauri/src/backends/mod.rs` | 9 | 0 | Реэкспорт 9 модулей бэкендов. |
+| `src-tauri/src/main.rs` | ~96 | 0 | Точка входа. Модуль `single_instance` (`SingleInstanceGuard`, `Local\DeviceHUB_SingleInstance_v1`, `acquire_or_focus_existing(after_ota)` с повтором до 50×100 ms при `--after-ota`), вызов `device_hub_lib::run()`. |
+| `src-tauri/src/lib.rs` | ~925 | 0 | Инициализация Tauri, `TrayMenuHandles` + `TrayRenderCache`, локализация трея/уведомлений через `Language`, глобальные хоткеи (`spawn_blocking`), фоновые потоки (мышь HID + гарнитура BT/USB HID), 3 треевых иконки с `TrayDeviceKind` и кэшем рендера (`main-tray`, `headset-batt-tray`, `mouse-batt-tray`), `invoke_handler!` (**39** команд), flush/shutdown `ConfigSaver` + `logging::flush_logs()` на выходе. |
+| `src-tauri/src/logging.rs` | ~283 | 2 | `FileLogger` с ротацией на **1 MB** (`devicehub.log` → `devicehub.1.log`) в `%APPDATA%\DeviceHUB\logs`, `logs_dir()`, `init_logging()` + panic hook, `flush_logs()`. |
+| `src-tauri/src/config.rs` | ~950 | 8 | `AppConfig`, `KeyboardConfig`, `TufPowerFlags`, `ColorPreset`, `SavedMouseConfig`, `language_enum()`, `theme_enum()`, автомиграция `%APPDATA%\ASUSlightHub\config.json` → `%APPDATA%\DeviceHUB\config.json`, миграция v1→v2 яркости (`migrate_v1_brightness`), бэкап битого JSON (`*.bad-<ts>`), атомарная запись (`*.tmp` → `sync_all` → `rename`), `ConfigSaver` (coalescing debounce **500 ms**, `Box<AppConfig>` в `SaverMsg::Schedule`). |
+| `src-tauri/src/commands.rs` | ~1760 | 7 | `AppState` (вкл. `keyboard_apply_lock`), `lock_unpoisoned`, `compute_hybrid_brightness`, `compute_dual_color`, `DualEffectEngine` (поток `dual-effect-engine`, `Acquire`/`Release`, skip `io_gate` без изменений, rate-limited warn 5s, sleep 1500ms в steady `BatteryLevel`), `apply_keyboard_config_serialized`, валидация `PollingRate::try_from`, DPI/пресетов и все **39** `#[tauri::command]`-эндпоинтов. |
+| `src-tauri/src/traits.rs` | 326 | 6 | Общие типы `RgbColor` (`lerp`, `scale`, ASCII-safe `from_hex`, `to_hex`), `RgbEffect` (`is_software_dual`, `as_tuf_byte`), `RgbSpeed` (`as_tuf_byte`, `cycle_seconds`), `Language`, `Theme`, `PollingRate` (`TryFrom<u16>`), `TrayDeviceKind`, трейт `RgbController: Send + Sync`. |
+| `src-tauri/src/tray_badge.rs` | 279 | 4 | Генератор 32×32 RGBA-иконок заряда (`render_battery_badge(percent, TrayDeviceKind)` + совместимый wrapper `render_battery_tray_icon`): пиксельный шрифт 5×7 для цифр `0–100`/`--`, бейдж `M`/`H` 5×5 (colorblind-friendly) и нижняя полоса цвета. |
+| `src-tauri/src/backends/mod.rs` | — | 0 | Реэкспорт 10 модулей бэкендов (включая `win_mouse`). |
 | `src-tauri/src/backends/asus_tuf.rs` | 199 | 0 | Нативный IOCTL-драйвер `\\.\ATKACPI` (`AsusTufController`, `AcpiHandle`, `ACPI_LOCK`). |
 | `src-tauri/src/backends/motospeed.rs` | — | — | Нативный USB HID драйвер клавиатур Motospeed / EVision (`VID 0x0C45` / `0x320F`, `UsagePage 0xFF1C`): 15 режимов EVision, цвет, random/rainbow, яркость (`0..=4`), скорость (`0..=5`, `0` = быстрее всего), направление (`0\|1`). Sinowealth (`0x258A`) намеренно исключён ради безопасности. |
 | `src-tauri/src/backends/attack_shark.rs` | 1264 | 13 | Нативный USB HID драйвер Attack Shark X11/X6/X3 (`VID 0x1D57`), `HID_CACHE`, `DPI_3311`, `quantize_dpi`, сборщики/парсеры Feature Reports `0x04`/`0x05`/`0x06`/`0x08`, grant `0xA0`, event `0x03`, `AttackSharkController`. |
 | `src-tauri/src/backends/bloody.rs` | 321 | 4 | Нативный USB HID драйвер A4Tech Bloody (`VID 0x09DA`), `HID_CACHE`, Feature Report `0x07` (72 байта), таблица `known_model_name`, `BloodyController`. |
 | `src-tauri/src/backends/audio.rs` | 572 | 2 | WASAPI-контроллер (`AudioController`), `ComGuard`, `CoTaskMemString`, определение гарнитуры по `PKEY_AudioEndpoint_FormFactor` + fallback-ключевым словам, `select_active_headset`, `!Send` `AudioPeakMeter`. |
-| `src-tauri/src/backends/battery.rs` | — | — | Нативный SetupAPI опрос `DEVPKEY_Bluetooth_Battery` (`DevInfoGuard`, `query_bluetooth_battery`, `read_headset_battery`) + fallback на `usb_headset.rs` для 2.4 GHz USB HID гарнитур, поля `connection_type` и `is_charging`, безопасные Toast-уведомления (`send_windows_notification`). |
+| `src-tauri/src/backends/battery.rs` | ~563 | 3 | Нативный SetupAPI опрос `DEVPKEY_Bluetooth_Battery` с фильтром `"BTHENUM"` (`DevInfoGuard`, `query_bluetooth_battery`, `read_headset_battery`) + `usb_headset.rs` для 2.4 GHz USB HID гарнитур, `select_best_headset_battery`, поля `connection_type` и `is_charging`, безопасные Toast-уведомления (`send_windows_notification`). |
 | `src-tauri/src/backends/usb_headset.rs` | — | — | Нативный USB HID бэкенд заряда беспроводных 2.4 GHz гарнитур (SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer, стандартный HID Battery). |
-| `src-tauri/src/backends/openrgb.rs` | 699 | 6 | Zero-dependency TCP-клиент OpenRGB SDK (`OpenRgbClient`), согласование версии `0..=4` (+ поля v5), бинарный парсер `parse_controller_data`, `compute_split_point`, `build_update_leds_payload`. |
-| `src-tauri/src/backends/system.rs` | 905 | 5 | `RegKeyGuard`, BIOS-модель (`detect_system_model`), нативный Win32 Registry автозапуск (`is_autostart_enabled`, `set_autostart_enabled`, `ensure_autostart_path_current`), строгие валидаторы URL, `verify_sha256`, OTA с откатом (`download_and_install_update_verified`, `cleanup_ota_artifacts`), `get_laptop_battery_status`, `open_url_in_browser`. |
+| `src-tauri/src/backends/win_mouse.rs` | ~624 | 5 | Universal Native Mode: нативные Win32 настройки для **любой** мыши (`SystemParametersInfoW` / `GetDoubleClickTime` / `SetDoubleClickTime`: скорость `1..=20`, Enhance Pointer Precision, прокрутка колеса `1..=20`, двойной клик `200..=900 ms`) и универсальный сканер подключённой ACPI + USB HID периферии (`scan_connected_peripherals`, дедупликация по `(vid, pid)`, уровни поддержки `native_rgb`, `native_mouse`, `native_battery`, `openrgb_ready`, `windows_native`). |
+| `src-tauri/src/backends/openrgb.rs` | ~822 | 6 | Zero-dependency TCP-клиент OpenRGB SDK (`OpenRgbClient`), согласование версии `0..=4` (+ поля v5), `set_device_split_color_with_zones`, бинарный парсер `parse_controller_data`, `compute_split_point`, `build_update_leds_payload`. |
+| `src-tauri/src/backends/system.rs` | ~1197 | — | `APP_VERSION`, `RegKeyGuard`, BIOS-модель (`detect_system_model`), нативный Win32 Registry автозапуск, `update_is_installable`, строгие валидаторы URL, `verify_sha256`, OTA с откатом (`download_and_install_update_verified`, `cleanup_ota_artifacts`), `get_laptop_battery_status`, `open_url_in_browser`. |
 
 ### Frontend, CI/Release и документация
 | Файл | Строк | Назначение |
@@ -135,7 +136,7 @@
 4. **Закрытие и выход**:
    - `WindowEvent::CloseRequested`: при `minimize_to_tray == true` предотвращает закрытие, прячет окно и эмитит `window-visibility-changed(false)`.
    - `RunEvent::ExitRequested` → `state.flush_config()`.
-   - `RunEvent::Exit` → `state.shutdown_config()` (синхронный `Shutdown` + `join` потока `config-saver`).
+   - `RunEvent::Exit` → `state.shutdown_config()` + `logging::flush_logs()`.
 
 ### 4.2. `AppState` и инварианты блокировок
 ```rust
@@ -143,15 +144,18 @@ pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub config_saver: ConfigSaver,
     pub dual_engine: DualEffectEngine,
+    pub keyboard_apply_lock: Arc<Mutex<()>>,
     pub battery_summary: Arc<Mutex<BatterySummary>>,
     pub last_update_check: Mutex<Option<UpdateCheckResult>>,
     pub hotkey_status: Mutex<Vec<HotkeyStatus>>,
 }
 ```
 Строгие инварианты:
-- **Никогда** не удерживать `state.config` (или `battery_summary`) через дисковый I/O или аппаратный I/O — всегда копировать snapshot внутри короткого блока и отпускать мьютекс.
+- **Никогда** не удерживать `state.config` (или `battery_summary`) через дисковый I/O, аппаратный I/O или при захвате другого `AppState`-мьютекса (строгий запрет вложенных `config` → `battery_summary` и `config` → `keyboard_apply_lock`).
 - Все блокировки в `commands.rs` / `lib.rs` берутся через `lock_unpoisoned(&mutex)` (учитывает `panic = "abort"` и не вызывает повторной паники на poisoned mutex).
+- **`keyboard_apply_lock`**: сериализует все записи клавиатуры (`set_tuf_rgb`, `set_tuf_brightness`, `set_keyboard_brightness_shared`, `select_profile`, `sync_all_rgb`) и переходы `DualEffectEngine`.
 - **`battery_summary`**: единый `Mutex<BatterySummary { headset, mouse }>` исключает ABBA-дедлоки и torn reads.
+- **`TrayRenderCache`** (`lib.rs`, внутри `TrayMenuHandles`): leaf-lock, кэширующий последние состояния `(visible, percent, is_charging)` и tooltip каждого треевого значка — `set_visible` / `set_icon` / `set_tooltip` вызываются только при реальном изменении.
 - **`ACPI_LOCK`** (`asus_tuf.rs`): сериализует все `DeviceIoControl` к `\\.\ATKACPI`.
 - **`HID_CACHE`** (отдельный `static Mutex<Option<HidCache>>` в `attack_shark.rs` и `bloody.rs`): один мьютекс владеет кэшированным `HidApi` и `preferred_feature_path`, что исключает гонки и дедлоки между записью и пересканированием.
 - **`DualEffectEngine`**:
@@ -242,13 +246,13 @@ pub struct AppState {
 
 ## 6. Справочник Tauri IPC
 
-### 6.1. Все 36 `#[tauri::command]` эндпоинтов
+### 6.1. Все 39 `#[tauri::command]` эндпоинтов
 
 #### Обзор, присутствие и логи (3)
 | Команда | Параметры | Тип | Примечание |
 |---|---|---|---|
 | `get_overview` | — | `async` (`spawn_blocking`) | Полный срез: версия, модель ПК, autostart, подключения (включая `motospeed_connected`, `motospeed_model`), батареи, `hotkey_status`, `config`. |
-| `get_presence` | — | `async` (`spawn_blocking`) | Лёгкая проверка присутствия (включая `motospeed_connected`, `motospeed_model`) без Registry и `IAudioEndpointVolume`. |
+| `get_presence` | — | `async` (`spawn_blocking`) | Лёгкая проверка присутствия (включая `motospeed_connected`, `motospeed_model`) без Registry и `IAudioEndpointVolume`; переиспользует `battery_summary.mouse.connected`, если мышь уже подключена. |
 | `open_logs_folder` | — | `async` (`spawn_blocking`) | Создаёт при необходимости и открывает `%APPDATA%\DeviceHUB\logs` в `explorer`. |
 
 #### Клавиатура ASUS TUF, профили и пресеты (6)
@@ -283,13 +287,20 @@ pub struct AppState {
 | `get_bloody_status` | — | `async` (`spawn_blocking`) | Детект VID `0x09DA` и чтение яркости `0..=3`. |
 | `set_bloody_brightness` | `level: u8` | `async` (`spawn_blocking`) | Запись Report `0x07` (`0..=3`). |
 
+#### Универсальные настройки Windows и сканер периферии (`win_mouse.rs`, 3)
+| Команда | Параметры | Тип | Примечание |
+|---|---|---|---|
+| `get_windows_mouse_settings` | — | `async` (`spawn_blocking`) | Читает `pointer_speed` (1–20), `enhance_pointer_precision`, `wheel_scroll_lines`, `double_click_ms` и имя/VID:PID основной HID-мыши. |
+| `apply_windows_mouse_settings` | `pointer_speed`, `enhance_pointer_precision`, `wheel_scroll_lines`, `double_click_ms` | `async` (`spawn_blocking`) | Применяет настройки (с clamp) через Win32 API и возвращает подтверждённое состояние. |
+| `scan_connected_peripherals` | — | `async` (`spawn_blocking`) | Возвращает список ACPI/USB HID устройств, дедуплицированный по `(VID, PID)`, с категорией и уровнем поддержки. |
+
 #### Аудио и батареи (7)
 | Команда | Параметры | Тип | Примечание |
 |---|---|---|---|
 | `list_audio_devices` | — | `async` (`spawn_blocking`) | Список `output` и `input` WASAPI с громкостью и mute. |
 | `set_audio_volume` | `device_id: String`, `volume_percent: u8` | `async` (`spawn_blocking`) | Отклоняет `\0` в `device_id`; `SetMasterVolumeLevelScalar`. |
 | `set_audio_mute` | `device_id: String`, `muted: bool` | `async` (`spawn_blocking`) | Отклоняет `\0` в `device_id`; `SetMute`. |
-| `get_headset_battery` | — | `async` (`spawn_blocking`) | Свежий опрос SetupAPI с учётом `preferred_headset_id`, обновляет `battery_summary`. |
+| `get_headset_battery` | — | `async` (`spawn_blocking`) | Свежий опрос SetupAPI/USB HID с учётом `preferred_headset_id`, обновляет `battery_summary`, трей и эмитит `battery-summary-changed`. |
 | `get_battery_summary` | — | sync | Возвращает снимок `BatterySummary` из памяти (без I/O). |
 | `set_taskbar_widget_visible` | `visible: bool` | sync | Переключает видимость треевых иконок заряда и сохраняет. |
 | `test_low_battery_notification` | — | `async` (`spawn_blocking`) | Отправляет локализованное тестовое Toast-уведомление. |
@@ -307,10 +318,10 @@ pub struct AppState {
 |---|---|---|---|
 | `set_autostart` | `enabled: bool` | `async` (`spawn_blocking`) | Пишет/удаляет `HKCU\...\Run\DeviceHUB` через Win32 Registry API (и удаляет legacy `ASUSlightHub`). |
 | `check_updates` | — | `async` (`spawn_blocking`) | Запрашивает GitHub API latest release и сохраняет результат в `AppState.last_update_check`. |
-| `install_ota_update` | — | `async` (`spawn_blocking`) | Берёт URL **только** из `last_update_check` (не от frontend), требует SHA-256 asset, проверяет и атомарно обновляет exe, затем `flush_config()` + `app.exit(0)`. |
+| `install_ota_update` | — | `async` (`spawn_blocking`) | Проверяет `update_is_installable(&last_check)` (обязательны `update_available == true`, `download_url` и `sha256_url`), выполняет `flush_config()` + `logging::flush_logs()` **до** запуска `--after-ota`, проверяет и атомарно обновляет exe, затем `app.exit(0)`. |
 | `open_release_url` | `url: String` | sync | Открывает только URL, прошедший `is_safe_github_url`. |
-| `show_main_app` | — | sync | `unminimize` + `show` + `set_focus` окна `main`. |
-| `update_app_preferences` | `minimize_to_tray`, `restore_on_startup`, `hide_disconnected`, `headset_low_battery_notify`, `headset_low_battery_threshold`, `show_taskbar_widget?`, `language?`, `theme?`, `preferred_headset_id?` | `async` | Clamps threshold `5..=50`, синхронизирует трей; при смене языка эмитит `preferences-updated`. |
+| `show_main_app` | — | sync | Делегирует `show_main_window(&app)` (`unminimize` + `show` + `set_focus` + эмит `window-visibility-changed(true)`). |
+| `update_app_preferences` | `minimize_to_tray`, `restore_on_startup`, `hide_disconnected`, `headset_low_battery_notify`, `headset_low_battery_threshold`, `show_taskbar_widget?`, `language?`, `theme?`, `preferred_headset_id?` | `async` | Clamps threshold `5..=50`, нормализует `language`/`theme` через `Language`/`Theme`, синхронизирует трей; при смене языка эмитит `preferences-updated`. |
 
 ### 6.2. События Tauri (Rust → UI)
 | Событие | Payload | Источник | Слушатель в `ui/app.js` |

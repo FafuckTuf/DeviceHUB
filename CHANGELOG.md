@@ -5,6 +5,39 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-19
+
+### Added
+- **Universal Native Mode** (`src-tauri/src/backends/win_mouse.rs`):
+  - Native Win32 mouse settings for **any connected mouse** (`SPI_GETMOUSESPEED` / `SPI_SETMOUSESPEED` 1–20, Enhance Pointer Precision via `SPI_GETMOUSE` / `SPI_SETMOUSE`, wheel scroll lines via `SPI_GETWHEELSCROLLLINES` / `SPI_SETWHEELSCROLLLINES`, and double-click interval via `GetDoubleClickTime` / `SetDoubleClickTime`).
+  - Universal ACPI + USB HID **Connected Peripheral Scanner** deduplicated by `(VID, PID)` with support tiers (`native_rgb`, `native_mouse`, `native_battery`, `openrgb_ready`, `windows_native`).
+  - Three new Tauri IPC commands (**39 total**): `get_windows_mouse_settings`, `apply_windows_mouse_settings`, and `scan_connected_peripherals`.
+  - Smart Auto-Tab detection and Universal Native Mode controls in the frontend UI.
+- Type-driven domain enums in `src-tauri/src/traits.rs`: `Language`, `Theme`, `PollingRate` (`TryFrom<u16>`), and `TrayDeviceKind`.
+- `update_is_installable(&UpdateCheckResult)` gate in `src-tauri/src/backends/system.rs`.
+- `OpenRgbClient::set_device_split_color_with_zones` avoiding redundant metadata round-trips during `sync_all_rgb`.
+- Serialized keyboard apply lock (`AppState::keyboard_apply_lock` / `apply_keyboard_config_serialized`) preventing races between concurrent keyboard commands, hotkeys, and tray actions.
+- Cached tray icon rendering (`TrayRenderCache`) so `set_icon`, `set_visible`, and `set_tooltip` are only invoked when displayed state actually changes, plus graceful charging-only headset tooltips when `percent` is unavailable.
+
+### Changed
+- **UI/UX redesign** guided by `web-design-guidelines` and `vercel-react-best-practices`.
+- **Rust `type-driven-design` refactor**: normalized `language` and `theme` via `Language`/`Theme` enums across config, IPC, and tray localization; validated mouse polling rate with `PollingRate::try_from`.
+- **Performance optimizations**:
+  - Zero-allocation 24 FPS ACPI buffer path in `asus_tuf.rs`.
+  - Scoped SetupAPI Bluetooth battery enumeration with `"BTHENUM"` filter in `battery.rs`.
+  - Removed unused `image-png` Tauri feature to shrink binary size.
+  - `get_presence` reuses cached `battery_summary.mouse.connected` state instead of redundant HID scans when connected.
+  - `DualEffectEngine` skips locking `io_gate` when the frame color is unchanged, rate-limits failure warnings (1 per 5s), uses `Acquire`/`Release` ordering on `generation`, and sleeps `1500 ms` in steady `BatteryLevel` mode (`150 ms` while pulsing).
+  - Tray tooltips format directly into a single `String::with_capacity(96)` buffer instead of `Vec<String>::join`.
+  - Hotkey/tray brightness actions run on `tauri::async_runtime::spawn_blocking` instead of spawning raw OS threads per repeat.
+
+### Fixed
+- **P0 OTA & Single-Instance**: added `--after-ota` mutex retry handling in `main.rs`, gated `install_ota_update` on `update_is_installable` (rejecting updates when `!update_available` or URLs are missing), and flushed both `ConfigSaver` and logs **before** spawning the replacement process (and on `RunEvent::Exit`).
+- **UTF-8 safety**: `RgbColor::from_hex` rejects non-ASCII input before slicing so multi-byte UTF-8 strings can never panic.
+- **Lock ordering**: eliminated nested `config` → `battery_summary` locking across `commands.rs` and `lib.rs` to prevent lock-order inversions.
+- **Window & tray sync**: `show_main_app` now delegates to `show_main_window` so `window-visibility-changed` (`true`) is always emitted; `get_headset_battery` refreshes tray displays and emits `battery-summary-changed`.
+- **Profile preservation**: `select_profile` holds `keyboard_apply_lock` during hardware apply and only commits `active_profile` / `keyboard` on `Ok`; `sync_all_rgb` preserves per-device lighting parameters and uses cached OpenRGB zone metadata.
+
 ## [0.6.1] - 2026-12-19
 
 ### Added

@@ -3,25 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0c0d10" />
   <title data-i18n="app_title">DeviceHUB — RGB &amp; Peripheral Control</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="fusion-shell">
-    <!-- TOP BAR (RGB Fusion 2.0 Style) -->
+    <!-- TOP BAR -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" id="brandMark" aria-label="DeviceHUB Logo" data-i18n-aria-label="logo_aria">
-          <img id="brandLogoImg" src="logo.png" alt="DeviceHUB" class="brand-logo-img" />
+          <img id="brandLogoImg" src="logo.png" alt="DeviceHUB" width="28" height="28" class="brand-logo-img" />
         </div>
         <div class="brand-text">
-          <span class="brand-title">Device<span class="orange">HUB</span></span>
+          <span class="brand-title" translate="no">Device<span class="orange">HUB</span></span>
           <span class="brand-sub" data-i18n="brand_sub">RGB CONTROL ENGINE</span>
         </div>
       </div>
 
-      <nav class="device-strip" aria-label="Devices" data-i18n-aria-label="nav_aria">
-        <button type="button" class="dev-tile active" data-tab="keyboard">
+      <nav class="device-strip" role="tablist" aria-orientation="horizontal" aria-label="Devices" data-i18n-aria-label="nav_aria">
+        <button type="button" class="dev-tile active" id="tileTuf" role="tab" aria-selected="true" aria-controls="tab-keyboard" tabindex="0" data-tab="keyboard">
           <span class="dev-ico" aria-hidden="true">⌨</span>
           <span class="dev-meta">
             <strong id="lblKbTile" data-i18n="kb_tile_default">Keyboard</strong>
@@ -30,7 +31,7 @@
           <span class="led-dot" id="dotTuf" aria-hidden="true"></span>
         </button>
 
-        <button type="button" class="dev-tile hidden" id="navMotospeed" data-tab="motospeed">
+        <button type="button" class="dev-tile hidden" id="navMotospeed" role="tab" aria-selected="false" aria-controls="panel-motospeed" tabindex="-1" data-tab="motospeed">
           <span class="dev-ico" aria-hidden="true">⌨</span>
           <span class="dev-meta">
             <strong id="lblMotospeedTile" data-i18n="moto_tile_default">Motospeed / EVision</strong>
@@ -39,16 +40,16 @@
           <span class="led-dot" id="dotMotospeed" aria-hidden="true"></span>
         </button>
 
-        <button type="button" class="dev-tile hidden" id="tileMouse" data-tab="mouse">
+        <button type="button" class="dev-tile" id="tileMouse" role="tab" aria-selected="false" aria-controls="tab-mouse" tabindex="-1" data-tab="mouse">
           <span class="dev-ico" aria-hidden="true">🖱</span>
           <span class="dev-meta">
-            <strong>Attack Shark</strong>
-            <small id="lblMouseTileSub" data-i18n="mouse_tile_sub_usb">USB HID</small>
+            <strong id="lblMouseTileName" data-i18n="mouse_tile_default">Mouse</strong>
+            <small id="lblMouseTileSub" data-i18n="mouse_tile_sub_win">Windows Native</small>
           </span>
-          <span class="led-dot" id="dotMouse" aria-hidden="true"></span>
+          <span class="led-dot native" id="dotMouse" aria-hidden="true"></span>
         </button>
 
-        <button type="button" class="dev-tile hidden" id="tileBloody" data-tab="bloody">
+        <button type="button" class="dev-tile hidden" id="tileBloody" role="tab" aria-selected="false" aria-controls="tab-bloody" tabindex="-1" data-tab="bloody">
           <span class="dev-ico" aria-hidden="true">🩸</span>
           <span class="dev-meta">
             <strong id="lblBloodyTile" data-i18n="bloody_tile_default">A4Tech Bloody</strong>
@@ -57,7 +58,7 @@
           <span class="led-dot" id="dotBloody" aria-hidden="true"></span>
         </button>
 
-        <button type="button" class="dev-tile" id="tileAudio" data-tab="audio">
+        <button type="button" class="dev-tile" id="tileAudio" role="tab" aria-selected="false" aria-controls="tab-audio" tabindex="-1" data-tab="audio">
           <span class="dev-ico" aria-hidden="true">🎧</span>
           <span class="dev-meta">
             <strong id="lblAudioTile" data-i18n="audio_tile_default">Audio / Headset</strong>
@@ -66,13 +67,22 @@
           <span class="led-dot online" id="dotAudio" aria-hidden="true"></span>
         </button>
 
-        <button type="button" class="dev-tile" data-tab="openrgb">
+        <button type="button" class="dev-tile" id="tileOpenRgb" role="tab" aria-selected="false" aria-controls="tab-openrgb" tabindex="-1" data-tab="openrgb">
           <span class="dev-ico" aria-hidden="true">◈</span>
           <span class="dev-meta">
-            <strong>OpenRGB</strong>
+            <strong translate="no">OpenRGB</strong>
             <small data-i18n="openrgb_tile_sub">Multi-Zone SDK</small>
           </span>
           <span class="led-dot" id="dotOpenRgb" aria-hidden="true"></span>
+        </button>
+
+        <button type="button" class="dev-tile" id="navDevices" role="tab" aria-selected="false" aria-controls="panel-devices" tabindex="-1" data-tab="devices">
+          <span class="dev-ico" aria-hidden="true">⊞</span>
+          <span class="dev-meta">
+            <strong id="lblDevicesTile" data-i18n="devices_tile_default">Devices</strong>
+            <small id="lblDevicesTileSub" data-i18n="devices_tile_sub_empty">Scan PC</small>
+          </span>
+          <span class="led-dot online" id="dotDevices" aria-hidden="true"></span>
         </button>
       </nav>
 
@@ -85,8 +95,8 @@
         <button type="button" class="sync-btn" id="btnSyncAll" title="Sync all connected devices" data-i18n-title="sync_all_title" data-i18n="sync_all_btn">
           ✦ SYNC ALL
         </button>
-        <button type="button" class="gear-btn dev-tile" id="btnTabSettings" data-tab="settings" title="Settings" data-i18n-title="settings_title_tooltip" aria-label="Settings" data-i18n-aria-label="settings_aria">
-          ⚙
+        <button type="button" class="gear-btn dev-tile" id="btnTabSettings" data-tab="settings" aria-controls="tab-settings" aria-expanded="false" title="Settings" data-i18n-title="settings_title_tooltip" aria-label="Settings" data-i18n-aria-label="settings_aria">
+          <span aria-hidden="true">⚙</span>
         </button>
       </div>
     </header>
@@ -95,8 +105,8 @@
 
     <!-- MAIN WORKSPACE -->
     <main class="workspace">
-      <!-- TAB 1: KEYBOARD (RGB FUSION 2.0 3-COLUMN STUDIO) -->
-      <section class="tab-panel active" id="tab-keyboard">
+      <!-- TAB 1: KEYBOARD (3-COLUMN STUDIO) -->
+      <section class="tab-panel active" id="tab-keyboard" role="tabpanel" aria-labelledby="tileTuf">
         <div class="fusion-grid">
           <!-- LEFT: EFFECT LIST -->
           <aside class="fusion-panel effects-col">
@@ -141,19 +151,19 @@
             </div>
 
             <div class="hotkey-box">
-              <div><code>Ctrl+Alt+↑/↓</code> <span data-i18n="hotkey_brightness">Brightness</span></div>
-              <div><code>Ctrl+Alt+L</code> <span data-i18n="hotkey_toggle">On / Off</span></div>
+              <div><code translate="no">Ctrl+Alt+↑/↓</code> <span data-i18n="hotkey_brightness">Brightness</span></div>
+              <div><code translate="no">Ctrl+Alt+L</code> <span data-i18n="hotkey_toggle">On / Off</span></div>
             </div>
           </aside>
 
           <!-- CENTER: LIVE KEYBOARD HARDWARE STAGE -->
           <section class="fusion-stage">
             <div class="stage-header">
-              <div>
-                <h2><span id="kbModelTitle" data-i18n="kb_model_default">PC Keyboard</span> <span class="model-tag hidden" id="kbModelCode"></span></h2>
-                <span class="stage-status" id="badgeTuf" data-i18n="tuf_checking">Checking ATKACPI...</span>
+              <div class="header-title-wrap">
+                <h2><span id="kbModelTitle" data-i18n="kb_model_default">PC Keyboard</span> <span class="model-tag hidden" id="kbModelCode" translate="no"></span></h2>
+                <span class="stage-status" id="badgeTuf" data-i18n="tuf_checking">Checking ATKACPI…</span>
               </div>
-              <div class="stage-live-readout" id="kbPreviewMode">Static · Normal · 100%</div>
+              <div class="stage-live-readout num-readout" id="kbPreviewMode">STATIC · NORMAL · 100%</div>
             </div>
 
             <!-- Interactive SVG Keyboard Visual -->
@@ -173,11 +183,8 @@
                     </feMerge>
                   </filter>
                 </defs>
-                <!-- Laptop deck frame -->
                 <rect x="6" y="6" width="628" height="203" rx="12" fill="#111318" stroke="#2c313d" stroke-width="2" />
-                <!-- Glowing LED underlayer -->
                 <rect x="20" y="20" width="600" height="175" rx="8" fill="url(#kbLedGrad)" opacity="0.22" filter="url(#ledBlur)" id="kbLedPlate" />
-                <!-- Keycap rows rendered dynamically by JS for crispness -->
                 <g id="kbKeysGroup"></g>
               </svg>
             </div>
@@ -204,7 +211,7 @@
                 <div class="mini-head">
                   <span class="mini-title" data-i18n="presets_title">PRESETS</span>
                   <div class="inline-form">
-                    <input type="text" id="presetNameInput" placeholder="New preset..." data-i18n-placeholder="preset_placeholder" aria-label="Preset name" data-i18n-aria-label="preset_name_aria" maxlength="20" />
+                    <input type="text" id="presetNameInput" name="presetName" autocomplete="off" spellcheck="false" placeholder="New preset…" data-i18n-placeholder="preset_placeholder" aria-label="Preset name" data-i18n-aria-label="preset_name_aria" maxlength="20" />
                     <button type="button" class="f-btn ghost" id="btnSavePreset" data-i18n="save_preset_btn">+ Save</button>
                   </div>
                 </div>
@@ -213,11 +220,10 @@
             </div>
           </section>
 
-          <!-- RIGHT: RGB FUSION 2.0 COLOR WHEEL + SLIDERS -->
+          <!-- RIGHT: COLOR WHEEL + SLIDERS -->
           <aside class="fusion-panel color-col">
             <div class="panel-title" data-i18n="color_panel_title">COLOR &amp; PARAMETERS</div>
 
-            <!-- Color 1 / Color 2 selector -->
             <div class="dual-slot-bar">
               <button type="button" class="color-slot active" id="slotColor1" data-slot="1">
                 <span class="slot-swatch" id="swatch1" aria-hidden="true"></span>
@@ -229,24 +235,21 @@
               </button>
             </div>
 
-            <!-- Circular HSV Color Wheel -->
             <div class="wheel-wrap">
               <canvas id="colorWheel" width="186" height="186" aria-label="Color wheel" data-i18n-aria-label="color_wheel_aria"></canvas>
               <div class="wheel-cursor" id="wheelCursor" aria-hidden="true"></div>
             </div>
 
-            <!-- RGB + HEX Numeric Inputs -->
             <div class="rgb-inputs">
-              <label><span>R</span><input type="number" id="inR" min="0" max="255" value="255" aria-label="Red" /></label>
-              <label><span>G</span><input type="number" id="inG" min="0" max="255" value="100" aria-label="Green" /></label>
-              <label><span>B</span><input type="number" id="inB" min="0" max="255" value="0" aria-label="Blue" /></label>
+              <label><span>R</span><input type="number" id="inR" name="rgbR" inputmode="numeric" min="0" max="255" value="255" aria-label="Red" /></label>
+              <label><span>G</span><input type="number" id="inG" name="rgbG" inputmode="numeric" min="0" max="255" value="100" aria-label="Green" /></label>
+              <label><span>B</span><input type="number" id="inB" name="rgbB" inputmode="numeric" min="0" max="255" value="0" aria-label="Blue" /></label>
             </div>
             <div class="hex-row">
-              <input type="text" id="kbHexInput" value="#FF6400" maxlength="7" aria-label="HEX color" data-i18n-aria-label="hex_input_aria" />
+              <input type="text" id="kbHexInput" name="hexColor" autocomplete="off" spellcheck="false" value="#FF6400" maxlength="7" aria-label="HEX color" data-i18n-aria-label="hex_input_aria" />
               <button type="button" class="f-btn primary" id="btnApplyKbColor" data-i18n="apply_btn">APPLY</button>
             </div>
 
-            <!-- Quick Swatches -->
             <div class="swatches" id="quickSwatches">
               <button type="button" class="swatch" data-hex="#FF6400" style="--sw:#FF6400" title="AORUS Orange" data-i18n-title="swatch_orange" aria-label="AORUS Orange" data-i18n-aria-label="swatch_orange"></button>
               <button type="button" class="swatch" data-hex="#00E5FF" style="--sw:#00E5FF" title="Cyber Cyan" data-i18n-title="swatch_cyan" aria-label="Cyber Cyan" data-i18n-aria-label="swatch_cyan"></button>
@@ -258,23 +261,21 @@
               <button type="button" class="swatch" data-hex="#FFFFFF" style="--sw:#FFFFFF" title="White" data-i18n-title="swatch_white" aria-label="White" data-i18n-aria-label="swatch_white"></button>
             </div>
 
-            <!-- Brightness Slider (Smooth 0-100%) -->
             <div class="slider-block">
               <div class="slider-head">
-                <span data-i18n="brightness_label">BRIGHTNESS (0–100%)</span>
-                <strong id="lblKbBright">100%</strong>
+                <label for="kbBrightnessSlider" data-i18n="brightness_label">BRIGHTNESS (0–100%)</label>
+                <strong id="lblKbBright" class="num-readout">100%</strong>
               </div>
               <input type="range" id="kbBrightnessSlider" min="0" max="100" step="1" value="100" aria-label="Keyboard brightness" data-i18n-aria-label="brightness_slider_aria" />
               <div class="segmented" id="kbBrightQuick">
-                <button type="button" class="seg-btn" data-val="0">0%</button>
-                <button type="button" class="seg-btn" data-val="15">15%</button>
-                <button type="button" class="seg-btn" data-val="40">40%</button>
-                <button type="button" class="seg-btn" data-val="75">75%</button>
-                <button type="button" class="seg-btn" data-val="100">100%</button>
+                <button type="button" class="seg-btn num-readout" data-val="0">0%</button>
+                <button type="button" class="seg-btn num-readout" data-val="15">15%</button>
+                <button type="button" class="seg-btn num-readout" data-val="40">40%</button>
+                <button type="button" class="seg-btn num-readout" data-val="75">75%</button>
+                <button type="button" class="seg-btn num-readout" data-val="100">100%</button>
               </div>
             </div>
 
-            <!-- Speed Segmented -->
             <div class="slider-block">
               <div class="slider-head">
                 <span data-i18n="speed_label">SPEED</span>
@@ -290,11 +291,11 @@
       </section>
 
       <!-- TAB 1B: MOTOSPEED / EVISION USB HID RGB KEYBOARD -->
-      <section class="tab-panel" id="panel-motospeed">
+      <section class="tab-panel" id="panel-motospeed" role="tabpanel" aria-labelledby="navMotospeed">
         <div class="sub-header">
-          <div>
-            <h2><span id="motoModelTitle" data-i18n="moto_tile_default">Motospeed / EVision</span> <span class="model-tag" id="motoVidPid">0C45 / 320F</span></h2>
-            <span class="stage-status" id="badgeMotospeed" data-i18n="moto_searching">Searching for device...</span>
+          <div class="header-title-wrap">
+            <h2><span id="motoModelTitle" data-i18n="moto_tile_default">Motospeed / EVision</span> <span class="model-tag num-readout" id="motoVidPid" translate="no">0C45 / 320F</span></h2>
+            <span class="stage-status" id="badgeMotospeed" data-i18n="moto_searching">Searching for device…</span>
           </div>
           <button type="button" class="f-btn ghost" id="btnMotoRefresh" data-i18n="refresh_btn" aria-label="Refresh Motospeed keyboard status" data-i18n-aria-label="moto_refresh_aria">↻ Refresh</button>
         </div>
@@ -323,7 +324,7 @@
                 <option value="rainbow_circle" data-i18n="moto_mode_rainbow_circle">Rainbow Circle</option>
               </select>
 
-              <div class="slider-block" style="margin-top:8px">
+              <div class="slider-block spacer-top">
                 <div class="slider-head"><span data-i18n="moto_direction_label">WAVE DIRECTION</span></div>
                 <div class="segmented" id="motoDirection" role="group" aria-label="Wave direction" data-i18n-aria-label="moto_direction_label">
                   <button type="button" class="seg-btn active" data-val="0" data-i18n="moto_direction_right">Right →</button>
@@ -331,7 +332,7 @@
                 </div>
               </div>
 
-              <label class="f-check" style="margin-top:8px">
+              <label class="f-check spacer-top">
                 <input type="checkbox" id="motoRandomColor" />
                 <span data-i18n="moto_random_color">Rainbow / Random color</span>
               </label>
@@ -339,7 +340,7 @@
 
             <div class="moto-color-controls" id="motoColorControls">
               <div class="slider-block">
-                <div class="slider-head"><label for="motoColor" data-i18n="moto_color_label">COLOR</label><strong id="lblMotoHex">#FF6400</strong></div>
+                <div class="slider-head"><label for="motoColor" data-i18n="moto_color_label">COLOR</label><strong id="lblMotoHex" class="num-readout" translate="no">#FF6400</strong></div>
                 <input type="color" id="motoColor" value="#ff6400" class="color-native" aria-label="Keyboard RGB color" data-i18n-aria-label="moto_color_aria" />
               </div>
 
@@ -356,14 +357,14 @@
             </div>
           </div>
 
-          <div class="grid-2" style="margin-top:4px">
+          <div class="grid-2 spacer-top-sm">
             <div class="slider-block">
               <div class="slider-head">
                 <label for="motoBrightness" data-i18n="moto_brightness_label">BRIGHTNESS</label>
-                <strong id="lblMotoBrightness">100%</strong>
+                <strong id="lblMotoBrightness" class="num-readout">100%</strong>
               </div>
               <input type="range" id="motoBrightness" min="0" max="4" step="1" value="4" aria-label="Keyboard RGB brightness" data-i18n-aria-label="moto_brightness_aria" />
-              <div class="moto-scale-labels" aria-hidden="true">
+              <div class="moto-scale-labels num-readout" aria-hidden="true">
                 <span data-i18n="moto_brightness_off">Off</span>
                 <span>25%</span>
                 <span>50%</span>
@@ -375,7 +376,7 @@
             <div class="slider-block">
               <div class="slider-head">
                 <label for="motoSpeed" data-i18n="moto_speed_label">EFFECT SPEED</label>
-                <strong id="lblMotoSpeed">4/6</strong>
+                <strong id="lblMotoSpeed" class="num-readout">4/6</strong>
               </div>
               <input type="range" id="motoSpeed" min="0" max="5" step="1" value="3" aria-label="Keyboard RGB effect speed" data-i18n-aria-label="moto_speed_aria" />
               <div class="moto-scale-labels" aria-hidden="true">
@@ -390,50 +391,122 @@
         </div>
       </section>
 
-      <!-- TAB 2: ATTACK SHARK X11 MOUSE -->
-      <section class="tab-panel" id="tab-mouse">
+      <!-- TAB 2: MOUSE (UNIVERSAL WINDOWS POINTER + ATTACK SHARK X11) -->
+      <section class="tab-panel" id="tab-mouse" role="tabpanel" aria-labelledby="tileMouse">
         <div class="sub-header">
-          <div>
-            <h2>Attack Shark X11 <span class="model-tag">PAW3311 · 1D57:FA60</span> <span class="cache-badge hidden" id="mouseCacheBadge" data-i18n="mouse_from_cache" title="Showing saved config. Click Refresh to read live from the mouse." data-i18n-title="mouse_from_cache_title">Cached</span></h2>
-            <span class="stage-status" id="badgeMouse" data-i18n="mouse_searching">Searching for device...</span>
+          <div class="header-title-wrap" id="mouseHeaderAttackShark">
+            <h2><span translate="no">Attack Shark X11</span> <span class="model-tag num-readout" translate="no">PAW3311 · 1D57:FA60</span> <span class="cache-badge hidden" id="mouseCacheBadge" data-i18n="mouse_from_cache" title="Showing saved config. Click Refresh to read live from the mouse." data-i18n-title="mouse_from_cache_title">Cached</span></h2>
+            <span class="stage-status" id="badgeMouse" data-i18n="mouse_searching">Searching for device…</span>
+          </div>
+          <div class="header-title-wrap hidden" id="mouseHeaderUniversal">
+            <h2><span id="lblWinMouseHeaderName" data-i18n="win_mouse_detected_default">Windows Pointer</span> <span class="model-tag num-readout" id="lblWinMouseHeaderVidPid" translate="no">WINDOWS NATIVE</span></h2>
+            <span class="stage-status online" data-i18n="mouse_universal_subtitle">Universal Windows Pointer controls active for any mouse brand</span>
           </div>
           <div class="inline-form">
-            <span class="badge-pill" id="badgeBattery" data-i18n="mouse_batt_waiting_pill">🔋 Waiting...</span>
+            <span class="badge-pill num-readout as-only" id="badgeBattery" data-i18n="mouse_batt_waiting_pill">🔋 Waiting…</span>
             <button type="button" class="f-btn ghost" id="btnRefreshMouse" data-i18n="refresh_btn" aria-label="Refresh mouse status" data-i18n-aria-label="refresh_mouse_aria">↻ Refresh</button>
           </div>
         </div>
 
-        <div class="fusion-panel">
-          <div class="mini-head">
-            <span class="panel-title" style="margin:0" data-i18n="mouse_batt_title">🔋 ATTACK SHARK X11 BATTERY</span>
-            <span class="stage-status" id="mouseBattState" data-i18n="mouse_batt_monitoring">Continuous HID monitoring</span>
+        <!-- UNIVERSAL WINDOWS POINTER CARD (ALWAYS VISIBLE FOR ANY MOUSE) -->
+        <div class="fusion-panel win-mouse-card" id="cardWinMouse">
+          <div class="mini-head wrap-head">
+            <span class="panel-title no-margin" data-i18n="win_mouse_title">WINDOWS POINTER &amp; ACCELERATION (UNIVERSAL — ANY MOUSE)</span>
+            <div class="inline-form">
+              <span class="support-badge sup-windows-native" id="lblWinMouseCardName">Windows Pointer</span>
+              <span class="vid-pid-badge num-readout" id="lblWinMouseCardVidPid" translate="no">—</span>
+            </div>
           </div>
-          <div id="mouseBattDetail" class="muted-text" data-i18n="mouse_batt_waiting_detail">Waiting for battery report from 2.4GHz dongle (move the mouse or press the DPI button)...</div>
+
+          <div class="pref-row switch-row" id="winMouseAccelRow">
+            <div class="pref-copy">
+              <strong data-i18n="win_mouse_disable_accel">Disable Mouse Acceleration (Raw Input / Enhance Pointer Precision OFF)</strong>
+              <span data-i18n="win_mouse_disable_accel_sub">Recommended for gaming: consistent 1:1 cursor travel regardless of swipe speed</span>
+            </div>
+            <div class="inline-form">
+              <span class="accel-pill" id="badgeWinMouseAccel" data-i18n="win_mouse_accel_off_badge">Raw Input (OFF)</span>
+              <label class="switch">
+                <input type="checkbox" id="winMouseDisableAccel" aria-label="Disable Mouse Acceleration" />
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="win-mouse-sliders">
+            <div class="slider-block">
+              <div class="slider-head">
+                <label for="winMousePointerSpeed" data-i18n="win_mouse_pointer_speed">POINTER SPEED</label>
+                <strong id="lblWinMousePointerSpeed" class="num-readout">10 / 20</strong>
+              </div>
+              <input type="range" id="winMousePointerSpeed" min="1" max="20" step="1" value="10" aria-label="Windows pointer speed" data-i18n-aria-label="win_mouse_pointer_speed_aria" />
+              <div class="moto-scale-labels num-readout" aria-hidden="true">
+                <span>1</span>
+                <span class="accent-label" data-i18n="win_mouse_pointer_default_note">10 = 1:1 Raw</span>
+                <span>20</span>
+              </div>
+            </div>
+
+            <div class="slider-block">
+              <div class="slider-head">
+                <label for="winMouseScrollLines" data-i18n="win_mouse_scroll_lines">SCROLL WHEEL LINES</label>
+                <strong id="lblWinMouseScrollLines" class="num-readout">3 lines</strong>
+              </div>
+              <input type="range" id="winMouseScrollLines" min="1" max="20" step="1" value="3" aria-label="Scroll wheel lines per notch" data-i18n-aria-label="win_mouse_scroll_lines_aria" />
+              <div class="moto-scale-labels num-readout" aria-hidden="true">
+                <span>1</span>
+                <span>10</span>
+                <span>20</span>
+              </div>
+            </div>
+
+            <div class="slider-block">
+              <div class="slider-head">
+                <label for="winMouseDblClick" data-i18n="win_mouse_dblclick">DOUBLE-CLICK SPEED</label>
+                <strong id="lblWinMouseDblClick" class="num-readout">500 ms</strong>
+              </div>
+              <input type="range" id="winMouseDblClick" min="200" max="900" step="10" value="500" aria-label="Double-click speed in milliseconds" data-i18n-aria-label="win_mouse_dblclick_aria" />
+              <div class="moto-scale-labels num-readout" aria-hidden="true">
+                <span data-i18n="win_mouse_dblclick_fast">Fast (200 ms)</span>
+                <span data-i18n="win_mouse_dblclick_slow">Slow (900 ms)</span>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="f-btn primary full" id="btnWinMouseApply" data-i18n="win_mouse_apply_btn">APPLY POINTER SETTINGS</button>
         </div>
 
-        <div class="grid-2">
+        <!-- ATTACK SHARK X11 ONLY CARDS (COLLAPSED WHEN NOT CONNECTED) -->
+        <div class="fusion-panel as-only" id="mouseCardBattery">
+          <div class="mini-head">
+            <span class="panel-title no-margin" data-i18n="mouse_batt_title">🔋 ATTACK SHARK X11 BATTERY</span>
+            <span class="stage-status" id="mouseBattState" data-i18n="mouse_batt_monitoring">Continuous HID monitoring</span>
+          </div>
+          <div id="mouseBattDetail" class="muted-text" data-i18n="mouse_batt_waiting_detail">Waiting for battery report from 2.4GHz dongle (move the mouse or press the DPI button)…</div>
+        </div>
+
+        <div class="grid-2 as-only" id="mouseCardSensorRow">
           <div class="fusion-panel">
             <div class="panel-title" data-i18n="mouse_sensor_title">SENSOR &amp; POLLING RATE</div>
             <div class="slider-block">
               <div class="slider-head"><span data-i18n="mouse_polling_label">POLLING RATE</span></div>
               <div class="segmented" id="mousePollingGroup">
-                <button type="button" class="seg-btn" data-val="125">125 Hz</button>
-                <button type="button" class="seg-btn" data-val="250">250 Hz</button>
-                <button type="button" class="seg-btn" data-val="500">500 Hz</button>
-                <button type="button" class="seg-btn active" data-val="1000">1000 Hz</button>
+                <button type="button" class="seg-btn num-readout" data-val="125">125 Hz</button>
+                <button type="button" class="seg-btn num-readout" data-val="250">250 Hz</button>
+                <button type="button" class="seg-btn num-readout" data-val="500">500 Hz</button>
+                <button type="button" class="seg-btn num-readout active" data-val="1000">1000 Hz</button>
               </div>
             </div>
 
             <div class="slider-block">
               <div class="slider-head"><span data-i18n="mouse_lod_label">LIFT-OFF DISTANCE (LOD)</span></div>
               <div class="segmented" id="mouseLodGroup">
-                <button type="button" class="seg-btn active" data-val="0" data-i18n="mouse_lod_1">1 mm</button>
-                <button type="button" class="seg-btn" data-val="1" data-i18n="mouse_lod_2">2 mm</button>
-                <button type="button" class="seg-btn" data-val="2" data-i18n="mouse_lod_3">3 mm</button>
+                <button type="button" class="seg-btn num-readout active" data-val="0" data-i18n="mouse_lod_1">1 mm</button>
+                <button type="button" class="seg-btn num-readout" data-val="1" data-i18n="mouse_lod_2">2 mm</button>
+                <button type="button" class="seg-btn num-readout" data-val="2" data-i18n="mouse_lod_3">3 mm</button>
               </div>
             </div>
 
-            <div class="toggle-row" style="margin-top:6px">
+            <div class="toggle-row spacer-top-sm">
               <label class="f-check"><input type="checkbox" id="mouseAngleSnap" /> <span data-i18n="mouse_angle_snap">Angle Snapping</span></label>
               <label class="f-check"><input type="checkbox" id="mouseMotionSync" /> <span data-i18n="mouse_motion_sync">Motion Sync</span></label>
               <label class="f-check"><input type="checkbox" id="mouseRipple" checked /> <span data-i18n="mouse_ripple">Ripple Control</span></label>
@@ -444,7 +517,7 @@
             <div class="panel-title" data-i18n="mouse_light_title">LIGHTING, DEBOUNCE &amp; SLEEP</div>
             <div class="row-2">
               <div class="slider-block">
-                <div class="slider-head"><span data-i18n="mouse_led_mode_label">LED MODE</span></div>
+                <div class="slider-head"><label for="mouseLightMode" data-i18n="mouse_led_mode_label">LED MODE</label></div>
                 <select id="mouseLightMode">
                   <option value="off" data-i18n="mouse_mode_off">Off</option>
                   <option value="steady" selected data-i18n="mouse_mode_steady">Steady</option>
@@ -457,29 +530,29 @@
                 </select>
               </div>
               <div class="slider-block">
-                <div class="slider-head"><span data-i18n="mouse_color_label">COLOR</span></div>
+                <div class="slider-head"><label for="mouseLightColor" data-i18n="mouse_color_label">COLOR</label></div>
                 <input type="color" id="mouseLightColor" value="#ff6400" class="color-native" aria-label="Mouse LED color" data-i18n-aria-label="mouse_color_label" />
               </div>
             </div>
 
             <div class="row-2">
               <div class="slider-block">
-                <div class="slider-head"><span data-i18n="mouse_bright_label">BRIGHTNESS</span><strong id="lblMouseBright">8/8</strong></div>
+                <div class="slider-head"><label for="mouseBright" data-i18n="mouse_bright_label">BRIGHTNESS</label><strong id="lblMouseBright" class="num-readout">8/8</strong></div>
                 <input type="range" id="mouseBright" min="1" max="8" value="8" aria-label="Mouse brightness" data-i18n-aria-label="mouse_bright_label" />
               </div>
               <div class="slider-block">
-                <div class="slider-head"><span data-i18n="mouse_speed_label">SPEED</span><strong id="lblMouseSpeed">3/5</strong></div>
+                <div class="slider-head"><label for="mouseSpeed" data-i18n="mouse_speed_label">SPEED</label><strong id="lblMouseSpeed" class="num-readout">3/5</strong></div>
                 <input type="range" id="mouseSpeed" min="1" max="5" value="3" aria-label="Mouse LED speed" data-i18n-aria-label="mouse_speed_label" />
               </div>
             </div>
 
             <div class="row-2">
               <div class="slider-block">
-                <div class="slider-head"><span data-i18n="mouse_debounce_label">DEBOUNCE</span><strong id="lblMouseDebounce">8 ms</strong></div>
+                <div class="slider-head"><label for="mouseDebounce" data-i18n="mouse_debounce_label">DEBOUNCE</label><strong id="lblMouseDebounce" class="num-readout">8 ms</strong></div>
                 <input type="range" id="mouseDebounce" min="4" max="50" step="2" value="8" aria-label="Mouse debounce" data-i18n-aria-label="mouse_debounce_label" />
               </div>
               <div class="slider-block">
-                <div class="slider-head"><span data-i18n="mouse_sleep_label">SLEEP</span><strong id="lblMouseSleep">3.0 min</strong></div>
+                <div class="slider-head"><label for="mouseSleep" data-i18n="mouse_sleep_label">SLEEP</label><strong id="lblMouseSleep" class="num-readout">3.0 min</strong></div>
                 <input type="range" id="mouseSleep" min="0.5" max="30" step="0.5" value="3" aria-label="Mouse sleep timer" data-i18n-aria-label="mouse_sleep_label" />
               </div>
             </div>
@@ -488,29 +561,29 @@
           </div>
         </div>
 
-        <div class="fusion-panel">
+        <div class="fusion-panel as-only" id="mouseCardDpi">
           <div class="mini-head">
-            <span class="panel-title" style="margin:0" data-i18n="dpi_title">DPI STAGES (50 — 26,000 DPI)</span>
+            <span class="panel-title no-margin" data-i18n="dpi_title">DPI STAGES (50 — 26,000 DPI)</span>
             <button type="button" class="f-btn primary" id="btnApplyMouseDpi" data-i18n="save_dpi">APPLY DPI</button>
           </div>
           <div class="dpi-grid" id="dpiStagesGrid"></div>
         </div>
 
-        <div class="fusion-panel">
+        <div class="fusion-panel as-only" id="mouseCardButtons">
           <div class="mini-head">
-            <span class="panel-title" style="margin:0" data-i18n="mouse_buttons_title">MOUSE BUTTON REMAPPING</span>
+            <span class="panel-title no-margin" data-i18n="mouse_buttons_title">MOUSE BUTTON REMAPPING</span>
             <button type="button" class="f-btn primary" id="btnApplyMouseButtons" data-i18n="save_buttons">SAVE BUTTONS</button>
           </div>
           <div class="dpi-grid" id="mouseButtonsGrid"></div>
         </div>
       </section>
 
-      <!-- TAB 2B: A4TECH BLOODY MICE (ALL MODELS VID 0x09DA) -->
-      <section class="tab-panel" id="tab-bloody">
+      <!-- TAB 2B: A4TECH BLOODY MICE -->
+      <section class="tab-panel" id="tab-bloody" role="tabpanel" aria-labelledby="tileBloody">
         <div class="sub-header">
-          <div>
-            <h2><span id="bloodyModelTitle">A4Tech Bloody</span> <span class="model-tag" id="bloodyPidTag">VID 09DA</span></h2>
-            <span class="stage-status" id="badgeBloody" data-i18n="bloody_searching">Searching for device...</span>
+          <div class="header-title-wrap">
+            <h2><span id="bloodyModelTitle" translate="no">A4Tech Bloody</span> <span class="model-tag num-readout" id="bloodyPidTag" translate="no">VID 09DA</span></h2>
+            <span class="stage-status" id="badgeBloody" data-i18n="bloody_searching">Searching for device…</span>
           </div>
           <button type="button" class="f-btn ghost" id="btnRefreshBloody" data-i18n="refresh_btn" aria-label="Refresh Bloody mouse status" data-i18n-aria-label="bloody_refresh_aria">↻ Refresh</button>
         </div>
@@ -520,13 +593,13 @@
           <div class="slider-block">
             <div class="slider-head">
               <span data-i18n="bloody_bright_lbl">BACKLIGHT BRIGHTNESS (REPORT 0x07)</span>
-              <strong id="lblBloodyBright">100%</strong>
+              <strong id="lblBloodyBright" class="num-readout">100%</strong>
             </div>
             <div class="segmented" id="bloodyBrightGroup">
-              <button type="button" class="seg-btn" data-val="0" data-i18n="bloody_level_off">Off (0%)</button>
-              <button type="button" class="seg-btn" data-val="1" data-i18n="bloody_level_low">Low (33%)</button>
-              <button type="button" class="seg-btn" data-val="2" data-i18n="bloody_level_med">Medium (66%)</button>
-              <button type="button" class="seg-btn active" data-val="3" data-i18n="bloody_level_high">High (100%)</button>
+              <button type="button" class="seg-btn num-readout" data-val="0" data-i18n="bloody_level_off">Off (0%)</button>
+              <button type="button" class="seg-btn num-readout" data-val="1" data-i18n="bloody_level_low">Low (33%)</button>
+              <button type="button" class="seg-btn num-readout" data-val="2" data-i18n="bloody_level_med">Medium (66%)</button>
+              <button type="button" class="seg-btn num-readout active" data-val="3" data-i18n="bloody_level_high">High (100%)</button>
             </div>
           </div>
           <p class="muted-text" data-i18n="bloody_note">Supports all wired and wireless A4Tech Bloody mice (VID 0x09DA: A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S, etc.) natively over USB HID without Bloody 7 software.</p>
@@ -534,34 +607,34 @@
       </section>
 
       <!-- TAB 3: HEADSET & AUDIO -->
-      <section class="tab-panel" id="tab-audio">
+      <section class="tab-panel" id="tab-audio" role="tabpanel" aria-labelledby="tileAudio">
         <div class="sub-header">
-          <div>
-            <h2><span id="audioHeaderTitle" data-i18n="audio_header_default">Headset &amp; Audio</span> <span class="model-tag">WASAPI</span></h2>
+          <div class="header-title-wrap">
+            <h2><span id="audioHeaderTitle" data-i18n="audio_header_default">Headset &amp; Audio</span> <span class="model-tag" translate="no">WASAPI</span></h2>
             <span class="stage-status" data-i18n="audio_subtitle">Control headset volume, microphone levels, and battery monitoring</span>
           </div>
           <div class="inline-form">
-            <span class="badge-pill" id="badgeHeadsetBatt" data-i18n="audio_batt_searching">🔋 Checking battery...</span>
+            <span class="badge-pill num-readout" id="badgeHeadsetBatt" data-i18n="audio_batt_searching">🔋 Checking battery…</span>
             <button type="button" class="f-btn ghost" id="btnRefreshAudio" data-i18n="refresh_btn" aria-label="Refresh audio devices" data-i18n-aria-label="audio_refresh_aria">↻ Refresh</button>
           </div>
         </div>
 
         <div class="fusion-panel">
-          <div class="mini-head">
-            <span class="panel-title" style="margin:0" data-i18n="audio_batt_panel_title">HEADSET BATTERY &amp; NOTIFICATIONS</span>
+          <div class="mini-head wrap-head">
+            <span class="panel-title no-margin" data-i18n="audio_batt_panel_title">HEADSET BATTERY &amp; NOTIFICATIONS</span>
             <div class="inline-form">
               <button type="button" class="f-btn ghost" id="btnCheckHeadsetBatt" data-i18n="audio_check_batt_btn" aria-label="Check headset battery" data-i18n-aria-label="audio_check_batt_aria">↻ Check</button>
               <button type="button" class="f-btn ghost" id="btnTestBattNotif" data-i18n="audio_test_notif_btn" aria-label="Send test low battery notification" data-i18n-aria-label="audio_test_notif_aria">🔔 Test notification</button>
             </div>
           </div>
-          <div class="row-2" style="align-items:center">
-            <div id="headsetBattStatus" class="muted-text" data-i18n="audio_batt_checking">Checking Bluetooth &amp; 2.4 GHz USB HID headset battery...</div>
-            <div class="inline-form" style="justify-content:flex-end;flex-wrap:wrap">
+          <div class="row-2 align-center">
+            <div id="headsetBattStatus" class="muted-text" data-i18n="audio_batt_checking">Checking Bluetooth &amp; 2.4 GHz USB HID headset battery…</div>
+            <div class="inline-form justify-end wrap-row">
               <label class="f-check">
                 <input type="checkbox" id="prefHeadsetLowNotify" checked />
                 <span data-i18n="audio_low_notify">Notify on low battery</span>
               </label>
-              <select id="prefHeadsetLowThreshold" title="Low battery threshold" data-i18n-title="audio_low_threshold_title" aria-label="Low battery threshold" data-i18n-aria-label="audio_low_threshold_title">
+              <select id="prefHeadsetLowThreshold" class="num-readout" title="Low battery threshold" data-i18n-title="audio_low_threshold_title" aria-label="Low battery threshold" data-i18n-aria-label="audio_low_threshold_title">
                 <option value="10">≤ 10%</option>
                 <option value="15">≤ 15%</option>
                 <option value="20" selected>≤ 20%</option>
@@ -574,7 +647,7 @@
 
         <div class="zone-note hidden" id="gt808InfoBanner">
           <span class="zone-pill">GT808 RGB INFO</span>
-          <span><span data-i18n="gt808_banner_prefix">On </span><strong>Onikuma GT808</strong><span data-i18n="gt808_banner_mid"> headsets, RGB lighting is controlled by the physical button on the earcup (double-click). OpenRGB-compatible headsets appear automatically in the </span><strong>OpenRGB</strong>.</span>
+          <span><span data-i18n="gt808_banner_prefix">On </span><strong translate="no">Onikuma GT808</strong><span data-i18n="gt808_banner_mid"> headsets, RGB lighting is controlled by the physical button on the earcup (double-click). OpenRGB-compatible headsets appear automatically in the </span><strong translate="no">OpenRGB</strong>.</span>
         </div>
 
         <div class="grid-2">
@@ -590,10 +663,10 @@
       </section>
 
       <!-- TAB 4: OPENRGB -->
-      <section class="tab-panel" id="tab-openrgb">
+      <section class="tab-panel" id="tab-openrgb" role="tabpanel" aria-labelledby="tileOpenRgb">
         <div class="sub-header">
-          <div>
-            <h2>OpenRGB SDK <span class="model-tag">PORT 6742</span></h2>
+          <div class="header-title-wrap">
+            <h2><span translate="no">OpenRGB SDK</span> <span class="model-tag num-readout" translate="no">PORT 6742</span></h2>
             <span class="stage-status" id="badgeOpenRgb" data-i18n="openrgb_disconnected">Disconnected</span>
           </div>
         </div>
@@ -601,24 +674,49 @@
         <div class="fusion-panel">
           <div class="panel-title" data-i18n="openrgb_panel_title">OPENRGB SDK SERVER (FUTURE RGB DEVICES &amp; SPLIT-ZONE)</div>
           <p class="muted-text"><span data-i18n="openrgb_desc_prefix">Connect an OpenRGB SDK Server to control any future RGB mice, headsets, or multi-zone keyboards (including </span><strong data-i18n="openrgb_desc_bold">Split 2-Color</strong><span data-i18n="openrgb_desc_suffix">: left half — Color 1, right half — Color 2).</span></p>
-          <div class="inline-form">
-            <input type="text" id="openrgbHost" value="127.0.0.1" placeholder="Host" data-i18n-placeholder="openrgb_host_placeholder" aria-label="OpenRGB server host" data-i18n-aria-label="openrgb_host_aria" />
-            <input type="number" id="openrgbPort" value="6742" min="1" max="65535" style="width:110px" aria-label="OpenRGB server port" data-i18n-aria-label="openrgb_port_aria" />
+          <div class="inline-form wrap-row">
+            <input type="text" id="openrgbHost" name="openrgbHost" autocomplete="off" spellcheck="false" value="127.0.0.1" placeholder="127.0.0.1" data-i18n-placeholder="openrgb_host_placeholder" aria-label="OpenRGB server host" data-i18n-aria-label="openrgb_host_aria" />
+            <input type="number" id="openrgbPort" name="openrgbPort" inputmode="numeric" value="6742" min="1" max="65535" class="port-input num-readout" aria-label="OpenRGB server port" data-i18n-aria-label="openrgb_port_aria" />
             <button type="button" class="f-btn primary" id="btnScanOpenRgb" data-i18n="openrgb_scan_btn">SCAN</button>
           </div>
           <div class="openrgb-list" id="openrgbList"></div>
         </div>
       </section>
 
-      <!-- TAB 5: DEDICATED SETTINGS -->
-      <section class="tab-panel" id="tab-settings">
+      <!-- TAB 5: UNIVERSAL ALL DEVICES -->
+      <section class="tab-panel" id="panel-devices" role="tabpanel" aria-labelledby="navDevices">
         <div class="sub-header">
-          <div>
+          <div class="header-title-wrap">
+            <h2><span data-i18n="devices_title">Connected Peripherals</span></h2>
+            <span class="stage-status" data-i18n="devices_subtitle">All detected keyboards, mice, headsets, and controllers on this PC</span>
+          </div>
+          <div class="inline-form">
+            <span class="badge-pill num-readout hidden" id="badgeDevicesTotal"></span>
+            <span class="badge-pill badge-ok num-readout hidden" id="badgeDevicesNative"></span>
+            <button type="button" class="f-btn ghost" id="btnRefreshDevices" data-i18n="refresh_btn" aria-label="Rescan connected peripherals" data-i18n-aria-label="devices_refresh_aria">↻ Refresh</button>
+          </div>
+        </div>
+
+        <div class="fusion-panel devices-panel">
+          <div id="devicesStatusText" class="muted-text hidden" role="status" aria-live="polite"></div>
+          <div class="devices-grid" id="devicesGrid"></div>
+          <div class="empty-state hidden" id="devicesEmptyState">
+            <div class="empty-ico" aria-hidden="true">⊞</div>
+            <strong data-i18n="devices_empty_title">No peripherals detected</strong>
+            <span class="muted-text" data-i18n="devices_empty_desc">Connect a keyboard, mouse, headset, or controller and click Refresh.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: DEDICATED SETTINGS -->
+      <section class="tab-panel" id="tab-settings" role="tabpanel" aria-labelledby="btnTabSettings">
+        <div class="sub-header">
+          <div class="header-title-wrap">
             <h2 data-i18n="settings_title">DEVICEHUB SETTINGS</h2>
             <span class="stage-status" data-i18n="settings_subtitle">Language, theme, autostart, system tray, preferred headset, hotkeys, and updates</span>
           </div>
-          <div class="inline-form">
-            <span class="model-tag hidden" id="lblAppVersion"></span>
+          <div class="inline-form wrap-row">
+            <span class="model-tag num-readout hidden" id="lblAppVersion" translate="no"></span>
             <button type="button" class="f-btn ghost" id="btnOpenLogs" data-i18n="open_logs">📂 Open Logs Folder</button>
             <button type="button" class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Check Updates</button>
             <button type="button" class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="install_ota">⬇ Update Now (OTA)</button>
@@ -630,7 +728,7 @@
 
           <div class="row-2">
             <div class="slider-block">
-              <div class="slider-head"><span data-i18n="lang_label">INTERFACE LANGUAGE</span></div>
+              <div class="slider-head"><label for="prefLanguage" data-i18n="lang_label">INTERFACE LANGUAGE</label></div>
               <select id="prefLanguage" aria-label="Interface language" data-i18n-aria-label="lang_label">
                 <option value="uk">Українська (UA)</option>
                 <option value="ru">Русский (RU)</option>
@@ -638,7 +736,7 @@
               </select>
             </div>
             <div class="slider-block">
-              <div class="slider-head"><span data-i18n="theme_label">INTERFACE THEME</span></div>
+              <div class="slider-head"><label for="prefTheme" data-i18n="theme_label">INTERFACE THEME</label></div>
               <select id="prefTheme" aria-label="Interface theme" data-i18n-aria-label="theme_label">
                 <option value="fusion" data-i18n="theme_fusion">Fusion Orange</option>
                 <option value="cyber" data-i18n="theme_cyber">Cyber Cyan</option>
@@ -649,7 +747,7 @@
           </div>
 
           <div class="slider-block">
-            <div class="slider-head"><span data-i18n="preferred_headset_label">PREFERRED HEADSET</span></div>
+            <div class="slider-head"><label for="settingPreferredHeadset" data-i18n="preferred_headset_label">PREFERRED HEADSET</label></div>
             <select id="settingPreferredHeadset" aria-label="Preferred headset" data-i18n-aria-label="preferred_headset_label">
               <option value="" data-i18n="preferred_headset_auto">Auto</option>
             </select>
@@ -662,35 +760,35 @@
 
           <div class="prefs-list">
             <label class="pref-row">
-              <div>
+              <div class="pref-copy">
                 <strong data-i18n="pref_autostart">Start with Windows</strong>
                 <span data-i18n="pref_autostart_sub">Launch DeviceHUB automatically on Windows login</span>
               </div>
               <input type="checkbox" id="prefAutostart" />
             </label>
             <label class="pref-row">
-              <div>
+              <div class="pref-copy">
                 <strong data-i18n="pref_tray_icons">Windows Taskbar Battery Icons (near clock)</strong>
                 <span data-i18n="pref_tray_icons_sub">Separate numeric battery icons for headset and mouse in the system tray</span>
               </div>
               <input type="checkbox" id="prefShowWidget" checked />
             </label>
             <label class="pref-row">
-              <div>
+              <div class="pref-copy">
                 <strong data-i18n="pref_hide_disc">Hide disconnected devices (auto-detect)</strong>
-                <span data-i18n="pref_hide_disc_sub">Automatically hides mouse tab when unplugged and shows it when reconnected</span>
+                <span data-i18n="pref_hide_disc_sub">Automatically hides mouse/keyboard tabs when unplugged (Windows Pointer stays available)</span>
               </div>
               <input type="checkbox" id="prefHideDisconnected" checked />
             </label>
             <label class="pref-row">
-              <div>
+              <div class="pref-copy">
                 <strong data-i18n="pref_min_tray">Minimize to system tray on close</strong>
                 <span data-i18n="pref_min_tray_sub">0% idle CPU usage in background with active global hotkeys</span>
               </div>
               <input type="checkbox" id="prefMinimizeTray" checked />
             </label>
             <label class="pref-row">
-              <div>
+              <div class="pref-copy">
                 <strong data-i18n="pref_restore">Restore lighting on startup</strong>
                 <span data-i18n="pref_restore_sub">Automatically applies your active RGB profile on launch</span>
               </div>

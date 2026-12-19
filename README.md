@@ -16,7 +16,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ---
 
-### What it can do right now (v0.6.1)
+### What it can do right now (v0.7.0)
 
 #### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
@@ -28,7 +28,9 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
   - **Audio Pulse (Audio-Reactive RGB)**: live WASAPI peak metering that pulses the keyboard in real time to your music and games (0% CPU when switched back to hardware modes).
 - **Power states, Autostart, Auto-Update & Global Hotkeys**: 1-click **Start with Windows**, built-in **GitHub update checker**, backlight power states (`Awake / Boot / Sleep / Shutdown`), and global hotkeys `Ctrl + Alt + ↑ / ↓` (±10%) and `Ctrl + Alt + L` (toggle On/Off).
 
-#### 2. Gaming Mice — Attack Shark Series & Universal Support
+#### 2. Gaming Mice — Universal Windows Controls, Attack Shark & Bloody
+- **Universal Native Mode (ANY mouse)** (`win_mouse.rs`): control Windows pointer speed (`1–20`), Enhance Pointer Precision (mouse acceleration), wheel scroll lines (`1–20`), and double-click interval (`200–900 ms`) via native Win32 APIs (`SystemParametersInfoW` / `SetDoubleClickTime`) — works out of the box with every USB/Bluetooth mouse.
+- **Connected Peripheral Scanner & Smart Auto-Tab**: scans connected ACPI & USB HID peripherals (mice, keyboards, headsets, controllers) deduplicated by `(VID, PID)` with support tier detection (`native_rgb`, `native_mouse`, `native_battery`, `openrgb_ready`, `windows_native`).
 - Native USB HID support for the **Attack Shark** family (**X11, X6, X3, X3 Max, M3**) and **all A4Tech Bloody mice** (`VID 0x09DA`: **A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S**, etc. — backlight control without Bloody 7).
 - Plus **universal RGB mouse support** for other brands via the built-in **OpenRGB SDK** client and modular Rust driver traits.
 - **6 DPI stages (50–26,000 DPI)** with individual stage colors.
@@ -55,6 +57,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 | Device / Subsystem | Status | Notes |
 | --- | --- | --- |
 | ASUS TUF Laptop Keyboard (`\\.\ATKACPI`) | Verified on hardware | Direct Win32 `DeviceIoControl` RGB, brightness & power states |
+| Universal Windows Mouse & Peripheral Scanner (`win_mouse.rs`) | Verified by unit tests; Win32 native | Any mouse pointer speed, acceleration, scroll lines, double-click speed & HID/ACPI inventory (39 Tauri IPC commands total) |
 | Motospeed / EVision USB RGB Keyboards (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Verified by OpenRGB protocol spec / tests; hardware check pending | 15 EVision lighting modes, color/random, brightness (`0–4`), speed (`0–5`), direction; Sinowealth `0x258A` intentionally excluded for safety |
 | Attack Shark X11 (`VID 0x1D57`) | Verified on hardware | USB HID DPI, polling, buttons, lighting & battery |
 | Attack Shark X6 / X3 / X3 Max / M3 | Verified by spec/code | Shared PAW3311/HID report protocol |
@@ -97,7 +100,7 @@ The project is actively evolving! Planned future updates include:
 
 ---
 
-### Что уже умеет программа (v0.6.1)
+### Что уже умеет программа (v0.7.0)
 
 #### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
@@ -109,7 +112,9 @@ The project is actively evolving! Planned future updates include:
   - **Audio Pulse (аудио-реактивная подсветка)**: пульсация клавиатуры в реальном времени в такт музыке и звукам в играх (через Windows WASAPI; при переключении на обычные режимы фоновый поток полностью засыпает с 0% CPU).
 - **Автозапуск, автопроверка обновлений и хоткеи**: **автозапуск вместе с Windows** в один клик, **проверка обновлений с GitHub**, режимы питания (`Awake / Boot / Sleep / Shutdown`) и глобальные хоткеи `Ctrl + Alt + ↑ / ↓` (±10%) и `Ctrl + Alt + L` (вкл/выкл).
 
-#### 2. Игровые мышки (вся линейка Attack Shark + другие бренды)
+#### 2. Игровые мышки (универсальный режим Windows + Attack Shark + Bloody)
+- **Universal Native Mode (любая мышь)** (`win_mouse.rs`): настройка скорости указателя Windows (`1–20`), акселерации (Enhance Pointer Precision), строк прокрутки колеса (`1–20`) и интервала двойного клика (`200–900 мс`) напрямую через Win32 (`SystemParametersInfoW` / `SetDoubleClickTime`).
+- **Сканер подключённой периферии и Smart Auto-Tab**: автоматический поиск ACPI и USB HID устройств (мыши, клавиатуры, гарнитуры, геймпады) с дедупликацией по `(VID, PID)` и определением уровня поддержки (`native_rgb`, `native_mouse`, `native_battery`, `openrgb_ready`, `windows_native`).
 - Нативная работа по USB HID со всей линейкой **Attack Shark** (**X11, X6, X3, X3 Max, M3**) и **всеми мышками A4Tech Bloody** (`VID 0x09DA`: **A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S** и др.) — без тяжёлого фирменного софта Bloody 7.
 - Поддержка **любых других RGB-мышек** (Logitech, Razer, HyperX, SteelSeries, Ajazz и др.) через встроенный **OpenRGB SDK** и модульную систему драйверов.
 - **6 уровней DPI (от 50 до 26 000 DPI)** с индивидуальным цветом под каждый уровень.
@@ -136,6 +141,7 @@ The project is actively evolving! Planned future updates include:
 | Устройство / подсистема | Статус | Примечание |
 | --- | --- | --- |
 | Клавиатура ASUS TUF (`\\.\ATKACPI`) | Проверено на железе | Прямой Win32 `DeviceIoControl` (цвет, яркость, режимы питания) |
+| Универсальные настройки мыши и сканер периферии (`win_mouse.rs`) | Проверено тестами; нативный Win32 | Скорость курсора, акселерация, прокрутка, двойной клик для любой мыши и инвентарь HID/ACPI (всего 39 команд Tauri IPC) |
 | USB RGB клавиатуры Motospeed / EVision (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Проверено по спецификации OpenRGB / тестам; ожидает проверки на железе | 15 режимов подсветки EVision, цвет/случайный, яркость (`0–4`), скорость (`0–5`), направление; Sinowealth `0x258A` намеренно исключён ради безопасности |
 | Attack Shark X11 (`VID 0x1D57`) | Проверено на железе | USB HID DPI, polling rate, кнопки, подсветка и заряд |
 | Attack Shark X6 / X3 / X3 Max / M3 | Проверено по спецификации/коду | Общий протокол PAW3311 / HID-отчётов |

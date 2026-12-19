@@ -9,7 +9,10 @@ const FALLBACK_I18N = {
   hotkey_active: "Active",
   hotkey_conflict: "Busy / Conflict",
   mouse_from_cache: "Cached",
+  mouse_tile_default: "Mouse",
+  mouse_tile_sub_win: "Windows Native",
   audio_batt_charging: "Charging ⚡",
+  audio_batt_charging_badge: "⚡ Charging",
   toast_error: "Error: {err}",
   toast_prefs_saved: "Settings saved",
   toast_init_error: "Initialization error: {err}",
@@ -20,6 +23,21 @@ const LANG_OVERRIDE_KEY = "devicehub_lang_explicit";
 const LEGACY_LANG_OVERRIDE_KEY = "asuslighthub_lang_explicit";
 const PRESENCE_POLL_MS = 6000;
 const WHEEL_APPLY_THROTTLE_MS = 80;
+
+const SUPPORT_META = new Map([
+  ["native_rgb", { cls: "sup-native-rgb", key: "devices_sup_native_rgb" }],
+  ["native_mouse", { cls: "sup-native-mouse", key: "devices_sup_native_mouse" }],
+  ["native_battery", { cls: "sup-native-battery", key: "devices_sup_native_battery" }],
+  ["windows_native", { cls: "sup-windows-native", key: "devices_sup_windows_native" }],
+  ["openrgb_ready", { cls: "sup-openrgb-ready", key: "devices_sup_openrgb_ready" }],
+]);
+
+const CATEGORY_META = new Map([
+  ["keyboard", { ico: "⌨", key: "devices_cat_keyboard" }],
+  ["mouse", { ico: "🖱", key: "devices_cat_mouse" }],
+  ["headset", { ico: "🎧", key: "devices_cat_headset" }],
+  ["controller", { ico: "🎮", key: "devices_cat_controller" }],
+]);
 
 const i18nCache = new Map();
 let activeLang = "en";
@@ -48,6 +66,13 @@ async function loadTranslations(lang) {
   }
 }
 
+function getBrowserPreferredLang() {
+  const nav = (navigator.language || "en").toLowerCase();
+  if (nav.startsWith("uk")) return "uk";
+  if (nav.startsWith("ru")) return "ru";
+  return "en";
+}
+
 function detectInitialLanguage(cfgLanguage) {
   let explicit = false;
   try {
@@ -59,14 +84,10 @@ function detectInitialLanguage(cfgLanguage) {
   if (explicit && VALID_LANGS.has(cfgLanguage)) {
     return cfgLanguage;
   }
-  // Respect non-default language already stored in config
   if (cfgLanguage && cfgLanguage !== "uk" && VALID_LANGS.has(cfgLanguage)) {
     return cfgLanguage;
   }
-  const nav = (navigator.language || "en").toLowerCase();
-  if (nav.startsWith("uk")) return "uk";
-  if (nav.startsWith("ru")) return "ru";
-  return "en";
+  return getBrowserPreferredLang();
 }
 
 function applyStaticTranslations() {
@@ -103,6 +124,7 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     renderHotkeyStatus(state.hotkeyStatus);
     syncPresenceUI(state.presence);
     if (state.systemModel) renderSystemModel(state.systemModel);
+    if (state.winMouse) renderWindowsMouseUI(state.winMouse);
     if (state.mouse) renderMouseUI(state.mouse);
     if (state.mouseButtons.length) renderMouseButtons(state.mouseButtons);
     if (state.mouseBattery) renderMouseBattery(state.mouseBattery);
@@ -110,6 +132,7 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     if (state.bloodyStatus) renderBloodyUI(state.bloodyStatus);
     if (state.motospeedStatus) renderMotospeedUI(state.motospeedStatus);
     updateMotospeedLabels();
+    if (state.peripheralsLoaded) renderConnectedPeripherals(state.peripherals);
     if (state.audioDevices.length) {
       renderAudioDevices(state.audioDevices);
       renderPreferredHeadsetOptions(state.audioDevices);
@@ -118,6 +141,7 @@ async function applyLanguage(lang, rerenderDynamic = true) {
       renderOpenRgbUI(state.openrgb);
     }
     updateMouseSliderLabels();
+    updateWinMouseLabels();
   }
 }
 
@@ -138,6 +162,8 @@ const state = {
   hideDisconnected: true,
   activeSlot: 1,
   activeProfile: 0,
+  activeTab: "keyboard",
+  lastNonSettingsTab: "keyboard",
   presets: [],
   presence: {
     tuf_connected: false,
@@ -150,6 +176,8 @@ const state = {
   systemModel: null,
   motospeedStatus: null,
   motospeedDirection: 0,
+  winMouse: null,
+  winMouseLoadedOnce: false,
   mouse: null,
   mouseLoadedOnce: false,
   mouseButtons: [],
@@ -157,6 +185,8 @@ const state = {
   headsetBattery: null,
   bloodyStatus: null,
   audioDevices: [],
+  peripherals: [],
+  peripheralsLoaded: false,
   preferredHeadsetId: "",
   hotkeyStatus: [],
   latestReleaseUrl: "https://github.com/FafuckTuf/ASUSlightHub/releases",
@@ -244,10 +274,10 @@ function getMouseProfile() {
   return state.mouse?.lighting?.profile ?? state.mouse?.dpi?.profile ?? 1;
 }
 
-// --- Render SVG ASUS TUF Keyboard Keys ---
+// --- Render SVG Keyboard Keys (batched via DocumentFragment) ---
 function buildKeyboardSvg() {
   const g = $("kbKeysGroup");
-  g.replaceChildren();
+  const frag = document.createDocumentFragment();
   const rows = [
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1],
@@ -278,14 +308,15 @@ function buildKeyboardSvg() {
       rect.setAttribute("stroke", "url(#kbLedGrad)");
       rect.setAttribute("stroke-width", isWasd ? "1.8" : "1.1");
       rect.setAttribute("stroke-opacity", isWasd ? "0.95" : "0.65");
-      g.appendChild(rect);
+      frag.appendChild(rect);
       x += w + gap;
     });
     y += h + 4;
   });
+  g.replaceChildren(frag);
 }
 
-// --- Circular HSV Color Wheel (Pointer Events + Live Throttled Apply) ---
+// --- Circular HSV Color Wheel (cached rect avoids layout thrash during drag) ---
 function drawColorWheel() {
   const canvas = $("colorWheel");
   const ctx = canvas.getContext("2d");
@@ -321,12 +352,14 @@ function updateWheelCursor(rgb) {
   const dist = s * rad;
   const x = rad + Math.cos(angle) * dist;
   const y = rad + Math.sin(angle) * dist;
-  $("wheelCursor").style.left = `${x}px`;
-  $("wheelCursor").style.top = `${y}px`;
-  $("wheelCursor").style.background = rgbToHex(rgb);
+  const cursor = $("wheelCursor");
+  cursor.style.left = `${x}px`;
+  cursor.style.top = `${y}px`;
+  cursor.style.background = rgbToHex(rgb);
 }
 
 let wheelPointerId = null;
+let wheelRectCache = null;
 let wheelThrottleTimer = null;
 let wheelLastSentAt = 0;
 let wheelPendingApply = false;
@@ -367,7 +400,7 @@ function scheduleLiveWheelApply(immediate = false) {
 
 function pickFromWheel(evt) {
   const canvas = $("colorWheel");
-  const rect = canvas.getBoundingClientRect();
+  const rect = wheelRectCache || canvas.getBoundingClientRect();
   const rad = rect.width / 2;
   const dx = evt.clientX - rect.left - rad;
   const dy = evt.clientY - rect.top - rad;
@@ -389,6 +422,7 @@ function finishWheelDrag(evt) {
     } catch (_) {}
   }
   wheelPointerId = null;
+  wheelRectCache = null;
   scheduleLiveWheelApply(true);
 }
 
@@ -396,6 +430,7 @@ const wheelCanvas = $("colorWheel");
 wheelCanvas.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 && e.pointerType === "mouse") return;
   wheelPointerId = e.pointerId;
+  wheelRectCache = wheelCanvas.getBoundingClientRect();
   if (wheelCanvas.setPointerCapture) {
     try {
       wheelCanvas.setPointerCapture(e.pointerId);
@@ -457,20 +492,101 @@ function setActiveInGroup(groupId, val) {
   });
 }
 
-// --- Navigation ---
+// --- Accessible Tab Navigation (tablist + ArrowLeft/ArrowRight/Home/End + Escape) ---
+const tabStrip = document.querySelector(".device-strip");
+
+function setActiveTab(target, options = {}) {
+  if (!target) return;
+  const btn = document.querySelector(`.dev-tile[data-tab="${target}"]`);
+  const panel = $(`tab-${target}`) || $(`panel-${target}`);
+  if (!btn || !panel) return;
+
+  if (target !== "settings") {
+    state.lastNonSettingsTab = target;
+  }
+  state.activeTab = target;
+
+  document.querySelectorAll(".dev-tile").forEach((b) => {
+    const isTarget = b === btn;
+    b.classList.toggle("active", isTarget);
+    if (b.getAttribute("role") === "tab") {
+      b.setAttribute("aria-selected", isTarget ? "true" : "false");
+      b.setAttribute("tabindex", isTarget ? "0" : "-1");
+    }
+  });
+
+  const settingsBtn = $("btnTabSettings");
+  if (settingsBtn) {
+    settingsBtn.setAttribute("aria-expanded", target === "settings" ? "true" : "false");
+  }
+
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    p.classList.toggle("active", p === panel);
+  });
+
+  if (options.focusTab) {
+    btn.focus();
+  }
+
+  if (options.skipLoad) return;
+
+  // Parallelize independent tab loads to avoid waterfalls
+  if (target === "motospeed") {
+    loadMotospeedStatus();
+  } else if (target === "mouse") {
+    const tasks = [];
+    if (!state.winMouseLoadedOnce) tasks.push(loadWindowsMouseSettings());
+    if (state.presence.mouse_connected && !state.mouseLoadedOnce) {
+      tasks.push(loadAttackSharkStatus(false));
+    }
+    if (tasks.length) Promise.allSettled(tasks);
+  } else if (target === "bloody") {
+    loadBloodyStatus();
+  } else if (target === "audio") {
+    Promise.allSettled([loadAudioDevices(), refreshHeadsetBatterySilent()]);
+  } else if (target === "devices") {
+    scanPeripherals();
+  } else if (target === "settings") {
+    loadAudioDevices();
+  }
+}
+
 document.querySelectorAll(".dev-tile").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".dev-tile").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    const target = btn.dataset.tab;
-    const panel = $(`tab-${target}`) || $(`panel-${target}`);
-    if (panel) panel.classList.add("active");
-    if (target === "motospeed") loadMotospeedStatus();
-    if (target === "mouse" && !state.mouseLoadedOnce) loadMouseStatus(false);
-    if (target === "bloody") loadBloodyStatus();
-    if (target === "audio" || target === "settings") loadAudioDevices();
+    setActiveTab(btn.dataset.tab);
   });
+});
+
+if (tabStrip) {
+  tabStrip.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const tabs = Array.from(tabStrip.querySelectorAll('[role="tab"]')).filter(
+      (el) => !el.classList.contains("hidden")
+    );
+    if (!tabs.length) return;
+    const currentIndex = tabs.indexOf(document.activeElement);
+    const activeIndex = currentIndex >= 0 ? currentIndex : tabs.findIndex((el) => el.classList.contains("active"));
+    let nextIndex = activeIndex >= 0 ? activeIndex : 0;
+
+    if (e.key === "ArrowRight") nextIndex = (nextIndex + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") nextIndex = (nextIndex - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = tabs.length - 1;
+
+    e.preventDefault();
+    setActiveTab(tabs[nextIndex].dataset.tab, { focusTab: true });
+  });
+}
+
+// Escape closes Settings view and restores focus cleanly to the Settings trigger button
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.activeTab === "settings") {
+    e.preventDefault();
+    const restoreTab = state.lastNonSettingsTab || "keyboard";
+    setActiveTab(restoreTab, { skipLoad: true });
+    const settingsBtn = $("btnTabSettings");
+    if (settingsBtn) settingsBtn.focus();
+  }
 });
 
 // --- Color Slot 1 / 2 ---
@@ -641,10 +757,10 @@ document.querySelectorAll("#profilePills .prof-btn").forEach((btn) => {
   });
 });
 
-// --- Presets (accessible non-nested <button> elements) ---
+// --- Presets (DocumentFragment + accessible non-nested <button> elements) ---
 function renderPresets() {
   const list = $("presetList");
-  list.replaceChildren();
+  const frag = document.createDocumentFragment();
   state.presets.forEach((p) => {
     const hex1 = rgbToHex(p.color);
     const hex2 = rgbToHex(p.color2 || p.color);
@@ -699,8 +815,9 @@ function renderPresets() {
     });
 
     wrap.append(selectBtn, delBtn);
-    list.appendChild(wrap);
+    frag.appendChild(wrap);
   });
+  list.replaceChildren(frag);
 }
 
 $("btnSavePreset").addEventListener("click", async () => {
@@ -723,6 +840,129 @@ $("btnSavePreset").addEventListener("click", async () => {
   }
 });
 
+// --- Universal Windows Mouse Settings (Works for ANY mouse brand!) ---
+function updateWinMouseLabels() {
+  const speedEl = $("winMousePointerSpeed");
+  const scrollEl = $("winMouseScrollLines");
+  const dblEl = $("winMouseDblClick");
+  const accelEl = $("winMouseDisableAccel");
+  const badgeEl = $("badgeWinMouseAccel");
+  if (!speedEl || !scrollEl || !dblEl || !accelEl || !badgeEl) return;
+
+  $("lblWinMousePointerSpeed").textContent = t("win_mouse_pointer_val", { val: speedEl.value });
+  $("lblWinMouseScrollLines").textContent = t("win_mouse_scroll_val", { val: scrollEl.value });
+  $("lblWinMouseDblClick").textContent = t("win_mouse_dblclick_val", { val: dblEl.value });
+
+  const accelDisabled = Boolean(accelEl.checked);
+  badgeEl.textContent = accelDisabled
+    ? t("win_mouse_accel_off_badge")
+    : t("win_mouse_accel_on_badge");
+  badgeEl.classList.toggle("is-accel-on", !accelDisabled);
+}
+
+function renderWindowsMouseUI(wm) {
+  if (!wm) return;
+  state.winMouse = wm;
+  state.winMouseLoadedOnce = true;
+
+  const detectedName = wm.detected_mouse_name || t("win_mouse_detected_default");
+  const vidPid = wm.detected_mouse_vid_pid || t("win_mouse_badge_universal");
+
+  $("lblWinMouseCardName").textContent = detectedName;
+  $("lblWinMouseCardName").title = detectedName;
+  $("lblWinMouseCardVidPid").textContent = vidPid;
+  $("lblWinMouseHeaderName").textContent = detectedName;
+  $("lblWinMouseHeaderVidPid").textContent = vidPid;
+
+  const speed = Math.max(1, Math.min(20, Number(wm.pointer_speed) || 10));
+  const scroll = Math.max(1, Math.min(20, Number(wm.wheel_scroll_lines) || 3));
+  const dbl = Math.max(200, Math.min(900, Number(wm.double_click_ms) || 500));
+
+  $("winMousePointerSpeed").value = String(speed);
+  $("winMouseScrollLines").value = String(scroll);
+  $("winMouseDblClick").value = String(dbl);
+  // Checked = Acceleration Disabled (enhance_pointer_precision === false)
+  $("winMouseDisableAccel").checked = !Boolean(wm.enhance_pointer_precision);
+
+  updateWinMouseLabels();
+  syncMouseTileUI();
+}
+
+async function loadWindowsMouseSettings() {
+  try {
+    const wm = await invoke("get_windows_mouse_settings");
+    renderWindowsMouseUI(wm);
+  } catch (_) {
+    // Non-fatal on environments without Windows pointer settings API
+  }
+}
+
+["winMousePointerSpeed", "winMouseScrollLines", "winMouseDblClick"].forEach((id) => {
+  $(id).addEventListener("input", updateWinMouseLabels);
+});
+$("winMouseDisableAccel").addEventListener("change", updateWinMouseLabels);
+
+$("btnWinMouseApply").addEventListener("click", async () => {
+  const btn = $("btnWinMouseApply");
+  const pointerSpeed = Math.max(1, Math.min(20, Number($("winMousePointerSpeed").value) || 10));
+  const enhancePointerPrecision = !Boolean($("winMouseDisableAccel").checked);
+  const wheelScrollLines = Math.max(1, Math.min(20, Number($("winMouseScrollLines").value) || 3));
+  const doubleClickMs = Math.max(200, Math.min(900, Number($("winMouseDblClick").value) || 500));
+
+  btn.disabled = true;
+  try {
+    const applied = await invoke("apply_windows_mouse_settings", {
+      pointerSpeed,
+      enhancePointerPrecision,
+      wheelScrollLines,
+      doubleClickMs,
+    });
+    renderWindowsMouseUI(applied);
+    showToast(t("win_mouse_applied_toast"));
+  } catch (err) {
+    showToast(t("win_mouse_error_toast", { err }));
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// --- Mouse Tile Sync (Always available for ANY mouse brand) ---
+function syncMouseTileUI() {
+  const tile = $("tileMouse");
+  const nameEl = $("lblMouseTileName");
+  const subEl = $("lblMouseTileSub");
+  const dot = $("dotMouse");
+  const asConnected = Boolean(state.presence.mouse_connected);
+
+  if (tile) tile.classList.remove("hidden");
+
+  $("mouseHeaderAttackShark").classList.toggle("hidden", !asConnected);
+  $("mouseHeaderUniversal").classList.toggle("hidden", asConnected);
+  document.querySelectorAll("#tab-mouse .as-only").forEach((el) => {
+    el.classList.toggle("hidden", !asConnected);
+  });
+
+  if (asConnected) {
+    nameEl.textContent = "Attack Shark";
+    nameEl.title = "Attack Shark X11";
+    dot.classList.add("online");
+    dot.classList.remove("native");
+    if (state.mouseBattery?.percent !== null && state.mouseBattery?.percent !== undefined) {
+      const chg = state.mouseBattery.state === "charging" ? " ⚡" : "";
+      subEl.textContent = `🔋 ${state.mouseBattery.percent}%${chg}`;
+    } else {
+      subEl.textContent = t("mouse_tile_sub_usb");
+    }
+  } else {
+    const detected = state.winMouse?.detected_mouse_name || t("mouse_tile_default");
+    nameEl.textContent = detected;
+    nameEl.title = detected;
+    subEl.textContent = t("mouse_tile_sub_win");
+    dot.classList.remove("online");
+    dot.classList.add("native");
+  }
+}
+
 // --- Mouse (Attack Shark X11) ---
 function updateMouseSliderLabels() {
   $("lblMouseBright").textContent = `${$("mouseBright").value}/8`;
@@ -733,7 +973,7 @@ function updateMouseSliderLabels() {
 
 function renderDpiStages(dpiConfig) {
   const grid = $("dpiStagesGrid");
-  grid.replaceChildren();
+  const frag = document.createDocumentFragment();
   (dpiConfig.stages || []).forEach((st, idx) => {
     const card = document.createElement("div");
     card.className = "dpi-card";
@@ -748,8 +988,7 @@ function renderDpiStages(dpiConfig) {
     chk.addEventListener("change", (e) => {
       state.mouse.dpi.stages[idx].enabled = e.target.checked;
     });
-    const labelText = document.createTextNode(` ${t("dpi_stage_label", { stage: st.stage })}`);
-    label.append(chk, labelText);
+    label.append(chk, document.createTextNode(` ${t("dpi_stage_label", { stage: st.stage })}`));
 
     const col = document.createElement("input");
     col.type = "color";
@@ -766,6 +1005,7 @@ function renderDpiStages(dpiConfig) {
 
     const dpiInput = document.createElement("input");
     dpiInput.type = "number";
+    dpiInput.inputMode = "numeric";
     dpiInput.min = "50";
     dpiInput.max = "26000";
     dpiInput.step = "50";
@@ -778,13 +1018,13 @@ function renderDpiStages(dpiConfig) {
     });
 
     card.append(head, dpiInput);
-    grid.appendChild(card);
+    frag.appendChild(card);
   });
+  grid.replaceChildren(frag);
 }
 
 function renderMouseUI(m) {
   state.mouse = m;
-  $("dotMouse").classList.toggle("online", Boolean(m.connected));
   $("badgeMouse").textContent = m.connected
     ? t("mouse_connected", { mode: m.connection_mode })
     : t("mouse_disconnected");
@@ -818,6 +1058,7 @@ function renderMouseUI(m) {
   updateMouseSliderLabels();
 
   renderDpiStages(m.dpi);
+  syncMouseTileUI();
 }
 
 const BUTTON_ACTIONS = [
@@ -843,7 +1084,7 @@ function renderMouseButtons(bindings) {
   state.mouseButtons = bindings;
   const grid = $("mouseButtonsGrid");
   if (!grid) return;
-  grid.replaceChildren();
+  const frag = document.createDocumentFragment();
   bindings.forEach((b, idx) => {
     const card = document.createElement("div");
     card.className = "dpi-card";
@@ -853,6 +1094,7 @@ function renderMouseButtons(bindings) {
     const lbl = document.createElement("span");
     lbl.textContent = b.label;
     const slotTag = document.createElement("small");
+    slotTag.className = "num-readout";
     slotTag.style.color = "var(--muted)";
     slotTag.textContent = `#${b.slot}`;
     head.append(lbl, slotTag);
@@ -871,18 +1113,38 @@ function renderMouseButtons(bindings) {
     });
 
     card.append(head, select);
-    grid.appendChild(card);
+    frag.appendChild(card);
   });
+  grid.replaceChildren(frag);
 }
 
-async function loadMouseStatus(refresh = false) {
+async function loadAttackSharkStatus(refresh = false) {
   try {
-    const status = await invoke("get_mouse_status", { refresh: Boolean(refresh) });
-    state.mouseLoadedOnce = true;
-    renderMouseUI(status);
     const profile = getMouseProfile();
-    const btns = await invoke("get_mouse_buttons", { profile, refresh: Boolean(refresh) });
-    renderMouseButtons(btns);
+    const [statusRes, btnsRes] = await Promise.allSettled([
+      invoke("get_mouse_status", { refresh: Boolean(refresh) }),
+      invoke("get_mouse_buttons", { profile, refresh: Boolean(refresh) }),
+    ]);
+
+    if (statusRes.status === "fulfilled") {
+      state.mouseLoadedOnce = true;
+      renderMouseUI(statusRes.value);
+      const nextProfile = getMouseProfile();
+      if (nextProfile !== profile) {
+        const refreshedBtns = await invoke("get_mouse_buttons", {
+          profile: nextProfile,
+          refresh: Boolean(refresh),
+        });
+        renderMouseButtons(refreshedBtns);
+        return;
+      }
+    } else if (state.presence.mouse_connected) {
+      showToast(t("toast_mouse_error", { err: statusRes.reason }));
+    }
+
+    if (btnsRes.status === "fulfilled") {
+      renderMouseButtons(btnsRes.value);
+    }
   } catch (err) {
     showToast(t("toast_mouse_error", { err }));
   }
@@ -901,7 +1163,11 @@ $("btnApplyMouseButtons").addEventListener("click", async () => {
   }
 });
 
-$("btnRefreshMouse").addEventListener("click", () => loadMouseStatus(true));
+$("btnRefreshMouse").addEventListener("click", () => {
+  const tasks = [loadWindowsMouseSettings()];
+  if (state.presence.mouse_connected) tasks.push(loadAttackSharkStatus(true));
+  Promise.allSettled(tasks);
+});
 
 document.querySelectorAll("#mousePollingGroup button").forEach((btn) => {
   btn.addEventListener("click", async () => {
@@ -1037,7 +1303,8 @@ function renderMotospeedUI(st) {
 
   $("dotMotospeed").classList.toggle("online", connected);
   $("motoModelTitle").textContent = modelName;
-  $("lblMotospeedTile").textContent = modelName.slice(0, 18);
+  $("lblMotospeedTile").textContent = modelName;
+  $("lblMotospeedTile").title = modelName;
   $("motoVidPid").textContent = st.vid_pid || "—";
   $("badgeMotospeed").textContent = connected
     ? t("moto_connected")
@@ -1131,8 +1398,10 @@ $("btnMotoApply").addEventListener("click", async () => {
 function renderBloodyUI(st) {
   state.bloodyStatus = st;
   $("dotBloody").classList.toggle("online", Boolean(st.connected));
-  $("bloodyModelTitle").textContent = st.model || "A4Tech Bloody";
-  $("lblBloodyTile").textContent = (st.model || "A4Tech Bloody").slice(0, 16);
+  const model = st.model || "A4Tech Bloody";
+  $("bloodyModelTitle").textContent = model;
+  $("lblBloodyTile").textContent = model;
+  $("lblBloodyTile").title = model;
   $("bloodyPidTag").textContent = st.pid_hex || "VID 09DA";
   $("badgeBloody").textContent = st.connected
     ? t("bloody_connected")
@@ -1171,17 +1440,164 @@ document.querySelectorAll("#bloodyBrightGroup button").forEach((btn) => {
   });
 });
 
-// --- Audio & Preferred Headset Selector (C5) ---
+// --- All Connected Peripherals Scanner (DocumentFragment) ---
+function renderConnectedPeripherals(items) {
+  const list = Array.isArray(items) ? items : [];
+  state.peripherals = list;
+  state.peripheralsLoaded = true;
+
+  const grid = $("devicesGrid");
+  const empty = $("devicesEmptyState");
+  const sub = $("lblDevicesTileSub");
+  const totalBadge = $("badgeDevicesTotal");
+  const nativeBadge = $("badgeDevicesNative");
+
+  sub.textContent = list.length
+    ? t("devices_tile_sub_count", { count: list.length })
+    : t("devices_tile_sub_empty");
+
+  const nativeCount = list.filter(
+    (d) =>
+      d.support === "native_rgb" ||
+      d.support === "native_mouse" ||
+      d.support === "native_battery"
+  ).length;
+
+  totalBadge.textContent = t("devices_summary_total", { count: list.length });
+  totalBadge.classList.toggle("hidden", list.length === 0);
+  nativeBadge.textContent = t("devices_summary_native", { count: nativeCount });
+  nativeBadge.classList.toggle("hidden", nativeCount === 0);
+
+  if (!list.length) {
+    grid.replaceChildren();
+    empty.classList.remove("hidden");
+    return;
+  }
+
+  empty.classList.add("hidden");
+  const frag = document.createDocumentFragment();
+  list.forEach((dev) => {
+    const catMeta = CATEGORY_META.get(dev.category) || {
+      ico: "◈",
+      key: "devices_cat_other",
+    };
+    const supMeta = SUPPORT_META.get(dev.support) || {
+      cls: "sup-windows-native",
+      key: "devices_sup_windows_native",
+    };
+
+    const card = document.createElement("article");
+    card.className = "device-card";
+
+    const top = document.createElement("div");
+    top.className = "device-card-top";
+
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "device-card-title-group";
+
+    const ico = document.createElement("span");
+    ico.className = "device-card-ico";
+    ico.setAttribute("aria-hidden", "true");
+    ico.textContent = catMeta.ico;
+
+    const meta = document.createElement("div");
+    meta.className = "device-card-meta";
+
+    const nameEl = document.createElement("strong");
+    nameEl.className = "device-card-name";
+    nameEl.textContent = dev.name || t("devices_cat_other");
+    nameEl.title = nameEl.textContent;
+
+    const mfgEl = document.createElement("span");
+    mfgEl.className = "device-card-mfg";
+    mfgEl.textContent = dev.manufacturer || t("devices_manufacturer_unknown");
+    mfgEl.title = mfgEl.textContent;
+
+    meta.append(nameEl, mfgEl);
+    titleGroup.append(ico, meta);
+
+    const catBadge = document.createElement("span");
+    catBadge.className = "cat-badge";
+    catBadge.textContent = t(catMeta.key);
+
+    top.append(titleGroup, catBadge);
+
+    const badges = document.createElement("div");
+    badges.className = "device-card-badges";
+
+    if (dev.vid_pid) {
+      const vp = document.createElement("span");
+      vp.className = "vid-pid-badge num-readout";
+      vp.setAttribute("translate", "no");
+      vp.textContent = dev.vid_pid;
+      badges.appendChild(vp);
+    }
+
+    const supBadge = document.createElement("span");
+    supBadge.className = `support-badge ${supMeta.cls}`;
+    supBadge.textContent = t(supMeta.key);
+    badges.appendChild(supBadge);
+
+    card.append(top, badges);
+
+    if (dev.detail) {
+      const detail = document.createElement("p");
+      detail.className = "device-card-detail";
+      detail.textContent = dev.detail;
+      card.appendChild(detail);
+    }
+
+    frag.appendChild(card);
+  });
+  grid.replaceChildren(frag);
+}
+
+let peripheralScanInFlight = false;
+async function scanPeripherals() {
+  if (peripheralScanInFlight) return;
+  peripheralScanInFlight = true;
+  const statusText = $("devicesStatusText");
+  const refreshBtn = $("btnRefreshDevices");
+  if (statusText) {
+    statusText.textContent = t("devices_scanning");
+    statusText.classList.remove("hidden");
+  }
+  if (refreshBtn) refreshBtn.disabled = true;
+  if (!state.peripheralsLoaded) {
+    $("lblDevicesTileSub").textContent = t("devices_tile_sub_scanning");
+  }
+
+  try {
+    const items = await invoke("scan_connected_peripherals");
+    if (statusText) statusText.classList.add("hidden");
+    renderConnectedPeripherals(items);
+  } catch (err) {
+    if (statusText) {
+      statusText.textContent = t("devices_error", { err });
+      statusText.classList.remove("hidden");
+    }
+    if (!state.peripheralsLoaded) {
+      renderConnectedPeripherals([]);
+    }
+  } finally {
+    peripheralScanInFlight = false;
+    if (refreshBtn) refreshBtn.disabled = false;
+  }
+}
+
+$("btnRefreshDevices").addEventListener("click", scanPeripherals);
+
+// --- Audio & Preferred Headset Selector (DocumentFragment) ---
 function renderPreferredHeadsetOptions(devices) {
   const sel = $("settingPreferredHeadset");
   if (!sel) return;
   const savedId = state.preferredHeadsetId || "";
-  sel.replaceChildren();
+  const frag = document.createDocumentFragment();
 
   const autoOpt = document.createElement("option");
   autoOpt.value = "";
   autoOpt.textContent = t("preferred_headset_auto");
-  sel.appendChild(autoOpt);
+  frag.appendChild(autoOpt);
 
   const outputs = devices.filter((d) => d.kind === "output");
   const sorted = [...outputs].sort((a, b) => {
@@ -1196,23 +1612,24 @@ function renderPreferredHeadsetOptions(devices) {
     opt.value = dev.id;
     opt.textContent = `${dev.is_headset || dev.is_headset_match ? "🎧 " : ""}${dev.name}`;
     if (dev.id === savedId) foundSaved = true;
-    sel.appendChild(opt);
+    frag.appendChild(opt);
   });
 
   if (!foundSaved && savedId) {
     const missingOpt = document.createElement("option");
     missingOpt.value = savedId;
     missingOpt.textContent = `${t("preferred_headset_saved")} (${savedId.slice(0, 18)})`;
-    sel.appendChild(missingOpt);
+    frag.appendChild(missingOpt);
   }
+  sel.replaceChildren(frag);
   sel.value = savedId;
 }
 
 function renderAudioDevices(devices) {
   const outList = $("audioOutputsList");
   const inList = $("audioInputsList");
-  outList.replaceChildren();
-  inList.replaceChildren();
+  const outFrag = document.createDocumentFragment();
+  const inFrag = document.createDocumentFragment();
 
   devices.forEach((dev) => {
     const item = document.createElement("div");
@@ -1222,6 +1639,7 @@ function renderAudioDevices(devices) {
     head.className = "audio-head";
     const nameSpan = document.createElement("span");
     nameSpan.textContent = `${dev.is_headset_match ? "🎧 " : ""}${dev.name}`;
+    nameSpan.title = dev.name;
     head.appendChild(nameSpan);
     if (dev.is_default) {
       const defPill = document.createElement("span");
@@ -1253,7 +1671,7 @@ function renderAudioDevices(devices) {
     volSlider.setAttribute("aria-label", t("audio_vol_aria", { name: dev.name }));
 
     const lbl = document.createElement("span");
-    lbl.style.cssText = "width:36px;text-align:right;font-size:12px";
+    lbl.className = "audio-vol-label";
     lbl.textContent = `${dev.volume_percent}%`;
     controls.append(muteBtn, volSlider, lbl);
     item.append(head, controls);
@@ -1283,8 +1701,11 @@ function renderAudioDevices(devices) {
       }
     });
 
-    (dev.kind === "output" ? outList : inList).appendChild(item);
+    (dev.kind === "output" ? outFrag : inFrag).appendChild(item);
   });
+
+  outList.replaceChildren(outFrag);
+  inList.replaceChildren(inFrag);
 }
 
 async function loadAudioDevices() {
@@ -1298,10 +1719,15 @@ async function loadAudioDevices() {
   }
 }
 
+async function refreshHeadsetBatterySilent() {
+  try {
+    renderHeadsetBattery(await invoke("get_headset_battery"));
+  } catch (_) {}
+}
+
 function renderMouseBattery(info) {
   if (!info) return;
   state.mouseBattery = info;
-  const sub = $("lblMouseTileSub");
   const badge = $("badgeBattery");
   const detail = $("mouseBattDetail");
   const stEl = $("mouseBattState");
@@ -1318,12 +1744,11 @@ function renderMouseBattery(info) {
     const color =
       info.percent <= 20 ? "var(--danger)" : info.percent <= 45 ? "var(--fusion)" : "var(--ok)";
 
-    sub.textContent = `🔋 ${info.percent}%${chg}`;
-    badge.classList.remove("hidden");
     badge.textContent = `🔋 ${info.percent}%${chg}`;
     stEl.textContent = stateLabel;
 
     const pctStrong = document.createElement("strong");
+    pctStrong.className = "num-readout";
     pctStrong.style.color = color;
     pctStrong.textContent = `${info.percent}%`;
     detail.replaceChildren(
@@ -1332,17 +1757,16 @@ function renderMouseBattery(info) {
       document.createTextNode(` (${stateLabel})`)
     );
   } else if (info.connected) {
-    sub.textContent = t("mouse_tile_sub_usb");
-    badge.classList.remove("hidden");
     badge.textContent = t("mouse_batt_waiting_pill");
     stEl.textContent = t("mouse_batt_connected_mode");
     detail.textContent = t("mouse_batt_connected_detail");
   } else {
-    sub.textContent = t("mouse_tile_sub_disc");
     badge.textContent = t("mouse_batt_na_pill");
     stEl.textContent = t("mouse_disconnected");
     detail.textContent = t("mouse_batt_disconnected_detail");
   }
+
+  syncMouseTileUI();
 }
 
 function renderHeadsetBattery(info) {
@@ -1351,12 +1775,13 @@ function renderHeadsetBattery(info) {
   const badge = $("badgeHeadsetBatt");
   const status = $("headsetBattStatus");
   const sub = $("lblAudioTileSub");
+  const connType =
+    info.connection_type || (info.source === "usb_hid" ? "2.4GHz USB HID" : "Bluetooth");
+
   if (info.detected && info.percent !== null && info.percent !== undefined) {
     const dev = info.device_name || t("audio_header_default");
     const isChg = Boolean(info.is_charging);
     const chgIcon = isChg ? " ⚡" : "";
-    const connType =
-      info.connection_type || (info.source === "usb_hid" ? "2.4GHz USB HID" : "Bluetooth");
     badge.textContent = `🔋 ${info.percent}%${chgIcon}`;
     sub.textContent = t("audio_tile_sub_bt", {
       percent: info.percent,
@@ -1366,6 +1791,7 @@ function renderHeadsetBattery(info) {
     const devStrong = document.createElement("strong");
     devStrong.textContent = dev;
     const pctStrong = document.createElement("strong");
+    pctStrong.className = "num-readout";
     pctStrong.style.color = info.percent <= 20 && !isChg ? "var(--danger)" : "var(--ok)";
     pctStrong.textContent = `${info.percent}%`;
     const parts = [
@@ -1379,6 +1805,24 @@ function renderHeadsetBattery(info) {
     parts.push(document.createTextNode(` · ${connType}`));
     parts.push(document.createTextNode(t("audio_batt_detail_suffix")));
     status.replaceChildren(...parts);
+  } else if (info.detected && info.is_charging) {
+    // Handles headsets (e.g. HyperX Cloud Alpha/Flight) reporting charging with unknown %
+    const dev = info.device_name || t("audio_header_default");
+    const chgBadge = t("audio_batt_charging_badge");
+    badge.textContent = chgBadge;
+    sub.textContent = t("audio_tile_sub_charging", { conn: connType });
+    const devStrong = document.createElement("strong");
+    devStrong.textContent = dev;
+    const chgStrong = document.createElement("strong");
+    chgStrong.style.color = "var(--warn)";
+    chgStrong.textContent = chgBadge;
+    status.replaceChildren(
+      devStrong,
+      document.createTextNode(" — "),
+      chgStrong,
+      document.createTextNode(` · ${connType}`),
+      document.createTextNode(t("audio_batt_detail_suffix"))
+    );
   } else {
     badge.textContent = t("audio_batt_no_data");
     sub.textContent = t("audio_tile_sub_wasapi");
@@ -1386,22 +1830,21 @@ function renderHeadsetBattery(info) {
   }
 }
 
-$("btnRefreshAudio").addEventListener("click", async () => {
-  await loadAudioDevices();
-  try {
-    renderHeadsetBattery(await invoke("get_headset_battery"));
-  } catch (_) {}
+$("btnRefreshAudio").addEventListener("click", () => {
+  Promise.allSettled([loadAudioDevices(), refreshHeadsetBatterySilent()]);
 });
 
 $("btnCheckHeadsetBatt").addEventListener("click", async () => {
   try {
     const info = await invoke("get_headset_battery");
     renderHeadsetBattery(info);
-    showToast(
-      info.detected
-        ? t("toast_headset_batt", { percent: info.percent })
-        : t("toast_headset_batt_missing")
-    );
+    if (info.detected && info.percent !== null && info.percent !== undefined) {
+      showToast(t("toast_headset_batt", { percent: info.percent }));
+    } else if (info.detected && info.is_charging) {
+      showToast(t("toast_headset_batt_charging"));
+    } else {
+      showToast(t("toast_headset_batt_missing"));
+    }
   } catch (err) {
     showToast(t("toast_error", { err }));
   }
@@ -1416,7 +1859,7 @@ $("btnTestBattNotif").addEventListener("click", async () => {
   }
 });
 
-// --- OpenRGB & Sync All ---
+// --- OpenRGB & Sync All (DocumentFragment) ---
 function renderOpenRgbUI(status) {
   const host = $("openrgbHost").value.trim() || "127.0.0.1";
   const port = Number($("openrgbPort").value) || 6742;
@@ -1426,17 +1869,19 @@ function renderOpenRgbUI(status) {
   $("badgeOpenRgb").classList.toggle("online", Boolean(status.connected));
 
   const list = $("openrgbList");
-  list.replaceChildren();
   if (!status.connected || !status.devices || status.devices.length === 0) {
     if (status.message) {
       const p = document.createElement("p");
       p.className = "muted-text";
       p.textContent = status.message;
-      list.appendChild(p);
+      list.replaceChildren(p);
+    } else {
+      list.replaceChildren();
     }
     return;
   }
 
+  const frag = document.createDocumentFragment();
   status.devices.forEach((dev) => {
     const row = document.createElement("div");
     row.className = "openrgb-item";
@@ -1492,8 +1937,9 @@ function renderOpenRgbUI(status) {
         showToast(t("toast_openrgb_error", { err }));
       }
     });
-    list.appendChild(row);
+    frag.appendChild(row);
   });
+  list.replaceChildren(frag);
 }
 
 async function scanOpenRgb() {
@@ -1523,20 +1969,20 @@ $("btnSyncAll").addEventListener("click", async () => {
   }
 });
 
-// --- Hotkey Status (C7) ---
+// --- Hotkey Status (DocumentFragment) ---
 function renderHotkeyStatus(items) {
   const list = $("hotkeyStatusList");
   if (!list) return;
-  list.replaceChildren();
   const entries = Array.isArray(items) ? items : [];
   if (!entries.length) {
     const empty = document.createElement("span");
     empty.className = "muted-text";
     empty.textContent = t("hotkey_none");
-    list.appendChild(empty);
+    list.replaceChildren(empty);
     return;
   }
 
+  const frag = document.createDocumentFragment();
   entries.forEach((hk) => {
     const badge = document.createElement("span");
     badge.className = `hotkey-badge ${hk.registered ? "active" : "conflict"}`;
@@ -1547,6 +1993,7 @@ function renderHotkeyStatus(items) {
     dot.setAttribute("aria-hidden", "true");
 
     const code = document.createElement("code");
+    code.setAttribute("translate", "no");
     code.textContent = hk.shortcut;
 
     const status = document.createElement("span");
@@ -1554,15 +2001,18 @@ function renderHotkeyStatus(items) {
     status.textContent = hk.registered ? t("hotkey_active") : t("hotkey_conflict");
 
     badge.append(dot, code, status);
-    list.appendChild(badge);
+    frag.appendChild(badge);
   });
+  list.replaceChildren(frag);
 }
 
 // --- System Model & Presence Sync ---
 function renderSystemModel(model) {
   if (!model) return;
   state.systemModel = model;
-  $("lblKbTile").textContent = model.short_name || t("kb_tile_default");
+  const shortName = model.short_name || t("kb_tile_default");
+  $("lblKbTile").textContent = shortName;
+  $("lblKbTile").title = shortName;
   $("kbModelTitle").textContent = model.display_name || t("kb_model_default");
   if (model.model_code) {
     $("kbModelCode").textContent = model.model_code;
@@ -1576,40 +2026,39 @@ function syncPresenceUI(presence) {
   if (!presence) return;
   state.presence = presence;
 
-  $("dotTuf").classList.toggle("online", Boolean(presence.tuf_connected));
-  $("badgeTuf").textContent = presence.tuf_connected
-    ? t("tuf_connected")
-    : t("tuf_disconnected");
-  $("badgeTuf").classList.toggle("online", Boolean(presence.tuf_connected));
-  $("lblKbTileSub").textContent = presence.tuf_connected
-    ? t("kb_tile_sub_asus")
-    : t("kb_tile_sub_no_acpi");
+  const tufOn = Boolean(presence.tuf_connected);
+  const motoOn = Boolean(presence.motospeed_connected);
+  const mouseOn = Boolean(presence.mouse_connected);
+  const bloodyOn = Boolean(presence.bloody_connected);
+  const hasOtherNative = motoOn || mouseOn || bloodyOn;
+
+  $("dotTuf").classList.toggle("online", tufOn);
+  $("badgeTuf").textContent = tufOn ? t("tuf_connected") : t("tuf_disconnected");
+  $("badgeTuf").classList.toggle("online", tufOn);
+  $("lblKbTileSub").textContent = tufOn ? t("kb_tile_sub_asus") : t("kb_tile_sub_no_acpi");
+  $("tileTuf").classList.toggle("is-dimmed", !tufOn && hasOtherNative);
   if ($("tufZoneNote")) {
-    $("tufZoneNote").classList.toggle("hidden", !presence.tuf_connected);
+    $("tufZoneNote").classList.toggle("hidden", !tufOn);
   }
 
-  $("dotMouse").classList.toggle("online", Boolean(presence.mouse_connected));
-  const hideMouse = state.hideDisconnected && !presence.mouse_connected;
-  $("tileMouse").classList.toggle("hidden", hideMouse);
-  if (hideMouse && $("tab-mouse").classList.contains("active")) {
-    document.querySelector('.dev-tile[data-tab="keyboard"]').click();
-  }
+  // Mouse tile stays ALWAYS visible (Attack Shark or Universal Windows Native)
+  syncMouseTileUI();
 
-  const motoConnected = Boolean(presence.motospeed_connected);
-  $("dotMotospeed").classList.toggle("online", motoConnected);
+  $("dotMotospeed").classList.toggle("online", motoOn);
   const motoName = presence.motospeed_model || t("moto_tile_default");
-  $("lblMotospeedTile").textContent = motoName.slice(0, 18);
-  const hideMoto = state.hideDisconnected && !motoConnected;
+  $("lblMotospeedTile").textContent = motoName;
+  $("lblMotospeedTile").title = motoName;
+  const hideMoto = state.hideDisconnected && !motoOn;
   $("navMotospeed").classList.toggle("hidden", hideMoto);
   if (hideMoto && $("panel-motospeed").classList.contains("active")) {
-    document.querySelector('.dev-tile[data-tab="keyboard"]').click();
+    setActiveTab(tufOn ? "keyboard" : mouseOn ? "mouse" : bloodyOn ? "bloody" : "devices");
   }
 
-  $("dotBloody").classList.toggle("online", Boolean(presence.bloody_connected));
-  const hideBloody = state.hideDisconnected && !presence.bloody_connected;
+  $("dotBloody").classList.toggle("online", bloodyOn);
+  const hideBloody = state.hideDisconnected && !bloodyOn;
   $("tileBloody").classList.toggle("hidden", hideBloody);
   if (hideBloody && $("tab-bloody").classList.contains("active")) {
-    document.querySelector('.dev-tile[data-tab="keyboard"]').click();
+    setActiveTab(tufOn ? "keyboard" : motoOn ? "motospeed" : mouseOn ? "mouse" : "devices");
   }
 
   if (presence.headset_name) {
@@ -1617,15 +2066,25 @@ function syncPresenceUI(presence) {
       .replace(/^Headphones\s*\((.+)\)$/i, "$1")
       .replace(/^Headset\s*\((.+)\)$/i, "$1")
       .trim();
-    $("lblAudioTile").textContent = clean.slice(0, 18);
+    $("lblAudioTile").textContent = clean;
+    $("lblAudioTile").title = clean;
     $("audioHeaderTitle").textContent = t("audio_header_named", { name: clean });
     const isGt808 = /gt808|onikuma/i.test(presence.headset_name);
     $("gt808InfoBanner").classList.toggle("hidden", !isGt808);
   } else {
     $("lblAudioTile").textContent = t("audio_tile_default");
+    $("lblAudioTile").title = t("audio_tile_default");
     $("audioHeaderTitle").textContent = t("audio_header_default");
     $("gt808InfoBanner").classList.add("hidden");
   }
+}
+
+function chooseSmartStartupTab(overview) {
+  if (overview.tuf_connected) return "keyboard";
+  if (overview.motospeed_connected) return "motospeed";
+  if (overview.mouse_connected) return "mouse";
+  if (overview.bloody_connected) return "bloody";
+  return "devices";
 }
 
 // --- Preferences ---
@@ -1661,9 +2120,7 @@ async function savePrefs(options = {}) {
     const presence = await invoke("get_presence");
     syncPresenceUI(presence);
     if (options.headsetChanged) {
-      try {
-        renderHeadsetBattery(await invoke("get_headset_battery"));
-      } catch (_) {}
+      await refreshHeadsetBatterySilent();
     }
     showToast(t("toast_prefs_saved"));
   } catch (err) {
@@ -1681,7 +2138,7 @@ $("prefAutostart").addEventListener("change", async () => {
   }
 });
 
-// --- Open Logs Folder (E1) ---
+// --- Open Logs Folder ---
 $("btnOpenLogs").addEventListener("click", async () => {
   try {
     await invoke("open_logs_folder");
@@ -1691,7 +2148,7 @@ $("btnOpenLogs").addEventListener("click", async () => {
   }
 });
 
-// --- OTA Updates (A2: no downloadUrl arg!) ---
+// --- OTA Updates ---
 async function runUpdateCheck(silent = false) {
   const msg = $("updateStatusMsg");
   if (!silent) {
@@ -1737,7 +2194,9 @@ $("btnOpenUpdate").addEventListener("click", async () => {
     btn.disabled = false;
     const errStr = String(err || "");
     const isChecksumErr = /sha-?256|checksum/i.test(errStr);
-    const displayMsg = isChecksumErr ? t("toast_ota_no_checksum") : t("toast_ota_error", { err: errStr });
+    const displayMsg = isChecksumErr
+      ? t("toast_ota_no_checksum")
+      : t("toast_ota_error", { err: errStr });
     msg.textContent = displayMsg;
     showToast(displayMsg);
   }
@@ -1753,7 +2212,7 @@ $("prefLanguage").addEventListener("change", () => savePrefs({ explicitLangChang
 $("prefTheme").addEventListener("change", () => savePrefs());
 $("settingPreferredHeadset").addEventListener("change", () => savePrefs({ headsetChanged: true }));
 
-// --- Lightweight Presence Polling & Visibility Pause (B2) ---
+// --- Lightweight Presence Polling & Visibility Pause ---
 let windowVisible = true;
 let presenceTimer = null;
 let presenceInFlight = false;
@@ -1800,12 +2259,26 @@ document.addEventListener("visibilitychange", () => {
   handleVisibilityChange(isAppVisible());
 });
 
-// --- Init ---
+// --- Init (Parallelized startup eliminates sequential IPC waterfalls) ---
 async function init() {
   buildKeyboardSvg();
   drawColorWheel();
+
   try {
-    const overview = await invoke("get_overview");
+    // Pre-fetch browser-guess translations in parallel with backend startup calls
+    const guessLang = getBrowserPreferredLang();
+    const [overviewRes, , winMouseRes, peripheralsRes] = await Promise.allSettled([
+      invoke("get_overview"),
+      loadTranslations(guessLang),
+      invoke("get_windows_mouse_settings"),
+      invoke("scan_connected_peripherals"),
+    ]);
+
+    if (overviewRes.status !== "fulfilled") {
+      throw overviewRes.reason;
+    }
+    const overview = overviewRes.value;
+
     state.hideDisconnected = overview.config.hide_disconnected ?? true;
     state.preferredHeadsetId =
       overview.preferred_headset_id ?? overview.config.preferred_headset_id ?? "";
@@ -1847,7 +2320,6 @@ async function init() {
     $("prefShowWidget").checked = overview.config.show_taskbar_widget ?? true;
     $("prefAutostart").checked = Boolean(overview.autostart_enabled);
 
-    // E4: strictly display version from backend overview (no hardcoded fallback)
     const verEl = $("lblAppVersion");
     if (overview.app_version) {
       verEl.textContent = `v${overview.app_version}`;
@@ -1868,14 +2340,20 @@ async function init() {
     setActiveInGroup("kbEffectGroup", state.kb.brightness === 0 ? "off" : state.kb.effect);
     setActiveInGroup("kbSpeedGroup", state.kb.speed);
 
+    if (winMouseRes.status === "fulfilled" && winMouseRes.value) {
+      renderWindowsMouseUI(winMouseRes.value);
+    } else {
+      updateWinMouseLabels();
+    }
+
+    if (peripheralsRes.status === "fulfilled" && Array.isArray(peripheralsRes.value)) {
+      renderConnectedPeripherals(peripheralsRes.value);
+    }
+
     renderSystemModel(state.systemModel);
     syncPresenceUI(state.presence);
     updateAccentUI();
     updateMotospeedLabels();
-    if (!overview.tuf_connected && overview.motospeed_connected) {
-      const motoNav = $("navMotospeed");
-      if (motoNav) motoNav.click();
-    }
     renderPresets();
     renderHotkeyStatus(state.hotkeyStatus);
     if (state.headsetBattery) renderHeadsetBattery(state.headsetBattery);
@@ -1898,7 +2376,16 @@ async function init() {
       }
     }
 
-    // Live sync when brightness changes via global hotkeys or system tray
+    // Smart Startup Auto-Tab: TUF -> Motospeed -> Mouse -> Bloody -> All Devices
+    const initialTab = chooseSmartStartupTab(overview);
+    if (initialTab !== "keyboard") {
+      const skipLoad =
+        (initialTab === "devices" && peripheralsRes.status === "fulfilled") ||
+        (initialTab === "mouse" && !overview.mouse_connected && winMouseRes.status === "fulfilled");
+      setActiveTab(initialTab, { skipLoad });
+    }
+
+    // Live sync events from Rust backend
     listen("brightness-changed", (event) => {
       const pct = Number(event.payload);
       if (!Number.isNaN(pct)) {
