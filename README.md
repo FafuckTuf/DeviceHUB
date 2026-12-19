@@ -16,7 +16,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ---
 
-### What it can do right now (v0.7.1)
+### What it can do right now (v0.8.0)
 
 #### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
@@ -31,8 +31,9 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 #### 2. Gaming Mice — Universal Windows Controls, Attack Shark & Bloody
 - **Universal Native Mode (ANY mouse)** (`win_mouse.rs`): control Windows pointer speed (`1–20`), Enhance Pointer Precision (mouse acceleration), wheel scroll lines (`1–20`), and double-click interval (`200–900 ms`) via native Win32 APIs (`SystemParametersInfoW` / `SetDoubleClickTime`) — works out of the box with every USB/Bluetooth mouse.
 - **Connected Peripheral Scanner & Smart Auto-Tab**: scans connected ACPI & USB HID peripherals (mice, keyboards, headsets, controllers) deduplicated by `(VID, PID)` with support tier detection (`native_rgb`, `native_mouse`, `native_battery`, `openrgb_ready`, `windows_native`).
+- **Modular native RGB drivers (`src-tauri/src/drivers/`) — zero OpenRGB required**: **84 verified PIDs** across **Logitech G** (26), **Razer** (37), **Redragon** (12), **HyperX Pulsefire** (7), and **SteelSeries Rival 3** (2), controllable directly in the **Devices** tab and synced via **`SYNC ALL`**.
 - Native USB HID support for the **Attack Shark** family (**X11, X6, X3, X3 Max, M3**) and **all A4Tech Bloody mice** (`VID 0x09DA`: **A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S**, etc. — backlight control without Bloody 7).
-- Plus **universal RGB mouse support** for other brands via the built-in **OpenRGB SDK** client and modular Rust driver traits.
+- Plus **universal RGB support** for additional brands via the built-in **OpenRGB SDK** client.
 - **6 DPI stages (50–26,000 DPI)** with individual stage colors.
 - **Sensor & performance**: Polling Rate (`125 / 250 / 500 / 1000 Hz`), Lift-Off Distance (`1 / 2 / 3 mm`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 ms`), and sleep timers.
 - **Button remapping** (HID Report `0x08`: Left/Right/Middle, DPI Cycle, Side Forward/Backward -> clicks, media, volume, rapid fire, DPI +/-).
@@ -57,7 +58,8 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 | Device / Subsystem | Status | Notes |
 | --- | --- | --- |
 | ASUS TUF Laptop Keyboard (`\\.\ATKACPI`) | Verified on hardware | Direct Win32 `DeviceIoControl` RGB, brightness & power states |
-| Universal Windows Mouse & Peripheral Scanner (`win_mouse.rs`) | Verified by unit tests; Win32 native | Any mouse pointer speed, acceleration, scroll lines, double-click speed & HID/ACPI inventory (39 Tauri IPC commands total) |
+| Universal Windows Mouse & Peripheral Scanner (`win_mouse.rs`) | Verified by unit tests; Win32 native | Any mouse pointer speed, acceleration, scroll lines, double-click speed & HID/ACPI inventory (41 Tauri IPC commands total) |
+| Modular Native RGB Drivers (`src-tauri/src/drivers/`) | Verified by OpenRGB protocol spec / golden-byte tests; hardware check pending | **84 PIDs** — **Logitech G** (26: 19 mice, 7 headsets), **Razer** (37: 35 mice, 2 headsets), **Redragon** (12 mice), **HyperX Pulsefire** (7 mice), **SteelSeries Rival 3** (2 mice); zero OpenRGB required |
 | Motospeed / EVision USB RGB Keyboards (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Verified by OpenRGB protocol spec / tests; hardware check pending | 15 EVision lighting modes, color/random, brightness (`0–4`), speed (`0–5`), direction; Sinowealth `0x258A` intentionally excluded for safety |
 | Attack Shark X11 (`VID 0x1D57`) | Verified on hardware | USB HID DPI, polling, buttons, lighting & battery |
 | Attack Shark X6 / X3 / X3 Max / M3 | Verified by spec/code | Shared PAW3311/HID report protocol |
@@ -85,7 +87,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 ### Roadmap (What's coming next)
 The project is actively evolving! Planned future updates include:
 - **Macro editor** with custom key sequences and delays.
-- **Native support for more gaming mice & headsets** (Logitech, Razer, HyperX, Ajazz, etc.) via the modular Rust `RgbController` trait.
+- [x] **Modular native RGB driver registry** (`src-tauri/src/drivers/`): Logitech G, Razer, Redragon, HyperX Pulsefire, and SteelSeries Rival 3 (84 verified PIDs, shipped in v0.8.0) — more brands coming next.
 - **Windows installer (`.msi` / `.exe`)** alongside the portable `.exe`.
 
 ---
@@ -100,7 +102,7 @@ The project is actively evolving! Planned future updates include:
 
 ---
 
-### Что уже умеет программа (v0.7.1)
+### Что уже умеет программа (v0.8.0)
 
 #### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
@@ -115,8 +117,9 @@ The project is actively evolving! Planned future updates include:
 #### 2. Игровые мышки (универсальный режим Windows + Attack Shark + Bloody)
 - **Universal Native Mode (любая мышь)** (`win_mouse.rs`): настройка скорости указателя Windows (`1–20`), акселерации (Enhance Pointer Precision), строк прокрутки колеса (`1–20`) и интервала двойного клика (`200–900 мс`) напрямую через Win32 (`SystemParametersInfoW` / `SetDoubleClickTime`).
 - **Сканер подключённой периферии и Smart Auto-Tab**: автоматический поиск ACPI и USB HID устройств (мыши, клавиатуры, гарнитуры, геймпады) с дедупликацией по `(VID, PID)` и определением уровня поддержки (`native_rgb`, `native_mouse`, `native_battery`, `openrgb_ready`, `windows_native`).
+- **Модульные нативные RGB-драйверы (`src-tauri/src/drivers/`) — без OpenRGB**: **84 проверенных PID** для **Logitech G** (26), **Razer** (37), **Redragon** (12), **HyperX Pulsefire** (7) и **SteelSeries Rival 3** (2), с управлением во вкладке **Устройства** и поддержкой **`SYNC ALL`**.
 - Нативная работа по USB HID со всей линейкой **Attack Shark** (**X11, X6, X3, X3 Max, M3**) и **всеми мышками A4Tech Bloody** (`VID 0x09DA`: **A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S** и др.) — без тяжёлого фирменного софта Bloody 7.
-- Поддержка **любых других RGB-мышек** (Logitech, Razer, HyperX, SteelSeries, Ajazz и др.) через встроенный **OpenRGB SDK** и модульную систему драйверов.
+- Поддержка **других RGB-устройств** (Corsair, Ajazz и др.) через встроенный **OpenRGB SDK**.
 - **6 уровней DPI (от 50 до 26 000 DPI)** с индивидуальным цветом под каждый уровень.
 - **Тонкая настройка сенсора**: Polling Rate (`125 / 250 / 500 / 1000 Гц`), высота отрыва LOD (`1 / 2 / 3 мм`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 мс`) и таймеры сна.
 - **Переназначение кнопок мышки** (HID Report `0x08`: клики, медиа, громкость, Rapid Fire, DPI +/-, отключение кнопок).
@@ -141,7 +144,8 @@ The project is actively evolving! Planned future updates include:
 | Устройство / подсистема | Статус | Примечание |
 | --- | --- | --- |
 | Клавиатура ASUS TUF (`\\.\ATKACPI`) | Проверено на железе | Прямой Win32 `DeviceIoControl` (цвет, яркость, режимы питания) |
-| Универсальные настройки мыши и сканер периферии (`win_mouse.rs`) | Проверено тестами; нативный Win32 | Скорость курсора, акселерация, прокрутка, двойной клик для любой мыши и инвентарь HID/ACPI (всего 39 команд Tauri IPC) |
+| Универсальные настройки мыши и сканер периферии (`win_mouse.rs`) | Проверено тестами; нативный Win32 | Скорость курсора, акселерация, прокрутка, двойной клик для любой мыши и инвентарь HID/ACPI (всего 41 команда Tauri IPC) |
+| Модульные нативные RGB-драйверы (`src-tauri/src/drivers/`) | Проверено по спецификации OpenRGB / golden-byte тестам; ожидает проверки на железе | **84 PID** — **Logitech G** (26: 19 мышей, 7 гарнитур), **Razer** (37: 35 мышей, 2 гарнитуры), **Redragon** (12 мышей), **HyperX Pulsefire** (7 мышей), **SteelSeries Rival 3** (2 мыши); без OpenRGB |
 | USB RGB клавиатуры Motospeed / EVision (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Проверено по спецификации OpenRGB / тестам; ожидает проверки на железе | 15 режимов подсветки EVision, цвет/случайный, яркость (`0–4`), скорость (`0–5`), направление; Sinowealth `0x258A` намеренно исключён ради безопасности |
 | Attack Shark X11 (`VID 0x1D57`) | Проверено на железе | USB HID DPI, polling rate, кнопки, подсветка и заряд |
 | Attack Shark X6 / X3 / X3 Max / M3 | Проверено по спецификации/коду | Общий протокол PAW3311 / HID-отчётов |
@@ -171,7 +175,7 @@ The project is actively evolving! Planned future updates include:
 ### Что будет в следующих обновлениях (План развития)
 Программа будет и дальше дорабатываться. В будущих версиях планируется:
 - **Полноценный редактор макросов** с задержками и комбинациями клавиш.
-- **Расширение нативной поддержки периферии** — добавление новых популярных мышек и гарнитур без привязки к OpenRGB благодаря модульной архитектуре драйверов на Rust.
+- [x] **Модульная архитектура нативных RGB-драйверов** (`src-tauri/src/drivers/`): Logitech G, Razer, Redragon, HyperX Pulsefire и SteelSeries Rival 3 (84 проверенных PID, добавлено в v0.8.0) — далее поддержка новых брендов.
 - **Установщик (`.exe` / `.msi`)** в дополнение к портативному `.exe`.
 
 Если нашли баг, хотите поддержку своей мышки/гарнитуры или есть идеи по улучшению — смело открывайте **Issue** или **Pull Request**!

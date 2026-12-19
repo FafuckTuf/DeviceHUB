@@ -697,6 +697,26 @@
           </div>
         </div>
 
+        <div class="fusion-panel native-rgb-panel" id="cardNativeRgb">
+          <div class="mini-head wrap-head">
+            <div class="native-rgb-heading">
+              <span class="panel-title no-margin" data-i18n="native_rgb_title">Native RGB Drivers (No OpenRGB)</span>
+              <span class="muted-text" data-i18n="native_rgb_subtitle">Direct USB HID lighting control for supported gaming peripherals</span>
+            </div>
+            <span class="badge-pill num-readout" id="badgeNativeRgbCount">0 detected</span>
+          </div>
+          <div id="nativeRgbStatusText" class="muted-text hidden" role="status" aria-live="polite"></div>
+          <div class="native-rgb-grid" id="nativeRgbGrid"></div>
+          <div class="native-rgb-empty" id="nativeRgbEmptyState">
+            <div class="native-rgb-empty-head">
+              <span class="zone-pill" data-i18n="native_rgb_empty_families_label">Built-in driver families</span>
+              <strong data-i18n="native_rgb_empty_title">No native RGB devices plugged in right now</strong>
+            </div>
+            <div class="native-rgb-families-pill" data-i18n="native_rgb_empty_families">Logitech G · Razer · SteelSeries · HyperX · Redragon · Attack Shark · Bloody · Motospeed/EVision · ASUS TUF · 80+ 2.4GHz Headsets</div>
+            <p class="muted-text" data-i18n="native_rgb_empty_desc">Plugging in any supported device reveals instant native RGB controls here automatically — zero OpenRGB needed.</p>
+          </div>
+        </div>
+
         <div class="fusion-panel devices-panel">
           <div id="devicesStatusText" class="muted-text hidden" role="status" aria-live="polite"></div>
           <div class="devices-grid" id="devicesGrid"></div>

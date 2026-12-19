@@ -5,6 +5,22 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-19
+
+### Added
+- **Modular native RGB driver architecture** (`src-tauri/src/drivers/` with `RgbPeripheralDriver` trait & `DriverRegistry`) adding **84 verified native RGB PIDs** with zero OpenRGB dependency:
+  - **Logitech G** (`drivers/logitech.rs`): **26** PIDs (19 mice + 7 headsets) via HID++ 2.0 Lightsync.
+  - **Razer** (`drivers/razer.rs`): **37** PIDs (35 mice + 2 headsets) via 90-byte USB HID feature reports.
+  - **Redragon** (`drivers/redragon.rs`): **12** mouse PIDs via vendor feature reports (`0x04D9`).
+  - **HyperX Pulsefire** (`drivers/hyperx.rs`): **7** mouse PIDs (Surge, FPS Pro, Core, Haste; Kingston & HP).
+  - **SteelSeries Rival 3** (`drivers/steelseries.rs`): **2** mouse PIDs (`0x1824`, `0x184C`).
+- Two new Tauri IPC commands (**41 total**): `scan_native_rgb_devices` and `apply_native_rgb`, integrated into both the **Devices** tab and **`SYNC ALL`**.
+- Updated peripheral classifier (`src-tauri/src/backends/win_mouse.rs`) to report supported Logitech G, Razer, SteelSeries, HyperX, and Redragon devices as **`native_rgb`** instead of `openrgb_ready`.
+
+### Fixed
+- **Ghost disconnected Bluetooth headsets** (e.g., `F666`): SetupAPI enumeration now strictly requires `DEVPKEY_Device_IsConnected == true` so previously paired but powered-off headsets are no longer shown as connected.
+- **Attack Shark `"battery"` LED mode (`Battery Level (Sync)` / `Заряд батареї (Sync)`)**: added `resolve_mouse_hardware_lighting` and `sync_mouse_battery_led_if_enabled` to map live mouse battery percentage (falling back to laptop battery when unavailable) to the color gradient (`steady`, or `breathing` at `<= 20%`) and automatically update the mouse LED as charge changes.
+
 ## [0.7.1] - 2026-12-19
 
 ### Added

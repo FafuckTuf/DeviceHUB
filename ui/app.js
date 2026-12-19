@@ -39,6 +39,15 @@ const CATEGORY_META = new Map([
   ["controller", { ico: "🎮", key: "devices_cat_controller" }],
 ]);
 
+const NATIVE_RGB_SWATCHES = ["#ff6b00", "#ff2a2a", "#00e5ff", "#22c55e", "#ffffff"];
+
+const NATIVE_RGB_MODE_KEYS = new Map([
+  ["static", "native_rgb_mode_static"],
+  ["breathing", "native_rgb_mode_breathing"],
+  ["cycle", "native_rgb_mode_cycle"],
+  ["off", "native_rgb_mode_off"],
+]);
+
 const i18nCache = new Map();
 let activeLang = "en";
 let activeDict = FALLBACK_I18N;
@@ -134,6 +143,11 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     if (state.motospeedStatus) renderMotospeedUI(state.motospeedStatus);
     updateMotospeedLabels();
     if (state.peripheralsLoaded) renderConnectedPeripherals(state.peripherals);
+    if (state.nativeRgbLoaded) {
+      renderNativeRgbDevices(state.nativeRgbDevices);
+    } else {
+      updateNativeRgbCountBadge(0);
+    }
     if (state.audioDevices.length) {
       renderAudioDevices(state.audioDevices);
       renderPreferredHeadsetOptions(state.audioDevices);
@@ -188,6 +202,9 @@ const state = {
   audioDevices: [],
   peripherals: [],
   peripheralsLoaded: false,
+  nativeRgbDevices: [],
+  nativeRgbLoaded: false,
+  nativeRgbSelections: new Map(),
   preferredHeadsetId: "",
   hotkeyStatus: [],
   config: null,
@@ -549,7 +566,7 @@ function setActiveTab(target, options = {}) {
   } else if (target === "audio") {
     Promise.allSettled([loadAudioDevices(), refreshHeadsetBatterySilent()]);
   } else if (target === "devices") {
-    scanPeripherals();
+    loadDevicesTab();
   } else if (target === "settings") {
     loadAudioDevices();
   }
@@ -1556,32 +1573,363 @@ function renderConnectedPeripherals(items) {
   grid.replaceChildren(frag);
 }
 
+function updateNativeRgbCountBadge(count) {
+  const badge = $("badgeNativeRgbCount");
+  if (!badge) return;
+  badge.textContent = count > 0
+    ? t("native_rgb_count_badge", { count })
+    : t("native_rgb_count_zero");
+  badge.classList.toggle("badge-ok", count > 0);
+}
+
+function getNativeRgbSelection(dev) {
+  const modes = Array.isArray(dev.supports_modes) && dev.supports_modes.length
+    ? dev.supports_modes
+    : ["static", "breathing", "cycle", "off"];
+  const existing = state.nativeRgbSelections.get(dev.id);
+  if (existing) {
+    if (!modes.includes(existing.mode)) {
+      existing.mode = modes[0];
+    }
+    return existing;
+  }
+  const initial = {
+    mode: modes[0],
+    color: "#ff6b00",
+    brightness: 100,
+    speed: 3,
+  };
+  state.nativeRgbSelections.set(dev.id, initial);
+  return initial;
+}
+
+function renderNativeRgbDevices(items) {
+  const list = Array.isArray(items) ? items : [];
+  state.nativeRgbDevices = list;
+  state.nativeRgbLoaded = true;
+
+  const grid = $("nativeRgbGrid");
+  const empty = $("nativeRgbEmptyState");
+  updateNativeRgbCountBadge(list.length);
+
+  if (!grid || !empty) return;
+
+  if (!list.length) {
+    grid.replaceChildren();
+    empty.classList.remove("hidden");
+    return;
+  }
+
+  empty.classList.add("hidden");
+  const frag = document.createDocumentFragment();
+
+  list.forEach((dev, idx) => {
+    const selState = getNativeRgbSelection(dev);
+    const catMeta = CATEGORY_META.get(dev.category) || {
+      ico: "◈",
+      key: "devices_cat_other",
+    };
+    const modelName = dev.model_name || dev.brand || t(catMeta.key);
+    const modes = Array.isArray(dev.supports_modes) && dev.supports_modes.length
+      ? dev.supports_modes
+      : ["static", "breathing", "cycle", "off"];
+
+    const card = document.createElement("article");
+    card.className = "native-rgb-card";
+
+    // Header: icon, model name, brand pill, VID:PID, category
+    const top = document.createElement("div");
+    top.className = "device-card-top";
+
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "device-card-title-group";
+
+    const ico = document.createElement("span");
+    ico.className = "device-card-ico";
+    ico.setAttribute("aria-hidden", "true");
+    ico.textContent = catMeta.ico;
+
+    const meta = document.createElement("div");
+    meta.className = "device-card-meta";
+
+    const nameEl = document.createElement("strong");
+    nameEl.className = "device-card-name";
+    nameEl.textContent = modelName;
+    nameEl.title = modelName;
+
+    const badgesRow = document.createElement("div");
+    badgesRow.className = "device-card-badges";
+
+    if (dev.brand) {
+      const brandPill = document.createElement("span");
+      brandPill.className = "native-rgb-brand";
+      brandPill.textContent = dev.brand;
+      badgesRow.appendChild(brandPill);
+    }
+
+    if (dev.vid_pid) {
+      const vp = document.createElement("span");
+      vp.className = "vid-pid-badge num-readout";
+      vp.setAttribute("translate", "no");
+      vp.textContent = dev.vid_pid;
+      badgesRow.appendChild(vp);
+    }
+
+    meta.append(nameEl, badgesRow);
+    titleGroup.append(ico, meta);
+
+    const catBadge = document.createElement("span");
+    catBadge.className = "cat-badge";
+    catBadge.textContent = t(catMeta.key);
+
+    top.append(titleGroup, catBadge);
+
+    // Controls Row: Mode select + Color picker with 5 quick swatches
+    const row = document.createElement("div");
+    row.className = "native-rgb-row";
+
+    const modeBlock = document.createElement("div");
+    modeBlock.className = "slider-block";
+    const modeHead = document.createElement("div");
+    modeHead.className = "slider-head";
+    const modeLabel = document.createElement("label");
+    const modeId = `nativeRgb-${idx}-mode`;
+    modeLabel.setAttribute("for", modeId);
+    modeLabel.textContent = t("native_rgb_mode_label");
+    modeHead.appendChild(modeLabel);
+
+    const modeSelect = document.createElement("select");
+    modeSelect.id = modeId;
+    modes.forEach((modeVal) => {
+      const opt = document.createElement("option");
+      opt.value = modeVal;
+      const modeKey = NATIVE_RGB_MODE_KEYS.get(modeVal);
+      opt.textContent = modeKey ? t(modeKey) : modeVal;
+      modeSelect.appendChild(opt);
+    });
+    modeSelect.value = selState.mode;
+    modeSelect.addEventListener("change", () => {
+      selState.mode = modeSelect.value;
+    });
+    modeBlock.append(modeHead, modeSelect);
+
+    const colorBlock = document.createElement("div");
+    colorBlock.className = "slider-block";
+    const colorHead = document.createElement("div");
+    colorHead.className = "slider-head";
+    const colorLabel = document.createElement("label");
+    const colorId = `nativeRgb-${idx}-color`;
+    colorLabel.setAttribute("for", colorId);
+    colorLabel.textContent = t("native_rgb_color_label");
+    const colorHexLbl = document.createElement("strong");
+    colorHexLbl.className = "num-readout";
+    colorHexLbl.setAttribute("translate", "no");
+    colorHexLbl.textContent = selState.color.toUpperCase();
+    colorHead.append(colorLabel, colorHexLbl);
+
+    const colorRow = document.createElement("div");
+    colorRow.className = "native-rgb-color-row";
+
+    const colorInput = document.createElement("input");
+    colorInput.type = "color";
+    colorInput.id = colorId;
+    colorInput.className = "color-native native-rgb-color-input";
+    colorInput.value = selState.color;
+    colorInput.setAttribute("aria-label", t("native_rgb_color_aria", { name: modelName }));
+
+    const swatchesWrap = document.createElement("div");
+    swatchesWrap.className = "native-rgb-swatches";
+    const swatchButtons = [];
+
+    const syncSwatchActive = (hexVal) => {
+      const norm = String(hexVal || "").toLowerCase();
+      swatchButtons.forEach((sb) => {
+        sb.classList.toggle("active", sb.dataset.hex.toLowerCase() === norm);
+      });
+    };
+
+    colorInput.addEventListener("input", () => {
+      selState.color = colorInput.value;
+      colorHexLbl.textContent = colorInput.value.toUpperCase();
+      syncSwatchActive(colorInput.value);
+    });
+
+    NATIVE_RGB_SWATCHES.forEach((hex) => {
+      const sb = document.createElement("button");
+      sb.type = "button";
+      sb.className = "native-rgb-swatch";
+      sb.dataset.hex = hex;
+      sb.style.setProperty("--sw", hex);
+      const upper = hex.toUpperCase();
+      sb.title = upper;
+      sb.setAttribute("aria-label", t("native_rgb_swatch_aria", { hex: upper, name: modelName }));
+      sb.addEventListener("click", () => {
+        selState.color = hex;
+        colorInput.value = hex;
+        colorHexLbl.textContent = upper;
+        syncSwatchActive(hex);
+      });
+      swatchButtons.push(sb);
+      swatchesWrap.appendChild(sb);
+    });
+    syncSwatchActive(selState.color);
+
+    colorRow.append(colorInput, swatchesWrap);
+    colorBlock.append(colorHead, colorRow);
+    row.append(modeBlock, colorBlock);
+
+    card.append(top, row);
+
+    // Optional Sliders: Brightness (0..100) and Speed (1..5)
+    if (dev.supports_brightness || dev.supports_speed) {
+      const slidersWrap = document.createElement("div");
+      slidersWrap.className = "native-rgb-sliders";
+
+      if (dev.supports_brightness) {
+        const bBlock = document.createElement("div");
+        bBlock.className = "slider-block";
+        const bHead = document.createElement("div");
+        bHead.className = "slider-head";
+        const bId = `nativeRgb-${idx}-bright`;
+        const bLbl = document.createElement("label");
+        bLbl.setAttribute("for", bId);
+        bLbl.textContent = t("native_rgb_brightness_label");
+        const bVal = document.createElement("strong");
+        bVal.className = "num-readout";
+        bVal.textContent = `${selState.brightness}%`;
+        bHead.append(bLbl, bVal);
+
+        const bSlider = document.createElement("input");
+        bSlider.type = "range";
+        bSlider.id = bId;
+        bSlider.min = "0";
+        bSlider.max = "100";
+        bSlider.step = "1";
+        bSlider.value = String(selState.brightness);
+        bSlider.addEventListener("input", () => {
+          const val = Math.max(0, Math.min(100, Number(bSlider.value) || 0));
+          selState.brightness = val;
+          bVal.textContent = `${val}%`;
+        });
+        bBlock.append(bHead, bSlider);
+        slidersWrap.appendChild(bBlock);
+      }
+
+      if (dev.supports_speed) {
+        const sBlock = document.createElement("div");
+        sBlock.className = "slider-block";
+        const sHead = document.createElement("div");
+        sHead.className = "slider-head";
+        const sId = `nativeRgb-${idx}-speed`;
+        const sLbl = document.createElement("label");
+        sLbl.setAttribute("for", sId);
+        sLbl.textContent = t("native_rgb_speed_label");
+        const sVal = document.createElement("strong");
+        sVal.className = "num-readout";
+        sVal.textContent = t("native_rgb_speed_val", { val: selState.speed });
+        sHead.append(sLbl, sVal);
+
+        const sSlider = document.createElement("input");
+        sSlider.type = "range";
+        sSlider.id = sId;
+        sSlider.min = "1";
+        sSlider.max = "5";
+        sSlider.step = "1";
+        sSlider.value = String(selState.speed);
+        sSlider.addEventListener("input", () => {
+          const val = Math.max(1, Math.min(5, Number(sSlider.value) || 3));
+          selState.speed = val;
+          sVal.textContent = t("native_rgb_speed_val", { val });
+        });
+        sBlock.append(sHead, sSlider);
+        slidersWrap.appendChild(sBlock);
+      }
+
+      card.appendChild(slidersWrap);
+    }
+
+    // Apply button
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "f-btn primary full";
+    applyBtn.textContent = t("native_rgb_apply_btn");
+    applyBtn.addEventListener("click", async () => {
+      const rgb = hexToRgb(selState.color) || { r: 255, g: 107, b: 0 };
+      const brightness = Math.max(0, Math.min(100, Math.round(Number(selState.brightness) || 0)));
+      const speed = Math.max(1, Math.min(5, Math.round(Number(selState.speed) || 3)));
+      applyBtn.disabled = true;
+      try {
+        await invoke("apply_native_rgb", {
+          deviceId: dev.id,
+          mode: selState.mode,
+          r: rgb.r,
+          g: rgb.g,
+          b: rgb.b,
+          brightness,
+          speed,
+        });
+        showToast(t("toast_native_rgb_applied", { name: modelName }));
+      } catch (err) {
+        showToast(t("toast_native_rgb_error", { name: modelName, err }));
+      } finally {
+        applyBtn.disabled = false;
+      }
+    });
+
+    card.appendChild(applyBtn);
+    frag.appendChild(card);
+  });
+
+  grid.replaceChildren(frag);
+}
+
 let peripheralScanInFlight = false;
-async function scanPeripherals() {
+async function loadDevicesTab() {
   if (peripheralScanInFlight) return;
   peripheralScanInFlight = true;
   const statusText = $("devicesStatusText");
+  const nativeStatusText = $("nativeRgbStatusText");
   const refreshBtn = $("btnRefreshDevices");
   if (statusText) {
     statusText.textContent = t("devices_scanning");
     statusText.classList.remove("hidden");
   }
+  if (nativeStatusText) nativeStatusText.classList.add("hidden");
   if (refreshBtn) refreshBtn.disabled = true;
   if (!state.peripheralsLoaded) {
     $("lblDevicesTileSub").textContent = t("devices_tile_sub_scanning");
   }
 
   try {
-    const items = await invoke("scan_connected_peripherals");
-    if (statusText) statusText.classList.add("hidden");
-    renderConnectedPeripherals(items);
-  } catch (err) {
-    if (statusText) {
-      statusText.textContent = t("devices_error", { err });
-      statusText.classList.remove("hidden");
+    const [peripheralsRes, nativeRgbRes] = await Promise.allSettled([
+      invoke("scan_connected_peripherals"),
+      invoke("scan_native_rgb_devices"),
+    ]);
+
+    if (peripheralsRes.status === "fulfilled") {
+      if (statusText) statusText.classList.add("hidden");
+      renderConnectedPeripherals(peripheralsRes.value);
+    } else {
+      if (statusText) {
+        statusText.textContent = t("devices_error", { err: peripheralsRes.reason });
+        statusText.classList.remove("hidden");
+      }
+      if (!state.peripheralsLoaded) {
+        renderConnectedPeripherals([]);
+      }
     }
-    if (!state.peripheralsLoaded) {
-      renderConnectedPeripherals([]);
+
+    if (nativeRgbRes.status === "fulfilled") {
+      if (nativeStatusText) nativeStatusText.classList.add("hidden");
+      renderNativeRgbDevices(nativeRgbRes.value);
+    } else {
+      if (nativeStatusText) {
+        nativeStatusText.textContent = t("native_rgb_error", { err: nativeRgbRes.reason });
+        nativeStatusText.classList.remove("hidden");
+      }
+      if (!state.nativeRgbLoaded) {
+        renderNativeRgbDevices([]);
+      }
     }
   } finally {
     peripheralScanInFlight = false;
@@ -1589,7 +1937,7 @@ async function scanPeripherals() {
   }
 }
 
-$("btnRefreshDevices").addEventListener("click", scanPeripherals);
+$("btnRefreshDevices").addEventListener("click", loadDevicesTab);
 
 // --- Audio & Preferred Headset Selector (DocumentFragment) ---
 function renderPreferredHeadsetOptions(devices) {
@@ -2333,11 +2681,12 @@ async function init() {
   try {
     // Pre-fetch browser-guess translations in parallel with backend startup calls
     const guessLang = getBrowserPreferredLang();
-    const [overviewRes, , winMouseRes, peripheralsRes] = await Promise.allSettled([
+    const [overviewRes, , winMouseRes, peripheralsRes, nativeRgbRes] = await Promise.allSettled([
       invoke("get_overview"),
       loadTranslations(guessLang),
       invoke("get_windows_mouse_settings"),
       invoke("scan_connected_peripherals"),
+      invoke("scan_native_rgb_devices"),
     ]);
 
     if (overviewRes.status !== "fulfilled") {
@@ -2418,6 +2767,12 @@ async function init() {
       renderConnectedPeripherals(peripheralsRes.value);
     }
 
+    if (nativeRgbRes.status === "fulfilled" && Array.isArray(nativeRgbRes.value)) {
+      renderNativeRgbDevices(nativeRgbRes.value);
+    } else {
+      updateNativeRgbCountBadge(0);
+    }
+
     renderSystemModel(state.systemModel);
     syncPresenceUI(state.presence);
     updateAccentUI();
@@ -2448,7 +2803,9 @@ async function init() {
     const initialTab = chooseSmartStartupTab(overview);
     if (initialTab !== "keyboard") {
       const skipLoad =
-        (initialTab === "devices" && peripheralsRes.status === "fulfilled") ||
+        (initialTab === "devices" &&
+          peripheralsRes.status === "fulfilled" &&
+          nativeRgbRes.status === "fulfilled") ||
         (initialTab === "mouse" && !overview.mouse_connected && winMouseRes.status === "fulfilled");
       setActiveTab(initialTab, { skipLoad });
     }
