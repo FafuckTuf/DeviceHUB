@@ -1,5 +1,7 @@
-# ASUSlightHub
+# DeviceHUB
 
+> Formerly **ASUSlightHub** — existing settings in `%APPDATA%\ASUSlightHub\config.json` are migrated automatically on first launch.
+>
 > **Language / Язык:** [English](#english) · [Русский](#русский)
 
 ---
@@ -10,16 +12,16 @@
 ### Why I built this
 If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is huge, eats RAM, and runs a dozen background services just to change your keyboard color. Lightweight alternatives like G-Helper are great for performance, but their RGB controls are super basic and inconvenient if you like tweaking your setup.
 
-**ASUSlightHub** started as a personal project to solve that exact problem — a clean, fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2**. It compiles into a single **~4.6 MB `.exe`**, uses **0% CPU when idle in the tray**, and brings keyboard RGB, **Attack Shark & gaming mice** settings, Bluetooth headset battery monitoring, Windows audio controls, and **OpenRGB** devices together in one place.
+**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem — a clean, fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2**. It compiles into a single **~4.6 MB `.exe`**, uses **0% CPU when idle in the tray**, and brings keyboard RGB, **Attack Shark & gaming mice** settings, **Bluetooth & 2.4 GHz USB HID headset** battery monitoring, Windows audio controls, and **OpenRGB** devices together in one place.
 
 ---
 
-### What it can do right now (v0.4.1)
+### What it can do right now (v0.6.0)
 
 #### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
 - **RGB Fusion 2.0-style interface**: circular HSV color wheel, live glowing SVG keyboard preview, RGB/HEX fields, quick swatches, **11 built-in presets** (+ custom saved presets), **4 UI themes** (`Fusion Orange`, `Cyber Cyan`, `ROG Crimson`, `Stealth Violet`), **UA / RU / EN language switcher**, and **3 instant profiles (P1 / P2 / P3)**.
-- **Smooth 0–100% brightness (1% steps)**: ASUS TUF keyboards only have 3 hardware brightness levels (33% / 66% / 100%). ASUSlightHub combines those hardware steps with smooth RGB scaling so you can actually set 15%, 40%, 50%, 75%, etc.
+- **Smooth 0–100% brightness (1% steps)**: ASUS TUF keyboards only have 3 hardware brightness levels (33% / 66% / 100%). DeviceHUB combines those hardware steps with smooth RGB scaling so you can actually set 15%, 40%, 50%, 75%, etc.
 - **Hardware, Dual-Color & Audio-Reactive effects**:
   - Hardware: `Static`, `Pulse` (Breathing), `Flash` (Strobe), `Color Cycle`, `Off`.
   - Software Dual-Color: `Dual Fade` and `Dual Pulse` — smooth crossfade or alternating pulse between Color 1 and Color 2.
@@ -36,7 +38,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 #### 3. Headsets, Audio & Windows Taskbar Battery Icons
 - **Windows WASAPI audio mixer**: instant volume sliders and mute buttons for all active headphones, speakers, and microphones.
-- **Bluetooth headset battery monitor**: automatically reads battery % from Windows PnP (`DEVPKEY_Bluetooth_Battery`) for connected Bluetooth headsets (works with realme Buds, Onikuma GT808 in BT mode, etc.).
+- **Bluetooth & 2.4 GHz USB HID headset battery monitor**: automatically reads battery % from Windows PnP (`DEVPKEY_Bluetooth_Battery`) for Bluetooth headsets (works with realme Buds, Onikuma GT808 in BT mode, etc.) and over native USB HID (`usb_headset.rs`) for 2.4 GHz wireless dongles (SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer, and standard HID Battery devices), including charging state.
 - **Low-battery Windows notifications**: native Windows Toast alerts when your headset drops below a chosen threshold (`10%–30%`), with a toggle to turn them on/off anytime.
 - **Native Windows Taskbar numeric battery icons**: crisp numeric icons rendered in Rust directly inside the Windows system tray (next to the clock) — separate icons for your headset and mouse, no annoying floating windows.
 
@@ -57,21 +59,22 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 | Attack Shark X6 / X3 / X3 Max / M3 | Verified by spec/code | Shared PAW3311/HID report protocol |
 | A4Tech Bloody (`VID 0x09DA`) | Verified by spec/code | Feature Report `0x07` backlight control (`A70/A80/A90/V/R/AL/J`) |
 | Bluetooth Headsets (`DEVPKEY_Bluetooth_Battery`) | Verified on hardware | *realme Buds T310* (zero-PowerShell native Win32 SetupAPI) |
+| 2.4 GHz USB HID Headsets (`usb_headset.rs`) | Verified by spec/code | SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer & standard HID Battery |
 | Windows Audio / WASAPI Peak Meter | Verified on hardware | Native COM volume, mute, `FormFactor` & audio-reactive pulse |
 | OpenRGB SDK (`127.0.0.1:6742`) | Verified by spec/code | Protocol parser unit-tested against golden fixtures |
 
 ### Security & Telemetry Notes
 - **Zero-PowerShell native Win32 polling:** Bluetooth battery levels, audio endpoints, peak metering, single-instance locking, and Windows autostart use native Win32/COM/Registry APIs (`SetupAPI`, `WASAPI`, `RegSetValueExW`) without spawning PowerShell.
-- **SHA-256 OTA verification:** Releases include `ASUSlightHub.exe.sha256`; the in-app updater validates official GitHub HTTPS URLs and verifies SHA-256 checksums with rollback on failure. See [SECURITY.md](SECURITY.md) for details.
+- **SHA-256 OTA verification:** Releases include `DeviceHUB.exe.sha256` (legacy `ASUSlightHub.exe.sha256` fallback supported); the in-app updater validates official GitHub HTTPS URLs and verifies SHA-256 checksums with rollback on failure. See [SECURITY.md](SECURITY.md) for details.
 
 ### Download & Build
-- **Ready-to-run binary:** grab `ASUSlightHub.exe` from [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases).
+- **Ready-to-run binary:** grab `DeviceHUB.exe` from [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases).
 - **Build from source (Windows 10/11 + Rust MSVC + VS Build Tools):**
   ```powershell
   cd src-tauri
   cargo build --release
   ```
-  Output: `src-tauri\target\release\ASUSlightHub.exe`.
+  Output: `src-tauri\target\release\DeviceHUB.exe`.
 
 ---
 
@@ -89,11 +92,11 @@ The project is actively evolving! Planned future updates include:
 ### Зачем вообще была сделана эта программа
 Если у тебя ноутбук **ASUS TUF**, ты наверняка знаешь эту боль: родной Armoury Crate весит гигабайты, отжирает оперативку и держит в фоне кучу служб просто ради того, чтобы поменять цвет клавиатуры. Лёгкие утилиты вроде G-Helper отличные, но настраивать там подсветку неудобно — маленькие списки, мало гибкости, а периферию (мышку, наушники) приходится крутить вообще в отдельных программах.
 
-**ASUSlightHub** делался для себя как лёгкая, быстрая и реально удобная замена всему этому зоопарку — в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.6 МБ**, в трее почти не ест ресурсы (**0% CPU в простое**) и объединяет в одном окне клавиатуру ASUS TUF, **игровые мышки (линейка Attack Shark и любые другие через OpenRGB)**, управление звуком и зарядом Bluetooth-наушников, а также будущую RGB-периферию.
+**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая, быстрая и реально удобная замена всему этому зоопарку — в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.6 МБ**, в трее почти не ест ресурсы (**0% CPU в простое**) и объединяет в одном окне клавиатуру ASUS TUF, **игровые мышки (линейка Attack Shark и любые другие через OpenRGB)**, управление звуком и зарядом **Bluetooth и 2.4 GHz USB HID наушников**, а также будущую RGB-периферию.
 
 ---
 
-### Что уже умеет программа (v0.4.1)
+### Что уже умеет программа (v0.6.0)
 
 #### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
@@ -115,7 +118,7 @@ The project is actively evolving! Planned future updates include:
 
 #### 3. Наушники, звук и заряд прямо в панели задач Windows
 - **Быстрый микшер Windows (WASAPI)**: плавная громкость и быстрый Mute для всех подключённых наушников, колонок и микрофонов.
-- **Отслеживание заряда Bluetooth-гарнитур**: программа сама читает процент заряда подключённых Bluetooth-наушников из Windows (проверено на *realme Buds T310*, работает с *Onikuma GT808* в BT-режиме и другими BT-гарнитурами).
+- **Отслеживание заряда Bluetooth и 2.4 GHz USB HID гарнитур**: программа читает процент заряда Bluetooth-наушников из Windows (проверено на *realme Buds T310*, работает с *Onikuma GT808* в BT-режиме и другими BT-гарнитурами) и беспроводных 2.4 GHz донглов через нативный USB HID (`usb_headset.rs`: SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer и стандартные HID Battery), включая статус зарядки.
 - **Уведомления о низком заряде**: нативные уведомления Windows при падении заряда ниже выбранного порога (`10%–30%`), с возможностью включить/выключить и кнопкой теста.
 - **Цифровые иконки заряда прямо в трее Windows (возле часов)**: никаких лишних плавающих окошек поверх игр — аккуратные иконки с цифрой заряда и цветной полоской отдельно для гарнитуры и мышки прямо в системной панели Windows (достаточно вытащить их из стрелочки `^` на панель).
 
@@ -136,21 +139,22 @@ The project is actively evolving! Planned future updates include:
 | Attack Shark X6 / X3 / X3 Max / M3 | Проверено по спецификации/коду | Общий протокол PAW3311 / HID-отчётов |
 | A4Tech Bloody (`VID 0x09DA`) | Проверено по спецификации/коду | Управление подсветкой через Feature Report `0x07` |
 | Bluetooth-гарнитуры (`DEVPKEY_Bluetooth_Battery`) | Проверено на железе | *realme Buds T310* (нативный Win32 SetupAPI без PowerShell) |
+| 2.4 GHz USB HID гарнитуры (`usb_headset.rs`) | Проверено по спецификации/коду | SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer и стандартный HID Battery |
 | Аудио Windows / WASAPI Peak Meter | Проверено на железе | Нативный COM (громкость, Mute, `FormFactor`, Audio Pulse) |
 | OpenRGB SDK (`127.0.0.1:6742`) | Проверено по спецификации/коду | Парсер протокола покрыт тестами по фикстурам |
 
 ### Безопасность и нативный Win32-опрос
 - **Без PowerShell:** опрос заряда Bluetooth-гарнитур, аудио-устройств, Audio Pulse, single-instance и автозапуск работают напрямую через нативные API Windows (`SetupAPI`, `WASAPI`, реестр Win32).
-- **Проверка SHA-256 в OTA:** релизы публикуются с `ASUSlightHub.exe.sha256`; встроенный апдейтер проверяет официальные HTTPS-ссылки GitHub и контрольную сумму SHA-256 с откатом при ошибке. Подробности в [SECURITY.md](SECURITY.md).
+- **Проверка SHA-256 в OTA:** релизы публикуются с `DeviceHUB.exe.sha256` (с обратной совместимостью для `ASUSlightHub.exe.sha256`); встроенный апдейтер проверяет официальные HTTPS-ссылки GitHub и контрольную сумму SHA-256 с откатом при ошибке. Подробности в [SECURITY.md](SECURITY.md).
 
 ### Как скачать или собрать самому
-- **Готовый `.exe` (без установки):** просто скачай `ASUSlightHub.exe` в разделе [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases) и запусти.
+- **Готовый `.exe` (без установки):** просто скачай `DeviceHUB.exe` в разделе [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases) и запусти.
 - **Если хочешь собрать из исходников (Windows 10/11 + Rust MSVC + VS Build Tools):**
   ```powershell
   cd src-tauri
   cargo build --release
   ```
-  Готовый файл появится тут: `src-tauri\target\release\ASUSlightHub.exe`.
+  Готовый файл появится тут: `src-tauri\target\release\DeviceHUB.exe`.
 
 > **Совет:** если подсветка клавиатуры ASUS не меняется, отключи в Windows *«Динамическое освещение» (Dynamic Lighting)* и останови фоновые службы Armoury Crate (например, через G-Helper → Extra).
 

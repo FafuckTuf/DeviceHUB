@@ -320,15 +320,44 @@ impl Default for AppConfig {
     }
 }
 
+fn migrate_legacy_config(legacy_path: &Path, new_path: &Path) {
+    if new_path.exists() || !legacy_path.exists() {
+        return;
+    }
+    if let Some(parent) = new_path.parent() {
+        if let Err(e) = fs::create_dir_all(parent) {
+            log::warn!(
+                "Failed to create config directory {} for migration: {e}",
+                parent.display()
+            );
+            return;
+        }
+    }
+    match fs::copy(legacy_path, new_path) {
+        Ok(_) => {
+            log::info!("Migrated config from ASUSlightHub to DeviceHUB");
+        }
+        Err(e) => {
+            log::warn!(
+                "Failed to migrate config from {} to {}: {e}",
+                legacy_path.display(),
+                new_path.display()
+            );
+        }
+    }
+}
+
 impl AppConfig {
     pub fn config_path() -> PathBuf {
-        let mut dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-        dir.push("ASUSlightHub");
+        let base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
+        let dir = base.join("DeviceHUB");
         if let Err(e) = fs::create_dir_all(&dir) {
             log::warn!("Failed to create config directory {}: {e}", dir.display());
         }
-        dir.push("config.json");
-        dir
+        let path = dir.join("config.json");
+        let legacy_path = base.join("ASUSlightHub").join("config.json");
+        migrate_legacy_config(&legacy_path, &path);
+        path
     }
 
     pub fn load() -> Self {
@@ -578,8 +607,7 @@ mod tests {
         fn new(label: &str) -> Self {
             let seq = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
             let pid = std::process::id();
-            let path =
-                std::env::temp_dir().join(format!("asuslighthub_cfg_test_{label}_{pid}_{seq}"));
+            let path = std::env::temp_dir().join(format!("devicehub_cfg_test_{label}_{pid}_{seq}"));
             fs::create_dir_all(&path).expect("create temp test dir");
             Self { path }
         }
@@ -812,5 +840,24 @@ mod tests {
 
         let after_shutdown = AppConfig::load_from(&path);
         assert_eq!(after_shutdown.keyboard.brightness, 91);
+    }
+
+    #[test]
+    fn migrates_legacy_config_only_when_target_missing() {
+        let dir = TempDir::new("legacy_migration");
+        let legacy = dir.join("ASUSlightHub").join("config.json");
+        let target = dir.join("DeviceHUB").join("config.json");
+
+        fs::create_dir_all(legacy.parent().unwrap()).expect("create legacy dir");
+        fs::write(&legacy, r#"{"openrgb_port":7777}"#).expect("write legacy config");
+
+        migrate_legacy_config(&legacy, &target);
+        assert!(target.exists(), "expected migrated target config");
+        assert_eq!(AppConfig::load_from(&target).openrgb_port, 7777);
+
+        // Existing target must not be overwritten by legacy file
+        fs::write(&legacy, r#"{"openrgb_port":8888}"#).expect("update legacy config");
+        migrate_legacy_config(&legacy, &target);
+        assert_eq!(AppConfig::load_from(&target).openrgb_port, 7777);
     }
 }

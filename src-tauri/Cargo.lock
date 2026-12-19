@@ -39,24 +39,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "asuslight-hub"
-version = "0.5.0"
-dependencies = [
- "dirs 5.0.1",
- "hidapi",
- "log",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "tauri",
- "tauri-build",
- "tauri-plugin-global-shortcut",
- "url",
- "windows 0.58.0",
-]
-
-[[package]]
 name = "async-channel"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -540,6 +522,24 @@ dependencies = [
  "quote",
  "rustc_version",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "device-hub"
+version = "0.6.0"
+dependencies = [
+ "dirs 5.0.1",
+ "hidapi",
+ "log",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-global-shortcut",
+ "url",
+ "windows 0.58.0",
 ]
 
 [[package]]

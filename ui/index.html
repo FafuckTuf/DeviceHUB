@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title data-i18n="app_title">ASUSlightHub — RGB Fusion Control</title>
+  <title data-i18n="app_title">DeviceHUB — RGB &amp; Peripheral Control</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -11,14 +11,11 @@
     <!-- TOP BAR (RGB Fusion 2.0 Style) -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-logo" id="brandMark" role="img" aria-label="ASUSlightHub Logo" data-i18n-aria-label="logo_aria">
-          <svg viewBox="0 0 64 64" width="32" height="32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <path d="M10.5 56 C16 33.5 25.5 14.5 33.5 7.5 C37.5 26 45 42.5 53.5 55.5" fill="none" stroke="#f8faff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M7.5 41.5 C22 49.5 41.5 33 56 41" fill="none" stroke="#ff6400" stroke-width="4.5" stroke-linecap="round" />
-          </svg>
+        <div class="brand-logo" id="brandMark" aria-label="DeviceHUB Logo" data-i18n-aria-label="logo_aria">
+          <img id="brandLogoImg" src="logo.png" alt="DeviceHUB" class="brand-logo-img" />
         </div>
         <div class="brand-text">
-          <span class="brand-title">ASUS<span class="orange">light</span>Hub</span>
+          <span class="brand-title">Device<span class="orange">HUB</span></span>
           <span class="brand-sub" data-i18n="brand_sub">RGB CONTROL ENGINE</span>
         </div>
       </div>
@@ -448,7 +445,7 @@
             </div>
           </div>
           <div class="row-2" style="align-items:center">
-            <div id="headsetBattStatus" class="muted-text" data-i18n="audio_batt_checking">Checking Bluetooth headset battery...</div>
+            <div id="headsetBattStatus" class="muted-text" data-i18n="audio_batt_checking">Checking Bluetooth &amp; 2.4 GHz USB HID headset battery...</div>
             <div class="inline-form" style="justify-content:flex-end;flex-wrap:wrap">
               <label class="f-check">
                 <input type="checkbox" id="prefHeadsetLowNotify" checked />
@@ -507,7 +504,7 @@
       <section class="tab-panel" id="tab-settings">
         <div class="sub-header">
           <div>
-            <h2 data-i18n="settings_title">ASUSLIGHTHUB SETTINGS</h2>
+            <h2 data-i18n="settings_title">DEVICEHUB SETTINGS</h2>
             <span class="stage-status" data-i18n="settings_subtitle">Language, theme, autostart, system tray, preferred headset, hotkeys, and updates</span>
           </div>
           <div class="inline-form">
@@ -557,7 +554,7 @@
             <label class="pref-row">
               <div>
                 <strong data-i18n="pref_autostart">Start with Windows</strong>
-                <span data-i18n="pref_autostart_sub">Launch ASUSlightHub automatically on Windows login</span>
+                <span data-i18n="pref_autostart_sub">Launch DeviceHUB automatically on Windows login</span>
               </div>
               <input type="checkbox" id="prefAutostart" />
             </label>

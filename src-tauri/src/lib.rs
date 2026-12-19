@@ -39,9 +39,9 @@ fn normalize_lang(lang: &str) -> &'static str {
 
 fn tr(lang: &str, key: &str) -> &'static str {
     match (normalize_lang(lang), key) {
-        ("en", "menu_open") => "Open ASUSlightHub",
-        ("ru", "menu_open") => "Открыть ASUSlightHub",
-        (_, "menu_open") => "Відкрити ASUSlightHub",
+        ("en", "menu_open") => "Open DeviceHUB",
+        ("ru", "menu_open") => "Открыть DeviceHUB",
+        (_, "menu_open") => "Відкрити DeviceHUB",
 
         ("en", "menu_tray_icons") => "Show battery icons in tray",
         ("ru", "menu_tray_icons") => "Иконки заряда в трее",
@@ -67,9 +67,9 @@ fn tr(lang: &str, key: &str) -> &'static str {
         ("ru", "menu_quit") => "Выход",
         (_, "menu_quit") => "Вихід",
 
-        ("en", "tooltip_main") => "ASUSlightHub — RGB & Peripheral Control",
-        ("ru", "tooltip_main") => "ASUSlightHub — RGB и периферия",
-        (_, "tooltip_main") => "ASUSlightHub — RGB та периферія",
+        ("en", "tooltip_main") => "DeviceHUB — RGB & Peripheral Control",
+        ("ru", "tooltip_main") => "DeviceHUB — RGB и периферия",
+        (_, "tooltip_main") => "DeviceHUB — RGB та периферія",
 
         ("en", "headset") => "Headset",
         ("ru", "headset") => "Гарнитура",
@@ -83,9 +83,9 @@ fn tr(lang: &str, key: &str) -> &'static str {
         ("ru", "charging") => " (заряжается)",
         (_, "charging") => " (заряджається)",
 
-        ("en", "low_batt_title") => "ASUSlightHub — Low Headset Battery",
-        ("ru", "low_batt_title") => "ASUSlightHub — Низкий заряд гарнитуры",
-        (_, "low_batt_title") => "ASUSlightHub — Низький заряд гарнітури",
+        ("en", "low_batt_title") => "DeviceHUB — Low Headset Battery",
+        ("ru", "low_batt_title") => "DeviceHUB — Низкий заряд гарнитуры",
+        (_, "low_batt_title") => "DeviceHUB — Низький заряд гарнітури",
 
         _ => "",
     }
@@ -108,6 +108,8 @@ fn headset_battery_eq(a: &HeadsetBatteryInfo, b: &HeadsetBatteryInfo) -> bool {
         && a.device_name == b.device_name
         && a.percent == b.percent
         && a.source == b.source
+        && a.connection_type == b.connection_type
+        && a.is_charging == b.is_charging
 }
 
 struct TrayMenuHandles {
@@ -269,14 +271,15 @@ pub fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &
         }
         if let Some(hp) = h.percent {
             let hname = h.device_name.as_deref().unwrap_or(headset_label);
-            parts.push(format!("{hname}: {hp}%"));
+            let chg = if h.is_charging { charging_label } else { "" };
+            parts.push(format!("{hname}: {hp}%{chg}"));
         }
         if let Err(e) = tray.set_tooltip(Some(&parts.join(" | "))) {
             log::debug!("Failed to set main tray tooltip: {e}");
         }
     }
 
-    // Only show headset battery tray icon when a Bluetooth headset battery is actually detected
+    // Only show headset battery tray icon when a headset battery (BT or 2.4GHz USB HID) is detected
     if let Some(ht) = app.tray_by_id("headset-batt-tray") {
         let vis = show_tray_icons && h.percent.is_some();
         if let Err(e) = ht.set_visible(vis) {
@@ -286,8 +289,9 @@ pub fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &
             if let Err(e) = ht.set_icon(Some(render_battery_tray_icon(h.percent, false))) {
                 log::debug!("Failed to set headset tray icon: {e}");
             }
+            let chg = if h.is_charging { charging_label } else { "" };
             let tip = format!(
-                "{}: {}%",
+                "{}: {}%{chg}",
                 h.device_name.as_deref().unwrap_or(headset_label),
                 h.percent.unwrap_or(0)
             );
@@ -322,7 +326,7 @@ pub fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &
 
 pub fn run() {
     logging::init_logging();
-    log::info!("Starting ASUSlightHub v{}", env!("CARGO_PKG_VERSION"));
+    log::info!("Starting DeviceHUB v{}", env!("CARGO_PKG_VERSION"));
 
     // A2: Clean up stale OTA artifacts from previous updates
     backends::system::cleanup_ota_artifacts();
@@ -668,7 +672,7 @@ pub fn run() {
                 }
             });
 
-            // B1: Thread 2 — Native Bluetooth Headset battery monitor with adaptive backoff
+            // B1: Thread 2 — Headset battery monitor (Bluetooth + 2.4GHz USB HID) with adaptive backoff
             let app_headset = app.handle().clone();
             thread::spawn(move || {
                 let mut alerted_low = false;
@@ -810,7 +814,7 @@ pub fn run() {
             commands::open_logs_folder,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building ASUSlightHub");
+        .expect("error while building DeviceHUB");
 
     // A4: Flush & shut down debounced ConfigSaver on exit so pending writes are never lost
     app.run(|app_handle, event| match event {

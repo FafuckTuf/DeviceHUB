@@ -33,14 +33,14 @@ jobs:
       - name: Generate SHA-256 checksum
         shell: pwsh
         run: |
-          $exe = "src-tauri/target/release/ASUSlightHub.exe"
+          $exe = "src-tauri/target/release/DeviceHUB.exe"
           $hash = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
-          "$hash  ASUSlightHub.exe" | Out-File -FilePath "src-tauri/target/release/ASUSlightHub.exe.sha256" -Encoding ascii -NoNewline
+          "$hash  DeviceHUB.exe" | Out-File -FilePath "src-tauri/target/release/DeviceHUB.exe.sha256" -Encoding ascii -NoNewline
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            src-tauri/target/release/ASUSlightHub.exe
-            src-tauri/target/release/ASUSlightHub.exe.sha256
+            src-tauri/target/release/DeviceHUB.exe
+            src-tauri/target/release/DeviceHUB.exe.sha256

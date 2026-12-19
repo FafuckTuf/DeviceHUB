@@ -1,3 +1,4 @@
+use crate::backends::usb_headset;
 use serde::{Deserialize, Serialize};
 use std::process::Command;
 
@@ -37,12 +38,16 @@ const DEVPKEY_DEVICE_IS_CONNECTED: DEVPROPKEY = DEVPROPKEY {
     pid: 15,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct HeadsetBatteryInfo {
     pub detected: bool,
     pub device_name: Option<String>,
     pub percent: Option<u8>,
     pub source: String,
+    #[serde(default)]
+    pub connection_type: Option<String>,
+    #[serde(default)]
+    pub is_charging: bool,
 }
 
 #[cfg(windows)]
@@ -361,6 +366,8 @@ pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<Hea
                 device_name: Some(display_name),
                 percent: Some(pct),
                 source: "Bluetooth".into(),
+                connection_type: Some("Bluetooth".into()),
+                is_charging: false,
             };
 
             if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
@@ -377,14 +384,60 @@ pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<Hea
     }
 }
 
-/// Queries Windows PnP `DEVPKEY_Bluetooth_Battery` natively (no PowerShell spawning).
+/// Selects the best available headset battery reading between 2.4 GHz USB HID and Bluetooth.
+///
+/// When `preferred_audio_name` is set, the candidate with the stronger name match wins.
+/// On a tie (or when no preferred name is given), 2.4 GHz USB HID is preferred over Bluetooth.
+pub fn select_best_headset_battery(
+    usb: Option<HeadsetBatteryInfo>,
+    bt: Option<HeadsetBatteryInfo>,
+    preferred_audio_name: Option<&str>,
+) -> HeadsetBatteryInfo {
+    match (usb, bt) {
+        (Some(u), Some(b)) => {
+            if preferred_audio_name.is_some() {
+                let u_score = u
+                    .device_name
+                    .as_deref()
+                    .map(|n| score_name_match(n, preferred_audio_name))
+                    .unwrap_or(0);
+                let b_score = b
+                    .device_name
+                    .as_deref()
+                    .map(|n| score_name_match(n, preferred_audio_name))
+                    .unwrap_or(0);
+                if b_score > u_score {
+                    return b;
+                }
+            }
+            u
+        }
+        (Some(u), None) => u,
+        (None, Some(b)) => b,
+        (None, None) => HeadsetBatteryInfo {
+            detected: false,
+            device_name: None,
+            percent: None,
+            source: "Headset battery telemetry not found".into(),
+            connection_type: None,
+            is_charging: false,
+        },
+    }
+}
+
+/// Queries both 2.4 GHz USB HID wireless headsets and Windows PnP `DEVPKEY_Bluetooth_Battery`.
 pub fn read_headset_battery(preferred_audio_name: Option<&str>) -> HeadsetBatteryInfo {
-    query_bluetooth_battery(preferred_audio_name).unwrap_or_else(|| HeadsetBatteryInfo {
-        detected: false,
-        device_name: None,
-        percent: None,
-        source: "Bluetooth battery telemetry not found".into(),
-    })
+    let usb =
+        usb_headset::read_usb_headset_battery(preferred_audio_name).map(|u| HeadsetBatteryInfo {
+            detected: true,
+            device_name: Some(u.device_name),
+            percent: Some(u.percent),
+            source: format!("2.4GHz USB HID ({})", u.vendor_family),
+            connection_type: Some("2.4GHz USB HID".into()),
+            is_charging: u.charging,
+        });
+    let bt = query_bluetooth_battery(preferred_audio_name);
+    select_best_headset_battery(usb, bt, preferred_audio_name)
 }
 
 /// Fires a native Windows Toast notification safely (passes title/body via env vars + XML escaping
@@ -401,7 +454,7 @@ $b = [System.Security.SecurityElement]::Escape($env:LH_TOAST_BODY)
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
 $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>")
 $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
-$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('ASUSlightHub')
+$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('DeviceHUB')
 $notifier.Show($toast)
 "#;
 
@@ -462,5 +515,42 @@ mod tests {
         assert!(score_name_match("GT808 Bluetooth", Some("Навушники GT808 Stereo")) >= 60);
         assert_eq!(score_name_match("Other Device", Some("Onikuma GT808")), 0);
         assert_eq!(score_name_match("Onikuma GT808", None), 0);
+    }
+
+    #[test]
+    fn select_best_prefers_usb_on_tie_and_matches_preferred_name() {
+        let usb = HeadsetBatteryInfo {
+            detected: true,
+            device_name: Some("SteelSeries Arctis Nova 7".into()),
+            percent: Some(80),
+            source: "2.4GHz USB HID (SteelSeries)".into(),
+            connection_type: Some("2.4GHz USB HID".into()),
+            is_charging: false,
+        };
+        let bt = HeadsetBatteryInfo {
+            detected: true,
+            device_name: Some("WH-1000XM4".into()),
+            percent: Some(65),
+            source: "Bluetooth".into(),
+            connection_type: Some("Bluetooth".into()),
+            is_charging: false,
+        };
+
+        // No preferred name -> prefer 2.4 GHz USB HID.
+        let picked = select_best_headset_battery(Some(usb.clone()), Some(bt.clone()), None);
+        assert_eq!(picked.connection_type.as_deref(), Some("2.4GHz USB HID"));
+
+        // Preferred name matches Bluetooth -> pick Bluetooth.
+        let picked_bt = select_best_headset_battery(
+            Some(usb),
+            Some(bt),
+            Some("Headphones (WH-1000XM4 Stereo)"),
+        );
+        assert_eq!(picked_bt.connection_type.as_deref(), Some("Bluetooth"));
+
+        // Neither available -> disconnected fallback.
+        let empty = select_best_headset_battery(None, None, None);
+        assert!(!empty.detected);
+        assert!(empty.connection_type.is_none());
     }
 }

@@ -30,13 +30,20 @@ const RUN_SUBKEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 #[cfg(windows)]
 const BIOS_SUBKEY: PCWSTR = w!(r"HARDWARE\DESCRIPTION\System\BIOS");
 #[cfg(windows)]
-const APP_VALUE_W: PCWSTR = w!("ASUSlightHub");
+const APP_VALUE_W: PCWSTR = w!("DeviceHUB");
+#[cfg(windows)]
+const LEGACY_APP_VALUE_W: PCWSTR = w!("ASUSlightHub");
 
-const REPO_PATH: &str = "/FafuckTuf/ASUSlightHub";
-const REPO_PATH_PREFIX: &str = "/FafuckTuf/ASUSlightHub/";
-const RELEASE_DOWNLOAD_PREFIX: &str = "/FafuckTuf/ASUSlightHub/releases/download/";
-const EXPECTED_EXE_ASSET: &str = "ASUSlightHub.exe";
-const EXPECTED_SHA256_ASSET: &str = "ASUSlightHub.exe.sha256";
+const REPO_PATH: &str = "/FafuckTuf/DeviceHUB";
+const REPO_PATH_PREFIX: &str = "/FafuckTuf/DeviceHUB/";
+const RELEASE_DOWNLOAD_PREFIX: &str = "/FafuckTuf/DeviceHUB/releases/download/";
+const LEGACY_REPO_PATH: &str = "/FafuckTuf/ASUSlightHub";
+const LEGACY_REPO_PATH_PREFIX: &str = "/FafuckTuf/ASUSlightHub/";
+const LEGACY_RELEASE_DOWNLOAD_PREFIX: &str = "/FafuckTuf/ASUSlightHub/releases/download/";
+const EXPECTED_EXE_ASSET: &str = "DeviceHUB.exe";
+const EXPECTED_SHA256_ASSET: &str = "DeviceHUB.exe.sha256";
+const LEGACY_EXE_ASSET: &str = "ASUSlightHub.exe";
+const LEGACY_SHA256_ASSET: &str = "ASUSlightHub.exe.sha256";
 const FALLBACK_SHA256_ASSET: &str = "sha256sums.txt";
 
 const MIN_OTA_EXE_BYTES: u64 = 1_000_000;
@@ -161,6 +168,21 @@ fn reg_write_sz(key: &RegKeyGuard, value_name: PCWSTR, data: &str) -> Result<(),
 }
 
 #[cfg(windows)]
+fn reg_delete_value_if_exists(key: &RegKeyGuard, value_name: PCWSTR) -> Result<(), String> {
+    // SAFETY: `key.0` is an open handle with `KEY_SET_VALUE` access and `value_name`
+    // is a valid static NUL-terminated UTF-16 string.
+    let del_err = unsafe { RegDeleteValueW(key.0, value_name) };
+    if del_err == ERROR_SUCCESS || del_err == ERROR_FILE_NOT_FOUND {
+        Ok(())
+    } else {
+        Err(format!(
+            "RegDeleteValueW failed with Win32 error {}",
+            del_err.0
+        ))
+    }
+}
+
+#[cfg(windows)]
 fn expected_autostart_value() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("Cannot resolve exe path: {e}"))?;
     Ok(format!("\"{}\" --minimized", exe.display()))
@@ -184,9 +206,9 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
     }
 }
 
-/// Strictly validates that a URL points to the exact `FafuckTuf/ASUSlightHub` GitHub repository
-/// over HTTPS with no userinfo, custom port, path traversal, whitespace, control characters, or
-/// shell metacharacters.
+/// Strictly validates that a URL points to the exact `FafuckTuf/DeviceHUB` or legacy
+/// `FafuckTuf/ASUSlightHub` GitHub repository over HTTPS with no userinfo, custom port, path
+/// traversal, whitespace, control characters, or shell metacharacters.
 pub fn is_safe_github_url(raw: &str) -> bool {
     if raw.is_empty()
         || raw.contains("..")
@@ -217,7 +239,11 @@ pub fn is_safe_github_url(raw: &str) -> bool {
     }
 
     let path = parsed.path();
-    if path != REPO_PATH && !path.starts_with(REPO_PATH_PREFIX) {
+    let allowed = path == REPO_PATH
+        || path.starts_with(REPO_PATH_PREFIX)
+        || path == LEGACY_REPO_PATH
+        || path.starts_with(LEGACY_REPO_PATH_PREFIX);
+    if !allowed {
         return false;
     }
 
@@ -225,6 +251,7 @@ pub fn is_safe_github_url(raw: &str) -> bool {
 }
 
 /// Strictly validates a direct GitHub release asset download URL under
+/// `https://github.com/FafuckTuf/DeviceHUB/releases/download/<tag>/<file>` or the legacy
 /// `https://github.com/FafuckTuf/ASUSlightHub/releases/download/<tag>/<file>`.
 pub fn is_safe_release_download_url(raw: &str) -> bool {
     if !is_safe_github_url(raw) {
@@ -239,7 +266,11 @@ pub fn is_safe_release_download_url(raw: &str) -> bool {
         return false;
     }
 
-    let Some(rest) = parsed.path().strip_prefix(RELEASE_DOWNLOAD_PREFIX) else {
+    let Some(rest) = parsed
+        .path()
+        .strip_prefix(RELEASE_DOWNLOAD_PREFIX)
+        .or_else(|| parsed.path().strip_prefix(LEGACY_RELEASE_DOWNLOAD_PREFIX))
+    else {
         return false;
     };
 
@@ -319,18 +350,20 @@ fn extract_expected_sha256_token(expected_hex: &str) -> Result<&str, String> {
             .rsplit(['/', '\\'])
             .next()
             .unwrap_or(name_raw);
-        if name.eq_ignore_ascii_case(EXPECTED_EXE_ASSET) {
+        if name.eq_ignore_ascii_case(EXPECTED_EXE_ASSET)
+            || name.eq_ignore_ascii_case(LEGACY_EXE_ASSET)
+        {
             return Ok(hash);
         }
     }
 
     Err(format!(
-        "Checksum file does not contain an entry for {EXPECTED_EXE_ASSET}"
+        "Checksum file does not contain an entry for {EXPECTED_EXE_ASSET} or {LEGACY_EXE_ASSET}"
     ))
 }
 
 /// Verifies that `bytes` matches `expected_hex`, accepting either a plain 64-character hex digest
-/// or standard `sha256sum` output (`<hex>  ASUSlightHub.exe`, case-insensitive).
+/// or standard `sha256sum` output (`<hex>  DeviceHUB.exe` or legacy `ASUSlightHub.exe`, case-insensitive).
 pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<(), String> {
     let token = extract_expected_sha256_token(expected_hex)?;
     let expected = decode_sha256_hex(token)
@@ -419,7 +452,7 @@ pub fn detect_system_model() -> DeviceModelInfo {
         .clone()
 }
 
-/// Checks if ASUSlightHub is registered in Windows startup (`HKCU\...\Run`).
+/// Checks if DeviceHUB is registered in Windows startup (`HKCU\...\Run`).
 pub fn is_autostart_enabled() -> bool {
     #[cfg(windows)]
     {
@@ -433,14 +466,17 @@ pub fn is_autostart_enabled() -> bool {
     }
 }
 
-/// Enables or disables starting ASUSlightHub automatically with Windows (launching with `--minimized`).
+/// Enables or disables starting DeviceHUB automatically with Windows (launching with `--minimized`).
+/// Also removes any legacy `ASUSlightHub` Run value so Windows never launches duplicate entries.
 pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         if enable {
             let val = expected_autostart_value()?;
             let key = reg_open_run_for_write()?;
-            reg_write_sz(&key, APP_VALUE_W, &val)
+            reg_write_sz(&key, APP_VALUE_W, &val)?;
+            let _ = reg_delete_value_if_exists(&key, LEGACY_APP_VALUE_W);
+            Ok(())
         } else {
             let mut raw = HKEY::default();
             // SAFETY: `raw` is a valid out-pointer receiving the opened handle on `ERROR_SUCCESS`.
@@ -456,16 +492,9 @@ pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
                 ));
             }
             let key = RegKeyGuard(raw);
-            // SAFETY: `key.0` is an open handle with `KEY_SET_VALUE` access.
-            let del_err = unsafe { RegDeleteValueW(key.0, APP_VALUE_W) };
-            if del_err == ERROR_SUCCESS || del_err == ERROR_FILE_NOT_FOUND {
-                Ok(())
-            } else {
-                Err(format!(
-                    "RegDeleteValueW failed with Win32 error {}",
-                    del_err.0
-                ))
-            }
+            reg_delete_value_if_exists(&key, APP_VALUE_W)?;
+            let _ = reg_delete_value_if_exists(&key, LEGACY_APP_VALUE_W);
+            Ok(())
         }
     }
     #[cfg(not(windows))]
@@ -502,7 +531,8 @@ pub fn ensure_autostart_path_current() -> Result<bool, String> {
     }
 }
 
-/// Checks latest release metadata and exact `ASUSlightHub.exe` / checksum asset download URLs.
+/// Checks latest release metadata and exact `DeviceHUB.exe` (or legacy `ASUSlightHub.exe`) /
+/// checksum asset download URLs.
 pub fn check_github_updates() -> UpdateCheckResult {
     let default_url = "https://github.com/FafuckTuf/ASUSlightHub/releases".to_string();
     #[cfg(windows)]
@@ -510,9 +540,15 @@ pub fn check_github_updates() -> UpdateCheckResult {
         let script = format!(
             r#"
 $ErrorActionPreference = 'Stop'
-$r = Invoke-RestMethod -Uri '{GITHUB_RELEASES_API}' -Headers @{{ 'User-Agent' = 'ASUSlightHub' }} -TimeoutSec 8
+$r = Invoke-RestMethod -Uri '{GITHUB_RELEASES_API}' -Headers @{{ 'User-Agent' = 'DeviceHUB' }} -TimeoutSec 8
 $exe = $r.assets | Where-Object {{ $_.name -ieq '{EXPECTED_EXE_ASSET}' }} | Select-Object -First 1
+if (-not $exe) {{
+    $exe = $r.assets | Where-Object {{ $_.name -ieq '{LEGACY_EXE_ASSET}' }} | Select-Object -First 1
+}}
 $sha = $r.assets | Where-Object {{ $_.name -ieq '{EXPECTED_SHA256_ASSET}' }} | Select-Object -First 1
+if (-not $sha) {{
+    $sha = $r.assets | Where-Object {{ $_.name -ieq '{LEGACY_SHA256_ASSET}' }} | Select-Object -First 1
+}}
 if (-not $sha) {{
     $sha = $r.assets | Where-Object {{ $_.name -ieq '{FALLBACK_SHA256_ASSET}' }} | Select-Object -First 1
 }}
@@ -614,8 +650,8 @@ pub fn download_and_install_update_verified(
             std::env::current_exe().map_err(|e| format!("Failed to locate current exe: {e}"))?;
         let current_pid = std::process::id();
         let temp_dir = std::env::temp_dir();
-        let temp_exe = temp_dir.join(format!("ASUSlightHub_ota_{current_pid}.exe"));
-        let temp_sha = temp_dir.join(format!("ASUSlightHub_ota_{current_pid}.sha256"));
+        let temp_exe = temp_dir.join(format!("DeviceHUB_ota_{current_pid}.exe"));
+        let temp_sha = temp_dir.join(format!("DeviceHUB_ota_{current_pid}.sha256"));
 
         let cleanup_temps = || {
             let _ = std::fs::remove_file(&temp_exe);
@@ -763,7 +799,7 @@ pub fn download_and_schedule_ota(download_url: &str) -> Result<(), String> {
 }
 
 /// Removes stale `*.exe.old` backups next to the current executable and temporary
-/// `ASUSlightHub_ota_*` files left behind by previous update attempts.
+/// `DeviceHUB_ota_*` / legacy `ASUSlightHub_ota_*` files left behind by previous update attempts.
 pub fn cleanup_ota_artifacts() {
     if let Ok(current_exe) = std::env::current_exe() {
         if let Some(dir) = current_exe.parent() {
@@ -783,6 +819,7 @@ pub fn cleanup_ota_artifacts() {
 
     let mut candidate_dirs = vec![std::env::temp_dir()];
     if let Some(cfg_dir) = dirs::config_dir() {
+        candidate_dirs.push(cfg_dir.join("DeviceHUB"));
         candidate_dirs.push(cfg_dir.join("ASUSlightHub"));
     }
 
@@ -793,7 +830,8 @@ pub fn cleanup_ota_artifacts() {
         for entry in entries.flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            let is_ota_temp = name.starts_with("asuslighthub_ota_")
+            let is_ota_temp = (name.starts_with("devicehub_ota_")
+                || name.starts_with("asuslighthub_ota_"))
                 && (name.ends_with(".exe") || name.ends_with(".sha256"));
             if is_ota_temp {
                 if let Err(e) = std::fs::remove_file(&path) {
@@ -845,7 +883,7 @@ pub fn battery_percent_to_color(percent: u8) -> RgbColor {
 /// Opens a strictly validated GitHub URL in the default browser without `cmd /C` shell injection.
 pub fn open_url_in_browser(url: &str) -> Result<(), String> {
     if !is_safe_github_url(url) {
-        return Err("Only safe ASUSlightHub GitHub URLs are allowed".into());
+        return Err("Only safe DeviceHUB GitHub URLs are allowed".into());
     }
     #[cfg(windows)]
     {
@@ -887,6 +925,13 @@ mod tests {
 
     #[test]
     fn github_url_validator_enforces_strict_repo_bounds() {
+        assert!(is_safe_github_url("https://github.com/FafuckTuf/DeviceHUB"));
+        assert!(is_safe_github_url(
+            "https://github.com/FafuckTuf/DeviceHUB/releases/latest"
+        ));
+        assert!(is_safe_github_url(
+            "https://github.com/FafuckTuf/DeviceHUB/releases"
+        ));
         assert!(is_safe_github_url(
             "https://github.com/FafuckTuf/ASUSlightHub"
         ));
@@ -898,84 +943,105 @@ mod tests {
         ));
 
         assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/DeviceHUB2"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/DeviceHUBAnything"
+        ));
+        assert!(!is_safe_github_url(
             "https://github.com/FafuckTuf/ASUSlightHub2"
         ));
         assert!(!is_safe_github_url(
             "https://github.com/FafuckTuf/ASUSlightHubAnything"
         ));
         assert!(!is_safe_github_url(
+            "https://github.com@evil.com/FafuckTuf/DeviceHUB"
+        ));
+        assert!(!is_safe_github_url(
             "https://github.com@evil.com/FafuckTuf/ASUSlightHub"
         ));
         assert!(!is_safe_github_url(
-            "https://user:pass@github.com/FafuckTuf/ASUSlightHub"
+            "https://user:pass@github.com/FafuckTuf/DeviceHUB"
         ));
         assert!(!is_safe_github_url(
-            "https://github.com:8443/FafuckTuf/ASUSlightHub"
+            "https://github.com:8443/FafuckTuf/DeviceHUB"
         ));
         assert!(!is_safe_github_url(
-            "https://github.com/FafuckTuf/ASUSlightHub/../other"
+            "https://github.com/FafuckTuf/DeviceHUB/../other"
         ));
         assert!(!is_safe_github_url(
             "https://github.com/FafuckTuf/ASUSlightHub/releases/download/../evil"
         ));
+        assert!(!is_safe_github_url("http://github.com/FafuckTuf/DeviceHUB"));
+        assert!(!is_safe_github_url("https://evil.com/FafuckTuf/DeviceHUB"));
         assert!(!is_safe_github_url(
-            "http://github.com/FafuckTuf/ASUSlightHub"
+            "https://github.com/FafuckTuf/DeviceHUB&calc.exe"
         ));
         assert!(!is_safe_github_url(
-            "https://evil.com/FafuckTuf/ASUSlightHub"
+            "https://github.com/FafuckTuf/DeviceHUB | whoami"
         ));
         assert!(!is_safe_github_url(
-            "https://github.com/FafuckTuf/ASUSlightHub&calc.exe"
-        ));
-        assert!(!is_safe_github_url(
-            "https://github.com/FafuckTuf/ASUSlightHub | whoami"
-        ));
-        assert!(!is_safe_github_url(
-            "https://github.com/FafuckTuf/ASUSlightHub\n"
+            "https://github.com/FafuckTuf/DeviceHUB\n"
         ));
     }
 
     #[test]
     fn release_download_url_validator_works() {
         assert!(is_safe_release_download_url(
+            "https://github.com/FafuckTuf/DeviceHUB/releases/download/v0.6.0/DeviceHUB.exe"
+        ));
+        assert!(is_safe_release_download_url(
+            "https://github.com/FafuckTuf/DeviceHUB/releases/download/v0.6.0/DeviceHUB.exe.sha256"
+        ));
+        assert!(is_safe_release_download_url(
             "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/ASUSlightHub.exe"
         ));
         assert!(is_safe_release_download_url(
             "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/ASUSlightHub.exe.sha256"
         ));
-        assert!(!is_safe_release_download_url(
-            "https://github.com/FafuckTuf/ASUSlightHub/releases/latest"
+        assert!(is_safe_release_download_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.6.0/DeviceHUB.exe"
         ));
         assert!(!is_safe_release_download_url(
-            "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/../ASUSlightHub.exe"
+            "https://github.com/FafuckTuf/DeviceHUB/releases/latest"
         ));
         assert!(!is_safe_release_download_url(
-            "https://github.com/other/repo/releases/download/v0.5.0/ASUSlightHub.exe"
+            "https://github.com/FafuckTuf/DeviceHUB/releases/download/v0.6.0/../DeviceHUB.exe"
         ));
         assert!(!is_safe_release_download_url(
-            "https://github.com@evil.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/ASUSlightHub.exe"
+            "https://github.com/other/repo/releases/download/v0.6.0/DeviceHUB.exe"
         ));
         assert!(!is_safe_release_download_url(
-            "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/ASUSlightHub.exe?foo=bar"
+            "https://github.com@evil.com/FafuckTuf/DeviceHUB/releases/download/v0.6.0/DeviceHUB.exe"
+        ));
+        assert!(!is_safe_release_download_url(
+            "https://github.com/FafuckTuf/DeviceHUB/releases/download/v0.6.0/DeviceHUB.exe?foo=bar"
         ));
     }
 
     #[test]
     fn verify_sha256_accepts_valid_and_rejects_tampered() {
-        let payload = b"ASUSlightHub-test-binary";
+        let payload = b"DeviceHUB-test-binary";
         let expected_lower = format_hex_lower(Sha256::digest(payload).as_ref());
         let expected_upper = expected_lower.to_ascii_uppercase();
 
         assert!(verify_sha256(payload, &expected_lower).is_ok());
         assert!(verify_sha256(payload, &expected_upper).is_ok());
+        assert!(verify_sha256(payload, &format!("{expected_lower}  DeviceHUB.exe")).is_ok());
+        assert!(verify_sha256(payload, &format!("{expected_upper} *DeviceHUB.exe\r\n")).is_ok());
         assert!(verify_sha256(payload, &format!("{expected_lower}  ASUSlightHub.exe")).is_ok());
-        assert!(verify_sha256(payload, &format!("{expected_upper} *ASUSlightHub.exe\r\n")).is_ok());
 
         let multi = format!(
             "0000000000000000000000000000000000000000000000000000000000000000  other.exe\n\
-             {expected_lower}  ASUSlightHub.exe\n"
+             {expected_lower}  DeviceHUB.exe\n"
         );
         assert!(verify_sha256(payload, &multi).is_ok());
+
+        let multi_legacy = format!(
+            "0000000000000000000000000000000000000000000000000000000000000000  other.exe\n\
+             {expected_lower}  ASUSlightHub.exe\n"
+        );
+        assert!(verify_sha256(payload, &multi_legacy).is_ok());
 
         let mut tampered = payload.to_vec();
         tampered[0] ^= 0x01;

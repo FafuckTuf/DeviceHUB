@@ -1,28 +1,28 @@
-# AGENTS-INFO.md — Технический справочник ASUSlightHub v0.5.0
+# AGENTS-INFO.md — Технический справочник DeviceHUB v0.6.0
 
-> Документ предназначен для AI-агентов и разработчиков. Все имена файлов, констант, IPC-команд, событий, тестов и ограничений протоколов сверены с кодовой базой **v0.5.0** (актуальная замена устаревшей сводки v0.3.0).
+> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.6.0** (ранее **ASUSlightHub**).
 
 ---
 
-## 1. Общая сводка проекта (Snapshot v0.5.0)
+## 1. Общая сводка проекта (Snapshot v0.6.0)
 
 | Параметр | Значение |
 |---|---|
-| Название / crate | `ASUSlightHub` (`asuslight-hub` / lib `asuslight_hub_lib`) |
-| Версия | `0.5.0` (единственный источник: `src-tauri/Cargo.toml`) |
+| Название / crate | `DeviceHUB` (`device-hub` / lib `device_hub_lib`) |
+| Версия | `0.6.0` (единственный источник: `src-tauri/Cargo.toml`) |
 | Платформа | **Windows-only** (Win32 ACPI, SetupAPI, WASAPI, Registry, USB HID) |
 | Стек | Rust (`edition = "2021"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера) |
 | Лицензия | `GPL-3.0-only` |
-| Identifier | `io.github.asuslighthub` |
-| Репозиторий | `https://github.com/FafuckTuf/ASUSlightHub` |
-| Артефакт | Один портативный `src-tauri/target/release/ASUSlightHub.exe` — **3.98 MB** (`4,173,312` байт) |
+| Identifier | `io.github.devicehub` |
+| Репозиторий | `https://github.com/FafuckTuf/ASUSlightHub` (OTA-валидатор также принимает `FafuckTuf/DeviceHUB`) |
+| Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — **~4 MB** |
 | Release profile | `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` |
-| Покрытие тестами | **51** unit-тест в Rust (`cargo test --locked`) |
-| Локализация | 3 языка (`uk`, `ru`, `en`), по **275** ключей в `ui/i18n/{uk,ru,en}.json` |
+| Покрытие тестами | Rust unit-тесты (`cargo test --locked`) |
+| Локализация | 3 языка (`uk`, `ru`, `en`), по **276** ключей в `ui/i18n/{uk,ru,en}.json` |
 
 ### Ключевые правила для агентов
 - **Не изменять** сырые байты HID/ACPI/OpenRGB-пакетов без реального захвата трафика с устройства и обновления golden-byte тестов.
-- **Zero-bloat**: держать размер `ASUSlightHub.exe` около **~4 MB**. Перед добавлением любой зависимости, увеличивающей бинарник более чем на **0.5 MB**, обязательно оценить и сообщить дельту размера.
+- **Zero-bloat**: держать размер `DeviceHUB.exe` около **~4 MB**. Перед добавлением любой зависимости, увеличивающей бинарник более чем на **0.5 MB**, обязательно оценить и сообщить дельту размера.
 - **Zero `innerHTML`**: во всём `ui/app.js` **0** вхождений `innerHTML`; DOM строится только через `createElement` / `replaceChildren` / `textContent`.
 - **Безопасность `unsafe`**: любой блок `unsafe` обязан иметь комментарий `// SAFETY:` с доказательством инвариантов (проверяется в CI через `-W clippy::undocumented_unsafe_blocks`).
 - **Не запускать PowerShell для опроса железа**: батарея гарнитуры читается нативно через Win32 SetupAPI, гарнитура определяется через WASAPI `FormFactor`, автозапуск управляется через Win32 Registry API.
@@ -65,7 +65,7 @@
 ### Tauri config и Capabilities
 - `src-tauri/tauri.conf.json`:
   - `frontendDist: "../ui"`, `withGlobalTauri: true`.
-  - Окно `main`: `1000×700` (min `840×580`), title `"ASUSlightHub — RGB & Peripheral Control"` (используется в `FindWindowW` для single-instance wake!).
+  - Окно `main`: `1000×700` (min `840×580`), title `"DeviceHUB — RGB & Peripheral Control"` (используется в `FindWindowW` для single-instance wake!).
   - Строгий CSP: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost`.
 - `src-tauri/capabilities/default.json`:
   - `windows: ["main"]`, `permissions: ["core:default", "global-shortcut:default"]`.
@@ -81,19 +81,20 @@
 ### Backend (Rust — `src-tauri/src/`)
 | Файл | Строк | Тесты | Назначение и ключевые символы |
 |---|---:|---:|---|
-| `src-tauri/src/main.rs` | 62 | 0 | Точка входа. Модуль `single_instance` (`SingleInstanceGuard`, `Local\ASUSlightHub_SingleInstance_v1`, `acquire_or_focus_existing` с `FindWindowW`/`ShowWindow`/`SetForegroundWindow`), вызов `asuslight_hub_lib::run()`. |
-| `src-tauri/src/lib.rs` | 759 | 0 | Инициализация Tauri, `TrayMenuHandles`, локализация трея/уведомлений (`tr`, `format_low_battery_body`), глобальные хоткеи, фоновые потоки (мышь HID + гарнитура SetupAPI), 3 треевых иконки (`main-tray`, `headset-batt-tray`, `mouse-batt-tray`), `invoke_handler!` (34 команды), flush/shutdown `ConfigSaver` на выходе. |
-| `src-tauri/src/logging.rs` | 163 | 1 | `FileLogger` с ротацией на **1 MB** (`asuslighthub.log` → `asuslighthub.1.log`) в `%APPDATA%\ASUSlightHub\logs`, `logs_dir()`, `init_logging()` + panic hook. |
-| `src-tauri/src/config.rs` | 742 | 7 | `AppConfig`, `KeyboardConfig`, `TufPowerFlags`, `ColorPreset`, `SavedMouseConfig`, миграция v1→v2 яркости (`migrate_v1_brightness`), бэкап битого JSON (`*.bad-<ts>`), атомарная запись (`*.tmp` → `sync_all` → `rename`), `ConfigSaver` (coalescing debounce **500 ms**, `Box<AppConfig>` в `SaverMsg::Schedule`). |
+| `src-tauri/src/main.rs` | 72 | 0 | Точка входа. Модуль `single_instance` (`SingleInstanceGuard`, `Local\DeviceHUB_SingleInstance_v1`, `acquire_or_focus_existing` с `FindWindowW`/`ShowWindow`/`SetForegroundWindow`), вызов `device_hub_lib::run()`. |
+| `src-tauri/src/lib.rs` | ~830 | 0 | Инициализация Tauri, `TrayMenuHandles`, локализация трея/уведомлений (`tr`, `format_low_battery_body`), глобальные хоткеи, фоновые потоки (мышь HID + гарнитура BT/USB HID), 3 треевых иконки (`main-tray`, `headset-batt-tray`, `mouse-batt-tray`), `invoke_handler!` (34 команды), flush/shutdown `ConfigSaver` на выходе. |
+| `src-tauri/src/logging.rs` | ~190 | 1 | `FileLogger` с ротацией на **1 MB** (`devicehub.log` → `devicehub.1.log`) в `%APPDATA%\DeviceHUB\logs`, `logs_dir()`, `init_logging()` + panic hook. |
+| `src-tauri/src/config.rs` | ~870 | 8 | `AppConfig`, `KeyboardConfig`, `TufPowerFlags`, `ColorPreset`, `SavedMouseConfig`, автомиграция `%APPDATA%\ASUSlightHub\config.json` → `%APPDATA%\DeviceHUB\config.json`, миграция v1→v2 яркости (`migrate_v1_brightness`), бэкап битого JSON (`*.bad-<ts>`), атомарная запись (`*.tmp` → `sync_all` → `rename`), `ConfigSaver` (coalescing debounce **500 ms**, `Box<AppConfig>` в `SaverMsg::Schedule`). |
 | `src-tauri/src/commands.rs` | 1405 | 7 | `AppState`, `lock_unpoisoned`, `compute_hybrid_brightness`, `compute_dual_color`, `DualEffectEngine` (поток `dual-effect-engine`), `apply_keyboard_config`, shared-хелперы яркости, валидация DPI/пресетов и все **34** `#[tauri::command]`-эндпоинта. |
 | `src-tauri/src/traits.rs` | 137 | 2 | Общие типы `RgbColor` (`lerp`, `scale`, `from_hex`, `to_hex`), `RgbEffect` (`is_software_dual`, `as_tuf_byte`), `RgbSpeed` (`as_tuf_byte`, `cycle_seconds`), трейт `RgbController: Send + Sync`. |
 | `src-tauri/src/tray_badge.rs` | 209 | 2 | Генератор 32×32 RGBA-иконок заряда (`render_battery_tray_icon`): пиксельный шрифт 5×7 для цифр `0–100`/`--`, бейдж `M`/`H` 5×5 (colorblind-friendly) и нижняя полоса цвета. |
-| `src-tauri/src/backends/mod.rs` | 7 | 0 | Реэкспорт 7 модулей бэкендов. |
+| `src-tauri/src/backends/mod.rs` | 8 | 0 | Реэкспорт 8 модулей бэкендов. |
 | `src-tauri/src/backends/asus_tuf.rs` | 199 | 0 | Нативный IOCTL-драйвер `\\.\ATKACPI` (`AsusTufController`, `AcpiHandle`, `ACPI_LOCK`). |
 | `src-tauri/src/backends/attack_shark.rs` | 1264 | 13 | Нативный USB HID драйвер Attack Shark X11/X6/X3 (`VID 0x1D57`), `HID_CACHE`, `DPI_3311`, `quantize_dpi`, сборщики/парсеры Feature Reports `0x04`/`0x05`/`0x06`/`0x08`, grant `0xA0`, event `0x03`, `AttackSharkController`. |
 | `src-tauri/src/backends/bloody.rs` | 321 | 4 | Нативный USB HID драйвер A4Tech Bloody (`VID 0x09DA`), `HID_CACHE`, Feature Report `0x07` (72 байта), таблица `known_model_name`, `BloodyController`. |
 | `src-tauri/src/backends/audio.rs` | 572 | 2 | WASAPI-контроллер (`AudioController`), `ComGuard`, `CoTaskMemString`, определение гарнитуры по `PKEY_AudioEndpoint_FormFactor` + fallback-ключевым словам, `select_active_headset`, `!Send` `AudioPeakMeter`. |
-| `src-tauri/src/backends/battery.rs` | 425 | 2 | Нативный SetupAPI опрос `DEVPKEY_Bluetooth_Battery` (`DevInfoGuard`, `query_bluetooth_battery`, `read_headset_battery`), скоринг HFP AG и имени, безопасные Toast-уведомления (`send_windows_notification`). |
+| `src-tauri/src/backends/battery.rs` | — | — | Нативный SetupAPI опрос `DEVPKEY_Bluetooth_Battery` (`DevInfoGuard`, `query_bluetooth_battery`, `read_headset_battery`) + fallback на `usb_headset.rs` для 2.4 GHz USB HID гарнитур, поля `connection_type` и `is_charging`, безопасные Toast-уведомления (`send_windows_notification`). |
+| `src-tauri/src/backends/usb_headset.rs` | — | — | Нативный USB HID бэкенд заряда беспроводных 2.4 GHz гарнитур (SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer, стандартный HID Battery). |
 | `src-tauri/src/backends/openrgb.rs` | 699 | 6 | Zero-dependency TCP-клиент OpenRGB SDK (`OpenRgbClient`), согласование версии `0..=4` (+ поля v5), бинарный парсер `parse_controller_data`, `compute_split_point`, `build_update_leds_payload`. |
 | `src-tauri/src/backends/system.rs` | 905 | 5 | `RegKeyGuard`, BIOS-модель (`detect_system_model`), нативный Win32 Registry автозапуск (`is_autostart_enabled`, `set_autostart_enabled`, `ensure_autostart_path_current`), строгие валидаторы URL, `verify_sha256`, OTA с откатом (`download_and_install_update_verified`, `cleanup_ota_artifacts`), `get_laptop_battery_status`, `open_url_in_browser`. |
 
@@ -103,9 +104,9 @@
 | `ui/index.html` | 553 | Разметка 6 панелей `<section class="tab-panel">` (`keyboard`, `mouse`, `bloody`, `audio`, `openrgb`, `settings`), SVG-клавиатура, `canvas#colorWheel`, `data-i18n*`-атрибуты. |
 | `ui/app.js` | 1588 | Состояние UI, i18n-загрузчик с `FALLBACK_I18N`, рендер SVG/DOM без `innerHTML`, Pointer Events для цветового колеса, 6s polling `get_presence` с `presenceInFlight`, подписки на Tauri-события. |
 | `ui/styles.css` | 923 | 4 темы (`fusion`, `cyber`, `crimson`, `violet`), `:focus-visible`, `@media (prefers-reduced-motion: reduce)`. |
-| `ui/i18n/{uk,ru,en}.json` | 277×3 | Словари локализации — ровно **275** ключей в каждом файле. |
+| `ui/i18n/{uk,ru,en}.json` | 278×3 | Словари локализации — ровно **276** ключей в каждом файле. |
 | `.github/workflows/ci.yml` | 58 | CI на `windows-latest`: `cargo fmt --all -- --check`, `cargo test --locked`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks`, `cargo build --release --locked`; плюс job `security-audit` (`rustsec/audit-check@v2` на `ubuntu-latest`). |
-| `.github/workflows/release.yml` | 46 | Релиз по тегам `v*`: `cargo build --release --locked`, генерация `ASUSlightHub.exe.sha256`, публикация через `softprops/action-gh-release@v2`. |
+| `.github/workflows/release.yml` | 46 | Релиз по тегам `v*`: `cargo build --release --locked`, генерация `DeviceHUB.exe.sha256`, публикация через `softprops/action-gh-release@v2`. |
 | `docs/ci.yml` | — | Копия/архивная заметка конфигурации CI. |
 | `CHANGELOG.md` | — | История изменений по Keep a Changelog (v0.1.0 → v0.5.0). |
 | `SECURITY.md` | — | Политика раскрытия уязвимостей, OTA SHA-256, trust boundaries ACPI/HID/SetupAPI/OpenRGB/unsafe. |
@@ -116,10 +117,10 @@
 ## 4. Архитектура и поток данных
 
 ### 4.1. Жизненный цикл запуска и завершения
-1. **`main.rs`**: `single_instance::acquire_or_focus_existing()` создаёт Win32-мьютекс `Local\ASUSlightHub_SingleInstance_v1`. Если процесс уже запущен — ищет окно `FindWindowW(null, "ASUSlightHub — RGB & Peripheral Control")`, вызывает `ShowWindow(SW_SHOW)`, `ShowWindow(SW_RESTORE)`, `SetForegroundWindow` и завершается.
+1. **`main.rs`**: `single_instance::acquire_or_focus_existing()` создаёт Win32-мьютекс `Local\DeviceHUB_SingleInstance_v1`. Если процесс уже запущен — ищет окно `FindWindowW(null, "DeviceHUB — RGB & Peripheral Control")`, вызывает `ShowWindow(SW_SHOW)`, `ShowWindow(SW_RESTORE)`, `SetForegroundWindow` и завершается.
 2. **`lib.rs::run()`**:
    - `logging::init_logging()` — инициализация ротируемого логгера и panic hook.
-   - `backends::system::cleanup_ota_artifacts()` — очистка старых `*.exe.old` и `asuslighthub_ota_*.{exe,sha256}`.
+   - `backends::system::cleanup_ota_artifacts()` — очистка старых `*.exe.old`, `devicehub_ota_*.{exe,sha256}` и legacy `asuslighthub_ota_*.{exe,sha256}`.
    - `backends::system::ensure_autostart_path_current()` — автопочинка пути exe + `--minimized` в `HKCU\...\Run`.
    - Парсинг флага `--minimized`.
    - `AppConfig::load()` (с автомиграцией v1→v2 и бэкапом битого JSON).
@@ -247,7 +248,7 @@ pub struct AppState {
 |---|---|---|---|
 | `get_overview` | — | `async` (`spawn_blocking`) | Полный срез: версия, модель ПК, autostart, подключения, батареи, `hotkey_status`, `config`. |
 | `get_presence` | — | `async` (`spawn_blocking`) | Лёгкая проверка присутствия без Registry и `IAudioEndpointVolume`. |
-| `open_logs_folder` | — | `async` (`spawn_blocking`) | Создаёт при необходимости и открывает `%APPDATA%\ASUSlightHub\logs` в `explorer`. |
+| `open_logs_folder` | — | `async` (`spawn_blocking`) | Создаёт при необходимости и открывает `%APPDATA%\DeviceHUB\logs` в `explorer`. |
 
 #### Клавиатура ASUS TUF, профили и пресеты (6)
 | Команда | Параметры | Тип | Примечание |
@@ -297,7 +298,7 @@ pub struct AppState {
 #### Система, обновления, окно и настройки (6)
 | Команда | Параметры | Тип | Примечание |
 |---|---|---|---|
-| `set_autostart` | `enabled: bool` | `async` (`spawn_blocking`) | Пишет/удаляет `HKCU\...\Run\ASUSlightHub` через Win32 Registry API. |
+| `set_autostart` | `enabled: bool` | `async` (`spawn_blocking`) | Пишет/удаляет `HKCU\...\Run\DeviceHUB` через Win32 Registry API (и удаляет legacy `ASUSlightHub`). |
 | `check_updates` | — | `async` (`spawn_blocking`) | Запрашивает GitHub API latest release и сохраняет результат в `AppState.last_update_check`. |
 | `install_ota_update` | — | `async` (`spawn_blocking`) | Берёт URL **только** из `last_update_check` (не от frontend), требует SHA-256 asset, проверяет и атомарно обновляет exe, затем `flush_config()` + `app.exit(0)`. |
 | `open_release_url` | `url: String` | sync | Открывает только URL, прошедший `is_safe_github_url`. |
@@ -321,7 +322,7 @@ pub struct AppState {
 - **CSP**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost`.
 - **DOM**: **0** вызовов `innerHTML` во всём UI.
 - **URL-валидация (`system.rs`)**:
-  - `is_safe_github_url`: только `https://github.com/FafuckTuf/ASUSlightHub` (или с префиксом `/`), без userinfo, порта, `..`, `\`, пробелов, управляющих символов и shell-метасимволов (`& | ^ % < > " ' ` $ ; ( )`).
+  - `is_safe_github_url`: только `https://github.com/FafuckTuf/DeviceHUB` или legacy `https://github.com/FafuckTuf/ASUSlightHub` (или с префиксом `/`), без userinfo, порта, `..`, `\`, пробелов, управляющих символов и shell-метасимволов (`& | ^ % < > " ' ` $ ; ( )`).
   - `is_safe_release_download_url`: дополнительно запрещает query/fragment и требует строгого пути `/releases/download/<tag>/<file>`.
   - `open_url_in_browser`: передаёт URL через env `LH_OPEN_URL` (без `cmd /C`).
 - **OTA-обновление**:
@@ -342,10 +343,10 @@ pub struct AppState {
 
 ## 8. Локализация (i18n) и конвенции frontend
 
-- 3 словаря: `ui/i18n/uk.json`, `ui/i18n/ru.json`, `ui/i18n/en.json` — ровно по **275** ключей.
+- 3 словаря: `ui/i18n/uk.json`, `ui/i18n/ru.json`, `ui/i18n/en.json` — ровно по **276** ключей.
 - Кириллица: **0** строк в `ui/i18n/en.json` и `ui/app.js`; в `ui/index.html` ровно **2** строки — названия пунктов в `<select id="prefLanguage">` (`Українська (UA)`, `Русский (RU)`).
 - При отсутствии JSON-файла используется минимальный встроенный `FALLBACK_I18N` (English) в `ui/app.js`.
-- Выбор языка при старте: учитывает флаг `localStorage["asuslighthub_lang_explicit"]`, сохранённый в `config.language` отличный от `"uk"` язык, иначе `navigator.language`.
+- Выбор языка при старте: учитывает флаг `localStorage["devicehub_lang_explicit"]` (и legacy `asuslighthub_lang_explicit`), сохранённый в `config.language` отличный от `"uk"` язык, иначе `navigator.language`.
 - Локализация на стороне Rust: таблица `tr(lang, key)` + `format_low_battery_body` в `src-tauri/src/lib.rs` (меню трея, `CheckMenuItem`, тултипы, уведомления о низком заряде) и `localized_low_battery_test_copy` в `src-tauri/src/commands.rs`.
 - Доступность и UX:
   - `:focus-visible` (`outline: 2px solid var(--accent)`) на кнопках, полях, селектах, ссылках, `.dev-tile`, `.preset-chip-btn`, `.preset-del-btn`.
@@ -374,10 +375,10 @@ cargo build --release --locked
 node --check ui/app.js
 ```
 
-### Перезапись работающего `ASUSlightHub.exe`
+### Перезапись работающего `DeviceHUB.exe`
 Перед `cargo build --release` или копированием нового бинарника на Windows нужно закрыть запущенный экземпляр (иначе линкер получит `Access denied`):
 ```powershell
-Stop-Process -Name ASUSlightHub -ErrorAction SilentlyContinue
+Stop-Process -Name DeviceHUB -ErrorAction SilentlyContinue
 ```
 
 ### Распределение 51 unit-теста по модулям
