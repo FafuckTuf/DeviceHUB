@@ -1,0 +1,11 @@
+# Rust / Cargo
+/src-tauri/target/
+**/*.rs.bk
+*.pdb
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

@@ -1,0 +1,140 @@
+# ASUSlightHub
+
+> **Language / Язык:** [English](#english) · [Русский](#русский)
+
+---
+
+<a id="english"></a>
+## English
+
+### Why I built this
+If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is huge, eats RAM, and runs a dozen background services just to change your keyboard color. Lightweight alternatives like G-Helper are great for performance, but their RGB controls are super basic and inconvenient if you like tweaking your setup.
+
+**ASUSlightHub** started as a personal project to solve that exact problem — a clean, fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2**. It compiles into a single **~4.6 MB `.exe`**, uses **0% CPU when idle in the tray**, and brings keyboard RGB, **Attack Shark & gaming mice** settings, Bluetooth headset battery monitoring, Windows audio controls, and **OpenRGB** devices together in one place.
+
+---
+
+### What it can do right now (v0.2.3)
+
+#### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
+- **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
+- **RGB Fusion 2.0-style interface**: circular HSV color wheel, live glowing SVG keyboard preview, RGB/HEX fields, quick swatches, **11 built-in presets** (+ custom saved presets), **4 UI themes** (`Fusion Orange`, `Cyber Cyan`, `ROG Crimson`, `Stealth Violet`), **UA / RU / EN language switcher**, and **3 instant profiles (P1 / P2 / P3)**.
+- **Smooth 0–100% brightness (1% steps)**: ASUS TUF keyboards only have 3 hardware brightness levels (33% / 66% / 100%). ASUSlightHub combines those hardware steps with smooth RGB scaling so you can actually set 15%, 40%, 50%, 75%, etc.
+- **Hardware, Dual-Color & Audio-Reactive effects**:
+  - Hardware: `Static`, `Pulse` (Breathing), `Flash` (Strobe), `Color Cycle`, `Off`.
+  - Software Dual-Color: `Dual Fade` and `Dual Pulse` — smooth crossfade or alternating pulse between Color 1 and Color 2.
+  - **Audio Pulse (Audio-Reactive RGB)**: live WASAPI peak metering that pulses the keyboard in real time to your music and games (0% CPU when switched back to hardware modes).
+- **Power states, Autostart, Auto-Update & Global Hotkeys**: 1-click **Start with Windows**, built-in **GitHub update checker**, backlight power states (`Awake / Boot / Sleep / Shutdown`), and global hotkeys `Ctrl + Alt + ↑ / ↓` (±10%) and `Ctrl + Alt + L` (toggle On/Off).
+
+#### 2. Gaming Mice — Attack Shark Series & Universal Support
+- Native USB HID support for the **Attack Shark** family (**X11, X6, X3, X3 Max, M3** and other Beken/PAW3311-based models over 2.4GHz wireless and USB-C wired — no vendor bloatware needed).
+- Plus **universal RGB mouse support** for other brands via the built-in **OpenRGB SDK** client and modular Rust driver traits.
+- **6 DPI stages (50–26,000 DPI)** with individual stage colors.
+- **Sensor & performance**: Polling Rate (`125 / 250 / 500 / 1000 Hz`), Lift-Off Distance (`1 / 2 / 3 mm`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 ms`), and sleep timers.
+- **Button remapping** (HID Report `0x08`: Left/Right/Middle, DPI Cycle, Side Forward/Backward -> clicks, media, volume, rapid fire, DPI +/-).
+- **Lighting & live battery**: control LED modes/brightness/speed and track battery telemetry continuously across all vendor HID collections.
+
+#### 3. Headsets, Audio & Windows Taskbar Battery Icons
+- **Windows WASAPI audio mixer**: instant volume sliders and mute buttons for all active headphones, speakers, and microphones.
+- **Bluetooth headset battery monitor**: automatically reads battery % from Windows PnP (`DEVPKEY_Bluetooth_Battery`) for connected Bluetooth headsets (works with realme Buds, Onikuma GT808 in BT mode, etc.).
+- **Low-battery Windows notifications**: native Windows Toast alerts when your headset drops below a chosen threshold (`10%–30%`), with a toggle to turn them on/off anytime.
+- **Native Windows Taskbar numeric battery icons**: crisp numeric icons rendered in Rust directly inside the Windows system tray (next to the clock) — separate icons for your headset and mouse, no annoying floating windows.
+
+#### 4. Future Peripherals & Sync (`OpenRGB SDK`)
+- Built-in TCP client for **OpenRGB SDK Server** (`127.0.0.1:6742`).
+- **Split 2-Color mode** for multi-LED OpenRGB devices (left half = Color 1, right half = Color 2).
+- **One-click `SYNC ALL`** to sync keyboard, mouse, and OpenRGB devices together.
+- **Auto-detect**: unplug a mouse or headset and its tile disappears automatically; plug it back in and it returns.
+
+---
+
+### Download & Build
+- **Ready-to-run binary:** grab `ASUSlightHub.exe` from [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases).
+- **Build from source (Windows 10/11 + Rust MSVC + VS Build Tools):**
+  ```powershell
+  cd src-tauri
+  cargo build --release
+  ```
+  Output: `src-tauri\target\release\ASUSlightHub.exe`.
+
+---
+
+### Roadmap (What's coming next)
+The project is actively evolving! Planned future updates include:
+- **Macro editor** with custom key sequences and delays.
+- **Native support for more gaming mice & headsets** (Logitech, Razer, HyperX, Ajazz, etc.) via the modular Rust `RgbController` trait.
+- **Windows installer (`.msi` / `.exe`)** alongside the portable `.exe`.
+
+---
+
+<a id="русский"></a>
+## Русский
+
+### Зачем вообще была сделана эта программа
+Если у тебя ноутбук **ASUS TUF**, ты наверняка знаешь эту боль: родной Armoury Crate весит гигабайты, отжирает оперативку и держит в фоне кучу служб просто ради того, чтобы поменять цвет клавиатуры. Лёгкие утилиты вроде G-Helper отличные, но настраивать там подсветку неудобно — маленькие списки, мало гибкости, а периферию (мышку, наушники) приходится крутить вообще в отдельных программах.
+
+**ASUSlightHub** делался для себя как лёгкая, быстрая и реально удобная замена всему этому зоопарку — в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.6 МБ**, в трее почти не ест ресурсы (**0% CPU в простое**) и объединяет в одном окне клавиатуру ASUS TUF, **игровые мышки (линейка Attack Shark и любые другие через OpenRGB)**, управление звуком и зарядом Bluetooth-наушников, а также будущую RGB-периферию.
+
+---
+
+### Что уже умеет программа (v0.2.3)
+
+#### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
+- **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
+- **Дизайн в духе Gigabyte RGB Fusion 2.0**: круглое цветовое колесо HSV, живая SVG-схема клавиатуры, ввод `R / G / B` и `HEX`, **11 готовых пресетов** (+ свои), **4 темы интерфейса** (`Fusion Orange`, `Cyber Cyan`, `ROG Crimson`, `Stealth Violet`), **переключатель языка (UA / RU / EN)** и **3 быстрых профиля (P1 / P2 / P3)**.
+- **Плавная яркость от 0% до 100% (шаг 1%)**: аппаратные уровни ASUS TUF + плавное масштабирование RGB — можно выставить 15%, 40%, 50%, 75% и любое другое значение.
+- **Эффекты, двухцветные переливы и Audio Pulse**:
+  - Аппаратные: `Static`, `Pulse` (дыхание), `Flash` (стробоскоп), `Color Cycle`, `Off`.
+  - Программные двухцветные: `Dual Fade` и `Dual Pulse` — плавный перелив или чередование между **Цветом 1** и **Цветом 2**.
+  - **Audio Pulse (аудио-реактивная подсветка)**: пульсация клавиатуры в реальном времени в такт музыке и звукам в играх (через Windows WASAPI; при переключении на обычные режимы фоновый поток полностью засыпает с 0% CPU).
+- **Автозапуск, автопроверка обновлений и хоткеи**: **автозапуск вместе с Windows** в один клик, **проверка обновлений с GitHub**, режимы питания (`Awake / Boot / Sleep / Shutdown`) и глобальные хоткеи `Ctrl + Alt + ↑ / ↓` (±10%) и `Ctrl + Alt + L` (вкл/выкл).
+
+#### 2. Игровые мышки (вся линейка Attack Shark + другие бренды)
+- Нативная работа по USB HID со всей линейкой **Attack Shark** (**X11, X6, X3, X3 Max, M3** и совместимые модели на базе Beken/PAW3311 по 2.4GHz и USB-C) — без тяжёлого фирменного софта.
+- Поддержка **любых других RGB-мышек** (Logitech, Razer, HyperX, SteelSeries, Ajazz и др.) через встроенный **OpenRGB SDK** и модульную систему драйверов.
+- **6 уровней DPI (от 50 до 26 000 DPI)** с индивидуальным цветом под каждый уровень.
+- **Тонкая настройка сенсора**: Polling Rate (`125 / 250 / 500 / 1000 Гц`), высота отрыва LOD (`1 / 2 / 3 мм`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 мс`) и таймеры сна.
+- **Переназначение кнопок мышки** (HID Report `0x08`: клики, медиа, громкость, Rapid Fire, DPI +/-, отключение кнопок).
+- **Подсветка и заряд**: настройка режимов/яркости/скорости LED и фоновый мониторинг заряда батареи по HID.
+
+#### 3. Наушники, звук и заряд прямо в панели задач Windows
+- **Быстрый микшер Windows (WASAPI)**: плавная громкость и быстрый Mute для всех подключённых наушников, колонок и микрофонов.
+- **Отслеживание заряда Bluetooth-гарнитур**: программа сама читает процент заряда подключённых Bluetooth-наушников из Windows (проверено на *realme Buds T310*, работает с *Onikuma GT808* в BT-режиме и другими BT-гарнитурами).
+- **Уведомления о низком заряде**: нативные уведомления Windows при падении заряда ниже выбранного порога (`10%–30%`), с возможностью включить/выключить и кнопкой теста.
+- **Цифровые иконки заряда прямо в трее Windows (возле часов)**: никаких лишних плавающих окошек поверх игр — аккуратные иконки с цифрой заряда и цветной полоской отдельно для гарнитуры и мышки прямо в системной панели Windows (достаточно вытащить их из стрелочки `^` на панель).
+
+#### 4. Будущая периферия и синхронизация (`OpenRGB SDK`)
+- Встроенный лёгкий клиент **OpenRGB SDK** (`127.0.0.1:6742`) — если поменяешь мышку, наушники или добавишь LED-ленту, программа подхватит их без переписывания кода.
+- **Режим Split 1 + 2**: для многозонных устройств OpenRGB можно покрасить левую половину в Цвет 1, а правую — в Цвет 2.
+- **Кнопка `SYNC ALL`**: синхронизирует подсветку всех подключённых устройств в один клик.
+- **Авто-детекция**: отключил устройство — оно исчезло из верхней панели; подключил обратно — сразу появилось.
+
+---
+
+### Как скачать или собрать самому
+- **Готовый `.exe` (без установки):** просто скачай `ASUSlightHub.exe` в разделе [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases) и запусти.
+- **Если хочешь собрать из исходников (Windows 10/11 + Rust MSVC + VS Build Tools):**
+  ```powershell
+  cd src-tauri
+  cargo build --release
+  ```
+  Готовый файл появится тут: `src-tauri\target\release\ASUSlightHub.exe`.
+
+> **Совет:** если подсветка клавиатуры ASUS не меняется, отключи в Windows *«Динамическое освещение» (Dynamic Lighting)* и останови фоновые службы Armoury Crate (например, через G-Helper → Extra).
+
+---
+
+### Что будет в следующих обновлениях (План развития)
+Программа будет и дальше дорабатываться. В будущих версиях планируется:
+- **Полноценный редактор макросов** с задержками и комбинациями клавиш.
+- **Расширение нативной поддержки периферии** — добавление новых популярных мышек и гарнитур без привязки к OpenRGB благодаря модульной архитектуре драйверов на Rust.
+- **Установщик (`.exe` / `.msi`)** в дополнение к портативному `.exe`.
+
+Если нашли баг, хотите поддержку своей мышки/гарнитуры или есть идеи по улучшению — смело открывайте **Issue** или **Pull Request**!
+
+---
+
+## License
+
+**GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
+Any modified or redistributed versions of this software must also remain open-source under GPL-3.0.
