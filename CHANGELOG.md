@@ -5,6 +5,15 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-19
+
+### Fixed
+- **Audio / Headset Tab Auto-Hide:** Completely hides the Audio/Headset navigation tab when no headset is connected (and automatically switches away if the active headset disconnects), reappearing instantly when a Bluetooth, 2.4 GHz USB, or wired headset connects.
+- **RGB Numeric Input Fit:** Tightened `.rgb-inputs` padding so 3-digit values (`255`) never clip at `1000px` window width.
+
+### Added
+- **DeviceHUB Landing Page (`landing/`):** Completed full Vite + React landing page with EN / UA / RU switcher, 7 real 2x retina UI screenshots, `1200×630` OpenGraph card, `SoftwareApplication` + `FAQPage` JSON-LD, Privacy/Terms/404 routes, direct Phosphor icon imports (61 modules vs 4,574), 390px mobile layout, and `.github/workflows/deploy-landing.yml` for GitHub Pages.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

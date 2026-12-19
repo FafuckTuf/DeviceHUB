@@ -2180,6 +2180,10 @@ function renderHeadsetBattery(info) {
     sub.textContent = t("audio_tile_sub_wasapi");
     status.textContent = t("audio_batt_not_found");
   }
+
+  if (state.presence) {
+    syncPresenceUI(state.presence);
+  }
 }
 
 $("btnRefreshAudio").addEventListener("click", () => {
@@ -2413,6 +2417,15 @@ function syncPresenceUI(presence) {
     setActiveTab(tufOn ? "keyboard" : motoOn ? "motospeed" : mouseOn ? "mouse" : "devices");
   }
 
+  const headsetOn = Boolean(
+    presence.headset_name || (state.headsetBattery && state.headsetBattery.detected)
+  );
+  $("dotAudio").classList.toggle("online", headsetOn);
+  $("tileAudio").classList.toggle("hidden", !headsetOn);
+  if (!headsetOn && $("tab-audio").classList.contains("active")) {
+    setActiveTab(tufOn ? "keyboard" : motoOn ? "motospeed" : mouseOn ? "mouse" : bloodyOn ? "bloody" : "devices");
+  }
+
   if (presence.headset_name) {
     const clean = presence.headset_name
       .replace(/^Headphones\s*\((.+)\)$/i, "$1")
@@ -2423,6 +2436,12 @@ function syncPresenceUI(presence) {
     $("audioHeaderTitle").textContent = t("audio_header_named", { name: clean });
     const isGt808 = /gt808|onikuma/i.test(presence.headset_name);
     $("gt808InfoBanner").classList.toggle("hidden", !isGt808);
+  } else if (state.headsetBattery && state.headsetBattery.detected && state.headsetBattery.device_name) {
+    const clean = state.headsetBattery.device_name.trim();
+    $("lblAudioTile").textContent = clean;
+    $("lblAudioTile").title = clean;
+    $("audioHeaderTitle").textContent = t("audio_header_named", { name: clean });
+    $("gt808InfoBanner").classList.toggle("hidden", !/gt808|onikuma/i.test(clean));
   } else {
     $("lblAudioTile").textContent = t("audio_tile_default");
     $("lblAudioTile").title = t("audio_tile_default");

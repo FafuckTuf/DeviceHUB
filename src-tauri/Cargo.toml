@@ -1,6 +1,6 @@
 [package]
 name = "device-hub"
-version = "0.8.0"
+version = "0.8.1"
 rust-version = "1.88"
 description = "Lightweight universal Rust + Tauri RGB & peripheral control hub for Windows (ASUS TUF, Motospeed/EVision, Attack Shark, Bloody, 2.4GHz/BT Headsets, Universal Mouse, Audio & OpenRGB)"
 authors = ["DeviceHUB Contributors"]

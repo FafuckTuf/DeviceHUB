@@ -740,12 +740,12 @@ code {
 .rgb-inputs label {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   background: var(--surface-in);
   border: 1px solid var(--border);
   border-radius: 5px;
-  padding: 5px 7px;
-  font-size: 10.5px;
+  padding: 5px 5px;
+  font-size: 10px;
   color: var(--muted);
   min-width: 0;
 }
