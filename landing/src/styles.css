@@ -34,9 +34,16 @@
 }
 
 html {
+  color-scheme: dark;
   scroll-behavior: smooth;
   scroll-padding-top: var(--s-900);
   overflow-x: clip;
+  scrollbar-color: var(--border) var(--bg);
+}
+
+::selection {
+  background: var(--text);
+  color: var(--bg);
 }
 
 body {
@@ -55,10 +62,10 @@ img { max-width: 100%; display: block; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: var(--r-lg); }
 
 /* ---- text styles (B1, exact Tailwind steps) ---- */
-.heading-1 { font-size: 60px; line-height: 60px; font-weight: 600; }
-.heading-2 { font-size: 48px; line-height: 48px; font-weight: 600; }
-.heading-3 { font-size: 36px; line-height: 40px; font-weight: 600; }
-.heading-4 { font-size: 30px; line-height: 36px; font-weight: 600; }
+.heading-1 { font-size: 60px; line-height: 60px; font-weight: 600; letter-spacing: -0.03em; }
+.heading-2 { font-size: 48px; line-height: 48px; font-weight: 600; letter-spacing: -0.025em; }
+.heading-3 { font-size: 36px; line-height: 40px; font-weight: 600; letter-spacing: -0.02em; }
+.heading-4 { font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -0.015em; }
 .heading-5 { font-size: 24px; line-height: 32px; font-weight: 600; }
 .title-2 { font-size: 18px; line-height: 28px; font-weight: 500; }
 .title-3 { font-size: 16px; line-height: 24px; font-weight: 500; }
@@ -300,10 +307,7 @@ h1, h2, h3 { text-wrap: balance; }
 
 .hero-title {
   max-width: 680px;
-  background: linear-gradient(to right, #ffffff, #9b9b9b);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--text);
 }
 
 .hero-sub {
@@ -325,6 +329,10 @@ h1, h2, h3 { text-wrap: balance; }
 .hero-shot {
   margin-top: var(--s-400);
   width: 100%;
+}
+
+.hero-shot .shot {
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.72);
 }
 
 /* ---- screenshots ---- */
@@ -549,6 +557,7 @@ h1, h2, h3 { text-wrap: balance; }
 }
 
 .faq-q:hover { background: var(--surface-2); }
+.faq-q:focus-visible { outline-offset: -2px; }
 
 .faq-icon {
   flex: none;
@@ -572,10 +581,6 @@ h1, h2, h3 { text-wrap: balance; }
   text-align: center;
   gap: var(--s-100);
   max-width: 680px;
-}
-
-.dl-eyebrow {
-  letter-spacing: 0.08em;
 }
 
 .dl-sub {

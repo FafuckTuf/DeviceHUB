@@ -69,6 +69,22 @@ function detectVisitorOs() {
   return null;
 }
 
+function safeReleaseUrl(raw, fallback) {
+  if (typeof raw !== "string") return fallback;
+  try {
+    const u = new URL(raw);
+    const ok =
+      u.protocol === "https:" &&
+      u.hostname === "github.com" &&
+      !u.username &&
+      !u.password &&
+      u.pathname.startsWith("/FafuckTuf/DeviceHUB/releases/download/");
+    return ok ? u.href : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function useLatestRelease() {
   const [release, setRelease] = useState(DEFAULT_RELEASE);
 
@@ -93,15 +109,11 @@ function useLatestRelease() {
           version: typeof data.tag_name === "string" && data.tag_name.trim()
             ? data.tag_name.trim()
             : DEFAULT_RELEASE.version,
-          exeUrl: typeof exeAsset?.browser_download_url === "string"
-            ? exeAsset.browser_download_url
-            : DEFAULT_RELEASE.exeUrl,
+          exeUrl: safeReleaseUrl(exeAsset?.browser_download_url, DEFAULT_RELEASE.exeUrl),
           exeSizeMb: typeof exeAsset?.size === "number" && exeAsset.size > 0
             ? `${(exeAsset.size / (1024 * 1024)).toFixed(2)} MB`
             : DEFAULT_RELEASE.exeSizeMb,
-          shaUrl: typeof shaAsset?.browser_download_url === "string"
-            ? shaAsset.browser_download_url
-            : DEFAULT_RELEASE.shaUrl,
+          shaUrl: safeReleaseUrl(shaAsset?.browser_download_url, DEFAULT_RELEASE.shaUrl),
           shaSizeKb: typeof shaAsset?.size === "number" && shaAsset.size > 0
             ? (shaAsset.size < 1024 ? "< 1 KB" : `${(shaAsset.size / 1024).toFixed(1)} KB`)
             : DEFAULT_RELEASE.shaSizeKb,
@@ -646,7 +658,6 @@ function DownloadSection({ t, release, visitorOs }) {
   return (
     <section className="section container dl-section" id="download" aria-labelledby="download-h">
       <Reveal className="dl-header">
-        <p className="caption-3 muted dl-eyebrow">{dl.eyebrow}</p>
         <h2 id="download-h" className="heading-3 balance">
           {dl.title}
         </h2>
@@ -781,10 +792,10 @@ function NotFoundPage({ doc, backLabel }) {
   );
 }
 
-function Footer({ t, page }) {
+function Footer({ t, page, version }) {
   return (
     <footer className="footer container">
-      <p className="caption-2 muted">{t.footer.version}</p>
+      <p className="caption-2 muted">{t.footer.version.replace(/v[\d.]+/, version)}</p>
       <ul className="footer-links">
         <li>
           <a className="caption-1" href={REPO}>
@@ -836,7 +847,7 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute(typeof window !== "undefined" ? window.location.hash : ""));
   const release = useLatestRelease();
   const visitorOs = useMemo(() => detectVisitorOs(), []);
-  const t = COPY[lang] || COPY.en;
+  const t = Object.hasOwn(COPY, lang) ? COPY[lang] : COPY.en;
 
   const sectionIds = useMemo(() => t.nav.map((item) => item.id), [t]);
   const active = useActiveSection(sectionIds, route.page === "home");
@@ -896,7 +907,7 @@ export default function App() {
           </>
         )}
       </main>
-      <Footer t={t} page={route.page} />
+      <Footer t={t} page={route.page} version={release.version} />
     </>
   );
 }

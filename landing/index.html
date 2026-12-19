@@ -6,9 +6,14 @@
     <title>DeviceHUB: RGB and peripheral control for Windows in one 4.16 MB file</title>
     <meta
       name="description"
-      content="DeviceHUB controls RGB lighting, mouse DPI and wireless headset battery for Windows from one portable 4.16 MB app. Open source under GPL 3.0, no installer, no account, zero telemetry."
+      content="DeviceHUB controls RGB lighting, mouse DPI and wireless headset battery for Windows from one portable 4.16 MB exe. Open source under GPL-3.0, zero telemetry."
     />
     <meta name="theme-color" content="#000000" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'none';"
+    />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://fafucktuf.github.io/DeviceHUB/" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
@@ -81,7 +86,7 @@
             "name": "Which devices are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "ASUS TUF keyboards, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, plus 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. Eighty wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets."
+              "text": "ASUS TUF keyboards, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, plus 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. 80 wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets."
             }
           },
           {
@@ -89,7 +94,7 @@
             "name": "Do I need to install anything?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. DeviceHUB is one portable executable of about 4.16 MB. There is no installer, no background service and no account."
+              "text": "No. DeviceHUB is a single 4.16 MB portable exe. Drop it anywhere and run it."
             }
           },
           {
@@ -97,7 +102,7 @@
             "name": "Is it safe to run?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. The source code is public under GPL 3.0. Continuous integration checks formatting, runs 136 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. Every release ships with a SHA 256 checksum."
+              "text": "Yes. The source code is public under GPL-3.0. CI checks formatting, runs 136 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. Every release ships with a SHA-256 checksum."
             }
           },
           {
@@ -105,7 +110,7 @@
             "name": "How do updates work?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "DeviceHUB checks GitHub Releases on startup, downloads the new binary beside the running exe, verifies its streaming SHA 256 digest and PE header, keeps a rollback copy, and replaces itself atomically."
+              "text": "DeviceHUB checks GitHub Releases on startup, downloads the new binary beside the running exe, verifies its streaming SHA-256 digest and PE header, keeps a rollback copy, and replaces itself atomically."
             }
           },
           {
