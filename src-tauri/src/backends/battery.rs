@@ -5,7 +5,37 @@ use std::process::Command;
 use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
+use windows::core::{GUID, HRESULT, PCWSTR};
+#[cfg(windows)]
+use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
+    SetupDiGetDeviceInstanceIdW, SetupDiGetDevicePropertyW, DIGCF_ALLCLASSES, DIGCF_PRESENT,
+    HDEVINFO, SP_DEVINFO_DATA,
+};
+#[cfg(windows)]
+use windows::Win32::Devices::Properties::{
+    DEVPKEY_Device_DeviceDesc, DEVPKEY_Device_FriendlyName, DEVPROPKEY, DEVPROPTYPE,
+    DEVPROP_TYPE_BOOLEAN, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT32,
+};
+#[cfg(windows)]
+use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_NO_MORE_ITEMS, HWND};
+
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// `DEVPKEY_Bluetooth_Battery`: `{104EA319-6EE2-4701-BD47-8DDBF425BBE5}, pid 2` (u8, 0..=100).
+#[cfg(windows)]
+const DEVPKEY_BLUETOOTH_BATTERY: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5),
+    pid: 2,
+};
+
+/// `DEVPKEY_Device_IsConnected`: `{83DA6326-97A6-4088-9453-A1923F573B29}, pid 15` (DEVPROP_BOOLEAN).
+#[cfg(windows)]
+const DEVPKEY_DEVICE_IS_CONNECTED: DEVPROPKEY = DEVPROPKEY {
+    fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29),
+    pid: 15,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HeadsetBatteryInfo {
@@ -15,70 +45,341 @@ pub struct HeadsetBatteryInfo {
     pub source: String,
 }
 
-/// Queries Windows PnP `DEVPKEY_Bluetooth_Battery` (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`)
-/// across Bluetooth Hands-Free AG (`Class = System`, `BTHENUM\{0000111E-...}`).
-pub fn read_headset_battery(preferred_audio_name: Option<&str>) -> HeadsetBatteryInfo {
-    #[cfg(windows)]
-    {
-        let script = r#"
-$ErrorActionPreference = 'SilentlyContinue'
-$pref = ($env:LH_PREF_AUDIO + '').ToLower()
-$candidates = @()
-$devs = Get-PnpDevice -Class System -PresentOnly | Where-Object { $_.InstanceId -like 'BTHENUM\{0000111E-*' -and $_.Status -eq 'OK' }
-foreach ($d in $devs) {
-  $p = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2'
-  if ($p -and $null -ne $p.Data) {
-    $val = [int]$p.Data
-    if ($val -ge 0 -and $val -le 100) {
-      $conn = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{83DA6326-97A6-4088-9453-A1923F573B29} 15'
-      $isConn = ($conn -and $conn.Data -eq $true)
-      $clean = ($d.FriendlyName -replace '\s*Hands-Free\s*AG\s*$', '').Trim()
-      $matchPref = ($pref.Length -gt 2 -and ($pref.Contains($clean.ToLower()) -or $clean.ToLower().Contains($pref)))
-      $score = 0
-      if ($matchPref) { $score += 100 }
-      if ($isConn) { $score += 50 }
-      $candidates += [PSCustomObject]@{ score = $score; name = $clean; percent = $val }
+#[cfg(windows)]
+struct DevInfoGuard(HDEVINFO);
+
+#[cfg(windows)]
+impl Drop for DevInfoGuard {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` was returned by a successful `SetupDiGetClassDevsW` call
+            // and is destroyed exactly once when `DevInfoGuard` is dropped.
+            if let Err(e) = unsafe { SetupDiDestroyDeviceInfoList(self.0) } {
+                log::warn!("SetupDiDestroyDeviceInfoList failed: {e}");
+            }
+        }
     }
-  }
 }
-$best = $candidates | Sort-Object -Property score -Descending | Select-Object -First 1
-if ($best) { Write-Output "$($best.percent)|$($best.name)" }
-"#;
 
-        let output = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                script,
-            ])
-            .env("LH_PREF_AUDIO", preferred_audio_name.unwrap_or(""))
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
+#[cfg(windows)]
+fn decode_utf16le_trimmed(bytes: &[u8]) -> Option<String> {
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|&u| u != 0)
+        .collect();
+    if units.is_empty() {
+        return None;
+    }
+    let s = String::from_utf16_lossy(&units).trim().to_string();
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
 
-        if let Ok(out) = output {
-            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if let Some((pct_str, name)) = text.split_once('|') {
-                if let Ok(pct) = pct_str.trim().parse::<u8>() {
-                    return HeadsetBatteryInfo {
-                        detected: true,
-                        device_name: Some(name.trim().to_string()),
-                        percent: Some(pct.min(100)),
-                        source: "Bluetooth".into(),
-                    };
+#[cfg(windows)]
+fn get_device_battery_percent(dev_info: HDEVINFO, dev_data: &SP_DEVINFO_DATA) -> Option<u8> {
+    let mut prop_type = DEVPROPTYPE::default();
+    let mut buf = [0u8; 4];
+    let mut required: u32 = 0;
+
+    // SAFETY: `dev_info` is a valid device info set owned by `DevInfoGuard`, `dev_data` was
+    // populated by `SetupDiEnumDeviceInfo`, and `buf` is a writable 4-byte stack buffer.
+    let res = unsafe {
+        SetupDiGetDevicePropertyW(
+            dev_info,
+            dev_data,
+            &DEVPKEY_BLUETOOTH_BATTERY,
+            &mut prop_type,
+            Some(&mut buf),
+            Some(&mut required),
+            0,
+        )
+    };
+    if res.is_err() {
+        return None;
+    }
+
+    if prop_type == DEVPROP_TYPE_BYTE && required >= 1 {
+        let pct = buf[0];
+        if pct <= 100 {
+            return Some(pct);
+        }
+    } else if prop_type == DEVPROP_TYPE_UINT32 && required >= 4 {
+        let val = u32::from_le_bytes(buf);
+        if val <= 100 {
+            return Some(val as u8);
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn get_device_bool_property(
+    dev_info: HDEVINFO,
+    dev_data: &SP_DEVINFO_DATA,
+    key: &DEVPROPKEY,
+) -> Option<bool> {
+    let mut prop_type = DEVPROPTYPE::default();
+    let mut buf = [0u8; 1];
+    let mut required: u32 = 0;
+
+    // SAFETY: `dev_info` is valid, `dev_data` was populated by `SetupDiEnumDeviceInfo`,
+    // and `buf` is a writable 1-byte stack buffer.
+    let ok = unsafe {
+        SetupDiGetDevicePropertyW(
+            dev_info,
+            dev_data,
+            key,
+            &mut prop_type,
+            Some(&mut buf),
+            Some(&mut required),
+            0,
+        )
+    }
+    .is_ok();
+
+    if ok && prop_type == DEVPROP_TYPE_BOOLEAN && required >= 1 {
+        Some(buf[0] != 0)
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn get_device_string_property(
+    dev_info: HDEVINFO,
+    dev_data: &SP_DEVINFO_DATA,
+    key: &DEVPROPKEY,
+) -> Option<String> {
+    let mut prop_type = DEVPROPTYPE::default();
+    let mut stack_buf = [0u8; 512];
+    let mut required: u32 = 0;
+
+    // SAFETY: `dev_info` is valid, `dev_data` was populated by `SetupDiEnumDeviceInfo`,
+    // and `stack_buf` is a writable 512-byte stack buffer.
+    let res = unsafe {
+        SetupDiGetDevicePropertyW(
+            dev_info,
+            dev_data,
+            key,
+            &mut prop_type,
+            Some(&mut stack_buf),
+            Some(&mut required),
+            0,
+        )
+    };
+
+    match res {
+        Ok(()) => {
+            if prop_type != DEVPROP_TYPE_STRING {
+                return None;
+            }
+            let len = (required as usize).min(stack_buf.len());
+            decode_utf16le_trimmed(&stack_buf[..len])
+        }
+        Err(ref e)
+            if e.code() == HRESULT::from_win32(ERROR_INSUFFICIENT_BUFFER.0)
+                && required > 0
+                && required <= 65_536 =>
+        {
+            let mut heap_buf = vec![0u8; required as usize];
+            let mut required2: u32 = 0;
+            // SAFETY: `dev_info` and `dev_data` are valid, and `heap_buf` holds `required` writable bytes.
+            if let Err(err) = unsafe {
+                SetupDiGetDevicePropertyW(
+                    dev_info,
+                    dev_data,
+                    key,
+                    &mut prop_type,
+                    Some(&mut heap_buf),
+                    Some(&mut required2),
+                    0,
+                )
+            } {
+                log::warn!("SetupDiGetDevicePropertyW retry failed: {err}");
+                return None;
+            }
+            if prop_type != DEVPROP_TYPE_STRING {
+                return None;
+            }
+            let len = (required2 as usize).min(heap_buf.len());
+            decode_utf16le_trimmed(&heap_buf[..len])
+        }
+        Err(_) => None,
+    }
+}
+
+#[cfg(windows)]
+fn get_device_instance_id(dev_info: HDEVINFO, dev_data: &SP_DEVINFO_DATA) -> Option<String> {
+    let mut buf = [0u16; 512];
+    let mut required: u32 = 0;
+
+    // SAFETY: `dev_info` and `dev_data` are valid; `buf` holds 512 writable UTF-16 code units.
+    if unsafe {
+        SetupDiGetDeviceInstanceIdW(dev_info, dev_data, Some(&mut buf), Some(&mut required))
+    }
+    .is_ok()
+    {
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let s = String::from_utf16_lossy(&buf[..len]);
+        if !s.is_empty() {
+            return Some(s);
+        }
+    }
+    None
+}
+
+/// Strips trailing Bluetooth Hands-Free profile suffixes for cleaner display and name matching.
+fn clean_bt_device_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    for suffix in ["hands-free ag audio", "hands-free ag", "hands-free"] {
+        if let Some(cut) = trimmed.len().checked_sub(suffix.len()) {
+            if let (Some(prefix), Some(tail)) = (trimmed.get(..cut), trimmed.get(cut..)) {
+                if tail.eq_ignore_ascii_case(suffix) {
+                    return prefix.trim().to_string();
                 }
             }
         }
     }
+    trimmed.to_string()
+}
 
-    HeadsetBatteryInfo {
+/// Scores how well a Bluetooth battery device name matches the active/preferred audio endpoint name.
+fn score_name_match(device_name: &str, preferred_audio_name: Option<&str>) -> i32 {
+    let Some(pref_raw) = preferred_audio_name else {
+        return 0;
+    };
+    let pref = pref_raw.trim().to_lowercase();
+    let clean = device_name.trim().to_lowercase();
+    if pref.len() < 2 || clean.len() < 2 {
+        return 0;
+    }
+    if pref.contains(&clean) || clean.contains(&pref) {
+        return 100;
+    }
+
+    let pref_tokens: Vec<&str> = pref
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.len() >= 3)
+        .collect();
+    if pref_tokens.is_empty() {
+        return 0;
+    }
+
+    let matches = clean
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.len() >= 3 && pref_tokens.contains(t))
+        .count();
+    if matches > 0 {
+        60 + (matches.min(4) as i32) * 5
+    } else {
+        0
+    }
+}
+
+/// Queries Windows PnP `DEVPKEY_Bluetooth_Battery` (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`)
+/// natively via SetupAPI with zero subprocess spawns.
+pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<HeadsetBatteryInfo> {
+    #[cfg(windows)]
+    {
+        // SAFETY: Querying all present PnP devices with no class filter, null enumerator,
+        // and null parent window. The returned handle is immediately wrapped in `DevInfoGuard`.
+        let handle = match unsafe {
+            SetupDiGetClassDevsW(
+                None,
+                PCWSTR::null(),
+                HWND::default(),
+                DIGCF_ALLCLASSES | DIGCF_PRESENT,
+            )
+        } {
+            Ok(h) => h,
+            Err(e) => {
+                log::warn!("SetupDiGetClassDevsW failed while querying Bluetooth battery: {e}");
+                return None;
+            }
+        };
+        let guard = DevInfoGuard(handle);
+
+        let mut best: Option<(i32, HeadsetBatteryInfo)> = None;
+        let mut idx: u32 = 0;
+
+        loop {
+            let mut dev_data = SP_DEVINFO_DATA {
+                cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+                ..Default::default()
+            };
+
+            // SAFETY: `guard.0` is a valid device info set and `dev_data.cbSize` is initialized
+            // to `size_of::<SP_DEVINFO_DATA>()`.
+            if let Err(e) = unsafe { SetupDiEnumDeviceInfo(guard.0, idx, &mut dev_data) } {
+                if e.code() != HRESULT::from_win32(ERROR_NO_MORE_ITEMS.0) {
+                    log::warn!("SetupDiEnumDeviceInfo stopped unexpectedly at index {idx}: {e}");
+                }
+                break;
+            }
+            idx += 1;
+
+            let Some(pct) = get_device_battery_percent(guard.0, &dev_data) else {
+                continue;
+            };
+
+            let raw_name = get_device_string_property(guard.0, &dev_data, &DEVPKEY_Device_FriendlyName)
+                .or_else(|| get_device_string_property(guard.0, &dev_data, &DEVPKEY_Device_DeviceDesc))
+                .unwrap_or_else(|| "Bluetooth Headset".to_string());
+            let clean_name = clean_bt_device_name(&raw_name);
+            let display_name = if clean_name.is_empty() {
+                "Bluetooth Headset".to_string()
+            } else {
+                clean_name
+            };
+
+            let is_connected =
+                get_device_bool_property(guard.0, &dev_data, &DEVPKEY_DEVICE_IS_CONNECTED)
+                    .unwrap_or(false);
+            let is_hfp_ag = get_device_instance_id(guard.0, &dev_data)
+                .map(|id| id.to_ascii_uppercase().starts_with("BTHENUM\\{0000111E-"))
+                .unwrap_or(false);
+
+            let mut score = score_name_match(&display_name, preferred_audio_name);
+            if is_connected {
+                score += 50;
+            }
+            if is_hfp_ag {
+                score += 10;
+            }
+
+            let candidate = HeadsetBatteryInfo {
+                detected: true,
+                device_name: Some(display_name),
+                percent: Some(pct),
+                source: "Bluetooth".into(),
+            };
+
+            if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+                best = Some((score, candidate));
+            }
+        }
+
+        best.map(|(_, info)| info)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = preferred_audio_name;
+        None
+    }
+}
+
+/// Queries Windows PnP `DEVPKEY_Bluetooth_Battery` natively (no PowerShell spawning).
+pub fn read_headset_battery(preferred_audio_name: Option<&str>) -> HeadsetBatteryInfo {
+    query_bluetooth_battery(preferred_audio_name).unwrap_or_else(|| HeadsetBatteryInfo {
         detected: false,
         device_name: None,
         percent: None,
         source: "Bluetooth battery telemetry not found".into(),
-    }
+    })
 }
 
 /// Fires a native Windows Toast notification safely (passes title/body via env vars + XML escaping
@@ -112,12 +413,37 @@ $notifier.Show($toast)
             .env("LH_TOAST_BODY", body)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| format!("Failed to trigger notification: {e}"))?;
+            .map_err(|e| {
+                let msg = format!("Failed to trigger notification: {e}");
+                log::warn!("{msg}");
+                msg
+            })?;
         Ok(())
     }
     #[cfg(not(windows))]
     {
         let _ = (title, body);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleans_hands_free_suffixes() {
+        assert_eq!(clean_bt_device_name("Onikuma GT808 Hands-Free AG"), "Onikuma GT808");
+        assert_eq!(clean_bt_device_name("WH-1000XM4 Hands-Free AG Audio"), "WH-1000XM4");
+        assert_eq!(clean_bt_device_name("AirPods Pro Hands-Free"), "AirPods Pro");
+        assert_eq!(clean_bt_device_name("Soundcore Q30"), "Soundcore Q30");
+    }
+
+    #[test]
+    fn scores_name_matches_by_substring_and_tokens() {
+        assert_eq!(score_name_match("Onikuma GT808", Some("Headset (Onikuma GT808)")), 100);
+        assert!(score_name_match("GT808 Bluetooth", Some("Навушники GT808 Stereo")) >= 60);
+        assert_eq!(score_name_match("Other Device", Some("Onikuma GT808")), 0);
+        assert_eq!(score_name_match("Onikuma GT808", None), 0);
     }
 }
