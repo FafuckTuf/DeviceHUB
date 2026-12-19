@@ -472,7 +472,7 @@ $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNoti
 $notifier.Show($toast)
 "#;
 
-        Command::new("powershell")
+        Command::new(crate::backends::system::windows_powershell_path())
             .args([
                 "-NoProfile",
                 "-NonInteractive",

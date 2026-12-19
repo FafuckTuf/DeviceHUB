@@ -1,7 +1,7 @@
 use crate::traits::RgbColor;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use url::Url;
 
@@ -702,7 +702,7 @@ $sh = if ($sha) {{ $sha.browser_download_url }} else {{ '' }}
 Write-Output "$($r.tag_name)|$($r.html_url)|$dl|$sh"
 "#
         );
-        if let Ok(out) = Command::new("powershell")
+        if let Ok(out) = Command::new(windows_powershell_path())
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -811,11 +811,11 @@ pub fn download_and_install_update_verified(
         // 1. Download executable and checksum using env vars (no string interpolation).
         let dl_script = r#"
 $ErrorActionPreference = 'Stop'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 Invoke-WebRequest -Uri $env:LH_OTA_URL -OutFile $env:LH_OTA_TMP -UseBasicParsing -TimeoutSec 60
 Invoke-WebRequest -Uri $env:LH_OTA_SHA_URL -OutFile $env:LH_OTA_SHA_TMP -UseBasicParsing -TimeoutSec 30
 "#;
-        let out = Command::new("powershell")
+        let out = Command::new(windows_powershell_path())
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -1039,6 +1039,29 @@ pub fn battery_percent_to_color(percent: u8) -> RgbColor {
     }
 }
 
+/// Resolves the absolute path to Windows PowerShell under `%SystemRoot%` (default `C:\Windows`)
+/// so `CreateProcessW` never falls back to a planted `powershell.exe` next to `DeviceHUB.exe`.
+pub(crate) fn windows_powershell_path() -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe")
+}
+
+/// Resolves the absolute path to Windows Explorer under `%SystemRoot%` (default `C:\Windows`)
+/// to prevent binary planting when launching from `Downloads\` or shared folders.
+pub(crate) fn windows_explorer_path() -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("explorer.exe")
+}
+
 /// Opens a strictly validated GitHub URL in the default browser without `cmd /C` shell injection.
 pub fn open_url_in_browser(url: &str) -> Result<(), String> {
     if !is_safe_github_url(url) {
@@ -1046,7 +1069,7 @@ pub fn open_url_in_browser(url: &str) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        Command::new("powershell")
+        Command::new(windows_powershell_path())
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -1320,5 +1343,20 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&test_dir);
+    }
+
+    #[test]
+    fn system_binary_paths_are_absolute_and_under_system_root() {
+        let ps = windows_powershell_path();
+        let ex = windows_explorer_path();
+        assert!(ps.is_absolute(), "powershell path must be absolute: {ps:?}");
+        assert!(ex.is_absolute(), "explorer path must be absolute: {ex:?}");
+        assert!(ps.ends_with(
+            Path::new("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        ));
+        assert!(ex.ends_with("explorer.exe"));
     }
 }

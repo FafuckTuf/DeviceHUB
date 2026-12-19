@@ -76,8 +76,12 @@ function safeReleaseUrl(raw, fallback) {
     const ok =
       u.protocol === "https:" &&
       u.hostname === "github.com" &&
+      !u.port &&
       !u.username &&
       !u.password &&
+      !u.search &&
+      !u.hash &&
+      !u.pathname.includes("..") &&
       u.pathname.startsWith("/FafuckTuf/DeviceHUB/releases/download/");
     return ok ? u.href : fallback;
   } catch {

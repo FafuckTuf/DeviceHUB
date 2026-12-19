@@ -644,7 +644,7 @@ pub async fn open_logs_folder() -> Result<(), String> {
             .map_err(|e| format!("Failed to create logs directory {}: {e}", dir.display()))?;
         #[cfg(windows)]
         {
-            std::process::Command::new("explorer")
+            std::process::Command::new(crate::backends::system::windows_explorer_path())
                 .arg(&dir)
                 .spawn()
                 .map_err(|e| format!("Failed to open logs folder: {e}"))?;
