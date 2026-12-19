@@ -79,6 +79,9 @@
         <button class="sync-btn" id="btnSyncAll" title="Синхронізувати всі підключені пристрої">
           ✦ SYNC ALL
         </button>
+        <button class="gear-btn dev-tile" id="btnTabSettings" data-tab="settings" title="Налаштування">
+          ⚙
+        </button>
       </div>
     </header>
 
@@ -479,11 +482,11 @@
         </div>
       </section>
 
-      <!-- TAB 4: OPENRGB & SETTINGS -->
+      <!-- TAB 4: OPENRGB -->
       <section class="tab-panel" id="tab-openrgb">
         <div class="sub-header">
           <div>
-            <h2>OpenRGB SDK та Налаштування <span class="model-tag">PORT 6742</span></h2>
+            <h2>OpenRGB SDK <span class="model-tag">PORT 6742</span></h2>
             <span class="stage-status" id="badgeOpenRgb">Не підключено</span>
           </div>
         </div>
@@ -498,16 +501,23 @@
           </div>
           <div class="openrgb-list" id="openrgbList"></div>
         </div>
+      </section>
+
+      <!-- TAB 5: DEDICATED SETTINGS -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="sub-header">
+          <div>
+            <h2 data-i18n="settings_title">НАЛАШТУВАННЯ ASUSLIGHTHUB</h2>
+            <span class="stage-status">Мова, тема, автозапуск, системний трей та оновлення</span>
+          </div>
+          <div class="inline-form">
+            <span class="model-tag" id="lblAppVersion">v0.3.2</span>
+            <button class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Перевірити оновлення</button>
+            <button class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="download_update">Завантажити</button>
+          </div>
+        </div>
 
         <div class="fusion-panel">
-          <div class="mini-head">
-            <span class="panel-title" style="margin:0" data-i18n="settings_title">НАЛАШТУВАННЯ ASUSLIGHTHUB</span>
-            <div class="inline-form">
-              <span class="model-tag" id="lblAppVersion">v0.3.1</span>
-              <button class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Перевірити оновлення</button>
-              <button class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="download_update">Завантажити</button>
-            </div>
-          </div>
           <div id="updateStatusMsg" class="muted-text hidden"></div>
 
           <div class="row-2">
