@@ -12,11 +12,11 @@
 ### Why I built this
 If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is huge, eats RAM, and runs a dozen background services just to change your keyboard color. Lightweight alternatives like G-Helper are great for performance, but their RGB controls are super basic and inconvenient if you like tweaking your setup.
 
-**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem — a clean, fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2**. It compiles into a single **~4.6 MB `.exe`**, uses **0% CPU when idle in the tray**, and brings keyboard RGB, **Attack Shark & gaming mice** settings, **Bluetooth & 2.4 GHz USB HID headset** battery monitoring, Windows audio controls, and **OpenRGB** devices together in one place.
+**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem — a clean, fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2**. It compiles into a single **~4.1 MB `.exe`**, uses **0% CPU when idle in the tray**, and brings keyboard RGB, **Attack Shark & gaming mice** settings, **Bluetooth & 2.4 GHz USB HID headset** battery monitoring, Windows audio controls, and **OpenRGB** devices together in one place.
 
 ---
 
-### What it can do right now (v0.7.0)
+### What it can do right now (v0.7.1)
 
 #### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
@@ -96,11 +96,11 @@ The project is actively evolving! Planned future updates include:
 ### Зачем вообще была сделана эта программа
 Если у тебя ноутбук **ASUS TUF**, ты наверняка знаешь эту боль: родной Armoury Crate весит гигабайты, отжирает оперативку и держит в фоне кучу служб просто ради того, чтобы поменять цвет клавиатуры. Лёгкие утилиты вроде G-Helper отличные, но настраивать там подсветку неудобно — маленькие списки, мало гибкости, а периферию (мышку, наушники) приходится крутить вообще в отдельных программах.
 
-**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая, быстрая и реально удобная замена всему этому зоопарку — в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.6 МБ**, в трее почти не ест ресурсы (**0% CPU в простое**) и объединяет в одном окне клавиатуру ASUS TUF, **игровые мышки (линейка Attack Shark и любые другие через OpenRGB)**, управление звуком и зарядом **Bluetooth и 2.4 GHz USB HID наушников**, а также будущую RGB-периферию.
+**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая, быстрая и реально удобная замена всему этому зоопарку — в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.1 МБ**, в трее почти не ест ресурсы (**0% CPU в простое**) и объединяет в одном окне клавиатуру ASUS TUF, **игровые мышки (линейка Attack Shark и любые другие через OpenRGB)**, управление звуком и зарядом **Bluetooth и 2.4 GHz USB HID наушников**, а также будущую RGB-периферию.
 
 ---
 
-### Что уже умеет программа (v0.7.0)
+### Что уже умеет программа (v0.7.1)
 
 #### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.

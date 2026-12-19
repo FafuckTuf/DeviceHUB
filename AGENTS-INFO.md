@@ -1,24 +1,24 @@
-# AGENTS-INFO.md — Технический справочник DeviceHUB v0.7.0
+# AGENTS-INFO.md — Технический справочник DeviceHUB v0.7.1
 
-> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.7.0** (ранее **ASUSlightHub**).
+> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.7.1** (ранее **ASUSlightHub**).
 
 ---
 
-## 1. Общая сводка проекта (Snapshot v0.7.0)
+## 1. Общая сводка проекта (Snapshot v0.7.1)
 
 | Параметр | Значение |
 |---|---|
 | Название / crate | `DeviceHUB` (`device-hub` / lib `device_hub_lib`) |
-| Версия | `0.7.0` (единственный источник: `src-tauri/Cargo.toml`) |
+| Версия | `0.7.1` (единственный источник: `src-tauri/Cargo.toml`) |
 | Платформа | **Windows-only** (Win32 ACPI, SetupAPI, WASAPI, Registry, USB HID) |
 | Стек | Rust (`edition = "2021"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера) |
 | Лицензия | `GPL-3.0-only` |
 | Identifier | `io.github.devicehub` |
-| Репозиторий | `https://github.com/FafuckTuf/ASUSlightHub` (OTA-валидатор также принимает `FafuckTuf/DeviceHUB`) |
-| Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — **~4 MB** |
+| Репозиторий | `https://github.com/FafuckTuf/DeviceHUB` (OTA-валидатор также принимает legacy `FafuckTuf/ASUSlightHub`) |
+| Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — **4.08 MB** |
 | Release profile | `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` |
-| Покрытие тестами | Rust unit-тесты (`cargo test --locked`) |
-| Локализация | 3 языка (`uk`, `ru`, `en`), по **327** ключей в `ui/i18n/{uk,ru,en}.json` |
+| Покрытие тестами | **105** Rust unit-тестов (`cargo test --locked`: 103 lib + 2 bin) |
+| Локализация | 3 языка (`uk`, `ru`, `en`), по **385** ключей в `ui/i18n/{uk,ru,en}.json` |
 
 ### Ключевые правила для агентов
 - **Не изменять** сырые байты HID/ACPI/OpenRGB-пакетов без реального захвата трафика с устройства и обновления golden-byte тестов.
@@ -238,7 +238,7 @@ pub struct AppState {
 ### 5.6. `openrgb.rs` — OpenRGB SDK TCP Client
 - Default `127.0.0.1:6742`, magic `b"ORGB"`, лимиты `MAX_PACKET_SIZE = 1_048_576`, `MAX_UPDATE_LEDS = 1024`.
 - Таймауты: connect `450 ms`, version reply `300 ms`, read/write `800 ms`.
-- Пакеты: `0` (`REQUEST_CONTROLLER_COUNT`), `1` (`REQUEST_CONTROLLER_DATA`), `40` (`REQUEST_PROTOCOL_VERSION`, `CLIENT_PROTOCOL_VERSION = 4` с fallback до `v0`), `50` (`SET_CLIENT_NAME = "ASUSlightHub\0"`), `1050` (`RGBCONTROLLER_UPDATELEDS`).
+- Пакеты: `0` (`REQUEST_CONTROLLER_COUNT`), `1` (`REQUEST_CONTROLLER_DATA`), `40` (`REQUEST_PROTOCOL_VERSION`, `CLIENT_PROTOCOL_VERSION = 4` с fallback до `v0`), `50` (`SET_CLIENT_NAME = "DeviceHUB\0"`), `1050` (`RGBCONTROLLER_UPDATELEDS`).
 - Парсер `parse_controller_data` поддерживает версии `0..=4` (+ пропуск `zone.flags` при `v >= 5`); при `num_leds == 0` суммирует `zone_led_counts`.
 - Split-zone (`compute_split_point`): при 2+ зонах режет по границе зоны, ближайшей к середине `total / 2`; иначе делит пополам.
 
@@ -421,11 +421,11 @@ Stop-Process -Name DeviceHUB -ErrorAction SilentlyContinue
 
 ### Проверено на реальном железе / в коде vs требует живой проверки (`🔬`)
 - **Готово и покрыто unit-тестами / локальной проверкой**:
-  - Сборка `ASUSlightHub.exe` (`4,173,312` байт / `3.98 MB`), `rustfmt`, `clippy -D warnings -W clippy::undocumented_unsafe_blocks`, **51** тест, `ui/i18n` (275 ключей × 3), 0 `innerHTML`.
-  - Golden-byte отчёты `attack_shark.rs` (`0x04`, `0x05`, `0x06`, `0x08`) и `bloody.rs` (`0x07`), бинарные фикстуры `openrgb.rs` (`v0`, `v3`, `v4`), миграция/восстановление `config.rs`, ротация `logging.rs`.
+  - Сборка `DeviceHUB.exe` (`4,280,320` байт / `4.08 MB`), `rustfmt`, `clippy -D warnings -W clippy::undocumented_unsafe_blocks`, **105** тестов, `ui/i18n` (385 ключей × 3), 0 `innerHTML`.
+  - Golden-byte отчёты `attack_shark.rs` (`0x04`, `0x05`, `0x06`, `0x08`), `bloody.rs` (`0x07`), `motospeed.rs` (`0x04`), `usb_headset.rs` (80+ PID), бинарные фикстуры `openrgb.rs` (`v0`, `v3`, `v4`), миграция/восстановление `config.rs`, динамическая ротация `logging.rs`.
 - **Требует ручной проверки на реальном железе / окружении (`🔬`)**:
   - `🔬` **C8**: восстановление подсветки и фоновых воркеров после выхода из сна Windows (Sleep/Hibernate Resume).
-  - `🔬` **C9**: отображение Toast-уведомлений на «чистой» Windows (проверка регистрации AUMID `'ASUSlightHub'`).
+  - `🔬` **C9**: отображение Toast-уведомлений на «чистой» Windows (проверка регистрации AUMID `'DeviceHUB'`).
   - `🔬` **C2**: живое чтение настроек Attack Shark через Feature Report `0xA0` на физическом донгле/кабеле.
   - `🔬` **C4**: интеграционная проверка с реальным сервером OpenRGB (особенно `v4`/`v5` и split-zone на многозонных устройствах).
   - `🔬` **Tray idle CPU**: 10-минутный замер CPU/RAM в свёрнутом состоянии в трее.

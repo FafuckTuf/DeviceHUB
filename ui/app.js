@@ -193,7 +193,7 @@ const state = {
   config: null,
   updateAvailable: false,
   latestVersion: "",
-  latestReleaseUrl: "https://github.com/FafuckTuf/ASUSlightHub/releases",
+  latestReleaseUrl: "https://github.com/FafuckTuf/DeviceHUB/releases",
   latestDownloadUrl: null,
   openrgb: { host: "127.0.0.1", port: 6742, connected: false, devices: [] },
 };
