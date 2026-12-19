@@ -3,22 +3,138 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DeviceHUB: RGB and peripheral control for Windows in one 4 MB file</title>
+    <title>DeviceHUB: RGB and peripheral control for Windows in one 4.16 MB file</title>
     <meta
       name="description"
-      content="DeviceHUB controls RGB, DPI and battery for ASUS TUF keyboards, gaming mice and wireless headsets from one portable Windows app. Open source, no installer, no account."
+      content="DeviceHUB controls RGB lighting, mouse DPI and wireless headset battery for Windows from one portable 4.16 MB app. Open source under GPL 3.0, no installer, no account, zero telemetry."
     />
+    <meta name="theme-color" content="#000000" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://fafucktuf.github.io/DeviceHUB/" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+
+    <!-- Open Graph -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="DeviceHUB" />
+    <meta property="og:url" content="https://fafucktuf.github.io/DeviceHUB/" />
     <meta property="og:title" content="DeviceHUB: RGB and peripheral control for Windows" />
     <meta
       property="og:description"
-      content="One portable 4 MB app for keyboard lighting, mouse DPI and headset battery. Open source."
+      content="One portable 4.16 MB Windows app for keyboard lighting, mouse DPI and wireless headset battery. Open source under GPL 3.0."
     />
-    <!-- TODO: add public/og.png (1200x630) and set absolute og:image + og:url after deploy -->
-    <meta property="og:image" content="/og.png" />
+    <meta property="og:image" content="https://fafucktuf.github.io/DeviceHUB/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="DeviceHUB desktop app showing RGB lighting, mouse DPI and headset battery controls"
+    />
+
+    <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#000000" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="twitter:title" content="DeviceHUB: RGB and peripheral control for Windows" />
+    <meta
+      name="twitter:description"
+      content="One portable 4.16 MB Windows app for keyboard lighting, mouse DPI and wireless headset battery. Open source under GPL 3.0."
+    />
+    <meta name="twitter:image" content="https://fafucktuf.github.io/DeviceHUB/og.png" />
+
+    <!-- Structured Data: SoftwareApplication -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "DeviceHUB",
+        "softwareVersion": "0.8.0",
+        "operatingSystem": "Windows 10, Windows 11",
+        "applicationCategory": "UtilitiesApplication",
+        "fileSize": "4.16 MB",
+        "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "url": "https://fafucktuf.github.io/DeviceHUB/",
+        "downloadUrl": "https://github.com/FafuckTuf/DeviceHUB/releases/latest",
+        "codeRepository": "https://github.com/FafuckTuf/DeviceHUB",
+        "description": "Portable Windows desktop app to control RGB lighting, mouse DPI and wireless headset battery across ASUS TUF, Attack Shark, Logitech G, Razer, Redragon, HyperX, SteelSeries, Corsair, Bloody and Motospeed hardware.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+
+    <!-- Structured Data: FAQPage -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Which operating systems does DeviceHUB support?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Windows only. DeviceHUB talks directly to Win32 ACPI, SetupAPI, WASAPI, the Windows Registry and USB HID."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which devices are supported?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "ASUS TUF keyboards, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, plus 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. Eighty wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need to install anything?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. DeviceHUB is one portable executable of about 4.16 MB. There is no installer, no background service and no account."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is it safe to run?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. The source code is public under GPL 3.0. Continuous integration checks formatting, runs 136 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. Every release ships with a SHA 256 checksum."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do updates work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "DeviceHUB checks GitHub Releases on startup, downloads the new binary beside the running exe, verifies its streaming SHA 256 digest and PE header, keeps a rollback copy, and replaces itself atomically."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Will it replace Armoury Crate or my mouse software?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "For supported hardware, yes for RGB lighting, DPI, polling rate, button bindings and battery monitoring. Laptop fan curves, power profiles and MUX switching stay with G-Helper or BIOS."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "My device is not listed. Can I add it?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Adding a new brand means one Rust driver module implementing the peripheral trait plus golden byte tests. Open an issue on GitHub with a USB capture to get started."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What does it cost?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "DeviceHUB is free and open source under GPL 3.0 with zero ads and zero telemetry. Contributions, bug reports and USB captures are welcome on GitHub."
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
