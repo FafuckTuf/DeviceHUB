@@ -4,8 +4,18 @@
 export const VERSION = "0.8.1";
 export const REPO = "https://github.com/FafuckTuf/DeviceHUB";
 export const RELEASES = `${REPO}/releases/latest`;
+export const RELEASES_ALL = `${REPO}/releases`;
+export const LATEST_RELEASE_API = "https://api.github.com/repos/FafuckTuf/DeviceHUB/releases/latest";
 export const ISSUES = `${REPO}/issues`;
 export const STORAGE_LANG_KEY = "devicehub-landing-lang";
+
+export const DEFAULT_RELEASE = {
+  version: `v${VERSION}`,
+  exeUrl: `${REPO}/releases/latest/download/DeviceHUB.exe`,
+  exeSizeMb: "4.16 MB",
+  shaUrl: `${REPO}/releases/latest/download/DeviceHUB.exe.sha256`,
+  shaSizeKb: "< 1 KB",
+};
 
 export const VALID_SECTIONS = ["top", "main", "devices", "features", "how", "screens", "proof", "faq", "download"];
 
@@ -220,6 +230,32 @@ export const COPY = {
           a: "Free and open source under GPL 3.0 with zero ads and zero telemetry. Contributions, bug reports and USB captures are welcome on GitHub.",
         },
       ],
+    },
+    download: {
+      eyebrow: "DOWNLOAD",
+      title: "DeviceHUB for your system",
+      sub: "Builds are fetched directly from the latest GitHub release.",
+      yourSystem: "Your system",
+      comingSoon: "Coming soon",
+      windows: {
+        name: "Windows",
+        sub: "Windows 10 and 11",
+        exeLabel: "Portable (.exe)",
+        shaLabel: "SHA-256 Checksum",
+        shaMeta: ".sha256",
+      },
+      macos: {
+        name: "macOS",
+      },
+      linux: {
+        name: "Linux",
+        sub: "x64, any distribution",
+        rows: [
+          { label: "AppImage", status: "Coming soon" },
+          { label: "Debian & Ubuntu", status: "Coming soon" },
+        ],
+      },
+      allReleases: "All releases and changelogs",
     },
     final: {
       title: "Try it in under a minute",
@@ -467,6 +503,32 @@ export const COPY = {
         },
       ],
     },
+    download: {
+      eyebrow: "ЗАВАНТАЖИТИ",
+      title: "DeviceHUB для вашої системи",
+      sub: "Збірки беруться напряму з останнього релізу на GitHub.",
+      yourSystem: "Ваша система",
+      comingSoon: "Незабаром",
+      windows: {
+        name: "Windows",
+        sub: "Windows 10 і 11",
+        exeLabel: "Portable (.exe)",
+        shaLabel: "Контрольна сума SHA-256",
+        shaMeta: ".sha256",
+      },
+      macos: {
+        name: "macOS",
+      },
+      linux: {
+        name: "Linux",
+        sub: "x64, довільний дистрибутив",
+        rows: [
+          { label: "AppImage", status: "Незабаром" },
+          { label: "Debian & Ubuntu", status: "Незабаром" },
+        ],
+      },
+      allReleases: "Усі релізи та списки змін",
+    },
     final: {
       title: "Спробуйте менш ніж за хвилину",
       body: "Безкоштовно, відкрито і без видалення. Просто зітріть exe файл, і програма зникне.",
@@ -712,6 +774,32 @@ export const COPY = {
           a: "Бесплатно и с открытым кодом под GPL 3.0, без рекламы и телеметрии. Приветствуются правки, отчеты об ошибках и USB дампы на GitHub.",
         },
       ],
+    },
+    download: {
+      eyebrow: "СКАЧАТЬ",
+      title: "DeviceHUB для вашей системы",
+      sub: "Сборки загружаются напрямую из последнего релиза на GitHub.",
+      yourSystem: "Ваша система",
+      comingSoon: "Скоро",
+      windows: {
+        name: "Windows",
+        sub: "Windows 10 и 11",
+        exeLabel: "Portable (.exe)",
+        shaLabel: "Контрольная сумма SHA-256",
+        shaMeta: ".sha256",
+      },
+      macos: {
+        name: "macOS",
+      },
+      linux: {
+        name: "Linux",
+        sub: "x64, любой дистрибутив",
+        rows: [
+          { label: "AppImage", status: "Скоро" },
+          { label: "Debian & Ubuntu", status: "Скоро" },
+        ],
+      },
+      allReleases: "Все релизы и списки изменений",
     },
     final: {
       title: "Попробуйте меньше чем за минуту",

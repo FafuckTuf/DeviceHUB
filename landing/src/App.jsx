@@ -15,9 +15,11 @@ import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
 import {
   BRANDS,
   COPY,
+  DEFAULT_RELEASE,
   GALLERY_IDS,
   LANGUAGES,
-  RELEASES,
+  LATEST_RELEASE_API,
+  RELEASES_ALL,
   REPO,
   SHOTS,
   STORAGE_LANG_KEY,
@@ -48,6 +50,72 @@ function parseRoute(rawHash) {
   const anchor = hash.slice(1);
   if (VALID_SECTIONS.includes(anchor)) return { page: "home", anchor };
   return { page: "404", anchor: "" };
+}
+
+/* ---------- release & OS helpers ---------- */
+
+function detectVisitorOs() {
+  if (typeof navigator === "undefined") return null;
+  const platform = String(navigator.userAgentData?.platform || navigator.platform || "").toLowerCase();
+  const ua = String(navigator.userAgent || "").toLowerCase();
+  if (platform.includes("win")) return "windows";
+  if (platform.includes("mac") && !ua.includes("iphone") && !ua.includes("ipad")) return "macos";
+  if (platform.includes("linux") && !ua.includes("android")) return "linux";
+  if (ua.includes("windows")) return "windows";
+  if ((ua.includes("mac os") || ua.includes("macintosh")) && !ua.includes("iphone") && !ua.includes("ipad")) {
+    return "macos";
+  }
+  if (ua.includes("linux") && !ua.includes("android")) return "linux";
+  return null;
+}
+
+function useLatestRelease() {
+  const [release, setRelease] = useState(DEFAULT_RELEASE);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function load() {
+      try {
+        const res = await fetch(LATEST_RELEASE_API, {
+          signal: controller.signal,
+          headers: { Accept: "application/vnd.github+json" },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (controller.signal.aborted || !data || typeof data !== "object") return;
+
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const exeAsset = assets.find((asset) => asset?.name === "DeviceHUB.exe");
+        const shaAsset = assets.find((asset) => asset?.name === "DeviceHUB.exe.sha256");
+
+        setRelease({
+          version: typeof data.tag_name === "string" && data.tag_name.trim()
+            ? data.tag_name.trim()
+            : DEFAULT_RELEASE.version,
+          exeUrl: typeof exeAsset?.browser_download_url === "string"
+            ? exeAsset.browser_download_url
+            : DEFAULT_RELEASE.exeUrl,
+          exeSizeMb: typeof exeAsset?.size === "number" && exeAsset.size > 0
+            ? `${(exeAsset.size / (1024 * 1024)).toFixed(2)} MB`
+            : DEFAULT_RELEASE.exeSizeMb,
+          shaUrl: typeof shaAsset?.browser_download_url === "string"
+            ? shaAsset.browser_download_url
+            : DEFAULT_RELEASE.shaUrl,
+          shaSizeKb: typeof shaAsset?.size === "number" && shaAsset.size > 0
+            ? (shaAsset.size < 1024 ? "< 1 KB" : `${(shaAsset.size / 1024).toFixed(1)} KB`)
+            : DEFAULT_RELEASE.shaSizeKb,
+        });
+      } catch {
+        // Keep fallback release metadata when offline, aborted, or rate-limited.
+      }
+    }
+
+    load();
+    return () => controller.abort();
+  }, []);
+
+  return release;
 }
 
 /* ---------- hooks ---------- */
@@ -166,12 +234,36 @@ function Shot({ id, meta, fallbackPrefix, showCaption = false, className = "" })
   );
 }
 
-function CtaButton({ label, className = "" }) {
+function CtaButton({ label, href, download, className = "" }) {
   return (
-    <a className={`btn btn-primary button-md ${className}`} href={RELEASES}>
+    <a className={`btn btn-primary button-md ${className}`} href={href} download={download}>
       <DownloadSimple size={20} aria-hidden="true" />
       {label}
     </a>
+  );
+}
+
+function WindowsIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M3 4.5h8.25v6.75H3V4.5Zm9.75 0H21v6.75h-8.25V4.5ZM3 12.75h8.25v6.75H3v-6.75Zm9.75 0H21v6.75h-8.25v-6.75Z" />
+    </svg>
+  );
+}
+
+function AppleIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M16.365 12.44c-.022-2.29 1.87-3.39 1.955-3.443-1.066-1.56-2.725-1.774-3.314-1.797-1.41-.144-2.754.832-3.47.832-.717 0-1.825-.812-3-.79-1.544.023-2.967.898-3.762 2.281-1.605 2.785-.41 6.912 1.153 9.172.765 1.106 1.676 2.349 2.874 2.304 1.154-.046 1.59-.746 2.984-.746 1.394 0 1.787.746 3.005.722 1.241-.022 2.027-1.128 2.786-2.238.878-1.284 1.24-2.527 1.261-2.592-.027-.012-2.449-.94-2.472-3.705ZM14.088 5.718c.636-.77 1.064-1.842.947-2.91-.915.037-2.024.61-2.681 1.379-.588.681-1.104 1.773-.966 2.82 1.021.079 2.064-.519 2.7-1.289Z" />
+    </svg>
+  );
+}
+
+function LinuxIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2.5c-2.07 0-3.4 1.66-3.4 3.85 0 .74.08 1.56.18 2.27-.96 1.15-2.08 2.94-2.25 4.89-.09 1.02.18 1.98.65 2.72-.57.42-1.18.96-1.18 1.73 0 .88.88 1.54 2.15 1.54.73 0 1.41-.25 1.92-.66.59.22 1.25.34 1.93.34s1.34-.12 1.93-.34c.51.41 1.19.66 1.92.66 1.27 0 2.15-.66 2.15-1.54 0-.77-.61-1.31-1.18-1.73.47-.74.74-1.7.65-2.72-.17-1.95-1.29-3.74-2.25-4.89.1-.71.18-1.53.18-2.27 0-2.19-1.33-3.85-3.4-3.85Zm-1.2 4.15a.65.65 0 1 1 0 1.3.65.65 0 0 1 0-1.3Zm2.4 0a.65.65 0 1 1 0 1.3.65.65 0 0 1 0-1.3ZM12 8.4c.72 0 1.55.34 1.55.72 0 .38-.83.78-1.55.78s-1.55-.4-1.55-.78c0-.38.83-.72 1.55-.72Zm0 2.4c1.68 0 3.05 1.8 3.05 4.02 0 1.7-.92 2.98-3.05 2.98s-3.05-1.28-3.05-2.98c0-2.22 1.37-4.02 3.05-4.02Z" />
+    </svg>
   );
 }
 
@@ -230,7 +322,7 @@ function Nav({ t, lang, onLangChange, active, isHome }) {
             ariaLabel={t.langSwitcherLabel}
             className="nav-lang"
           />
-          <a className="btn btn-primary button-sm nav-cta" href={RELEASES}>
+          <a className="btn btn-primary button-sm nav-cta" href="#download">
             {t.navCta}
           </a>
           <button
@@ -253,7 +345,7 @@ function Nav({ t, lang, onLangChange, active, isHome }) {
             <li key={item.id} style={{ "--i": Math.min(idx, 6) }}>
               <a
                 className="heading-5 mobile-link"
-                href={item.id === "download" ? RELEASES : `#${item.id}`}
+                href={`#${item.id}`}
                 onClick={close}
                 tabIndex={open ? 0 : -1}
               >
@@ -272,7 +364,7 @@ function Nav({ t, lang, onLangChange, active, isHome }) {
 
 /* ---------- home sections ---------- */
 
-function Hero({ t }) {
+function Hero({ t, release }) {
   return (
     <section className="hero container" id="top">
       <h1 className="heading-1 hero-title">
@@ -285,7 +377,7 @@ function Hero({ t }) {
       </h1>
       <p className="body-3 hero-sub">{t.hero.sub}</p>
       <div className="hero-actions">
-        <CtaButton label={t.ctaPrimary} />
+        <CtaButton label={t.ctaPrimary} href={release.exeUrl} download="DeviceHUB.exe" />
       </div>
       <p className="caption-2 muted hero-proof">{t.hero.proof}</p>
       <Shot
@@ -545,15 +637,104 @@ function Faq({ t }) {
   );
 }
 
-function FinalCta({ t }) {
+function DownloadSection({ t, release, visitorOs }) {
+  const dl = t.download;
+  const isWin = visitorOs === "windows";
+  const isMac = visitorOs === "macos";
+  const isLinux = visitorOs === "linux";
+
   return (
-    <Reveal as="section" className="section container final" id="download" aria-labelledby="final-h">
-      <h2 id="final-h" className="heading-3 balance">
-        {t.final.title}
-      </h2>
-      <p className="body-3 muted pretty">{t.final.body}</p>
-      <CtaButton label={t.ctaPrimary} />
-    </Reveal>
+    <section className="section container dl-section" id="download" aria-labelledby="download-h">
+      <Reveal className="dl-header">
+        <p className="caption-3 muted dl-eyebrow">{dl.eyebrow}</p>
+        <h2 id="download-h" className="heading-3 balance">
+          {dl.title}
+        </h2>
+        <p className="body-3 muted pretty dl-sub">{dl.sub}</p>
+      </Reveal>
+
+      <div className="dl-grid">
+        <Reveal as="article" className={`card dl-card ${isWin ? "is-current" : ""}`}>
+          <div className="dl-card-top">
+            <span className="dl-os-icon">
+              <WindowsIcon />
+            </span>
+            {isWin && <span className="caption-3 dl-badge is-system">{dl.yourSystem}</span>}
+          </div>
+          <div className="dl-card-head">
+            <h3 className="heading-5">{dl.windows.name}</h3>
+            <p className="body-6 muted">{dl.windows.sub}</p>
+          </div>
+          <div className="dl-rows">
+            <a className="dl-row" href={release.exeUrl} download="DeviceHUB.exe">
+              <span className="dl-row-text">
+                <span className="title-4 dl-row-label">{dl.windows.exeLabel}</span>
+                <span className="caption-2 muted dl-row-meta">{release.exeSizeMb}</span>
+              </span>
+              <DownloadSimple size={18} aria-hidden="true" className="dl-row-icon" />
+            </a>
+            <a
+              className="dl-row"
+              href={release.shaUrl}
+              download="DeviceHUB.exe.sha256"
+              title={release.shaSizeKb}
+            >
+              <span className="dl-row-text">
+                <span className="title-4 dl-row-label">{dl.windows.shaLabel}</span>
+                <span className="caption-2 muted dl-row-meta">{dl.windows.shaMeta}</span>
+              </span>
+              <DownloadSimple size={18} aria-hidden="true" className="dl-row-icon" />
+            </a>
+          </div>
+        </Reveal>
+
+        <Reveal as="article" className={`card dl-card ${isMac ? "is-current" : ""}`}>
+          <div className="dl-card-top">
+            <span className="dl-os-icon">
+              <AppleIcon />
+            </span>
+            {isMac && <span className="caption-3 dl-badge is-system">{dl.yourSystem}</span>}
+          </div>
+          <div className="dl-card-head">
+            <h3 className="heading-5">{dl.macos.name}</h3>
+          </div>
+        </Reveal>
+
+        <Reveal as="article" className={`card dl-card ${isLinux ? "is-current" : ""}`}>
+          <div className="dl-card-top">
+            <span className="dl-os-icon">
+              <LinuxIcon />
+            </span>
+            <div className="dl-badges">
+              {isLinux && <span className="caption-3 dl-badge is-system">{dl.yourSystem}</span>}
+              <span className="caption-3 dl-badge">{dl.comingSoon}</span>
+            </div>
+          </div>
+          <div className="dl-card-head">
+            <h3 className="heading-5">{dl.linux.name}</h3>
+            <p className="body-6 muted">{dl.linux.sub}</p>
+          </div>
+          <div className="dl-rows">
+            {dl.linux.rows.map((row) => (
+              <div key={row.label} className="dl-row is-disabled" aria-disabled="true">
+                <span className="dl-row-text">
+                  <span className="title-4 dl-row-label">{row.label}</span>
+                  <span className="caption-2 muted">{row.status}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </Reveal>
+      </div>
+
+      <Reveal className="dl-footer">
+        <p className="caption-5 muted dl-version">{release.version}</p>
+        <a className="caption-1 dl-all-link" href={RELEASES_ALL}>
+          <span>{dl.allReleases}</span>
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </a>
+      </Reveal>
+    </section>
   );
 }
 
@@ -653,6 +834,8 @@ function Footer({ t, page }) {
 export default function App() {
   const [lang, setLang] = useState(detectInitialLang);
   const [route, setRoute] = useState(() => parseRoute(typeof window !== "undefined" ? window.location.hash : ""));
+  const release = useLatestRelease();
+  const visitorOs = useMemo(() => detectVisitorOs(), []);
   const t = COPY[lang] || COPY.en;
 
   const sectionIds = useMemo(() => t.nav.map((item) => item.id), [t]);
@@ -700,7 +883,7 @@ export default function App() {
         {route.page === "404" && <NotFoundPage doc={t.notFound} backLabel={t.backHome} />}
         {route.page === "home" && (
           <>
-            <Hero t={t} />
+            <Hero t={t} release={release} />
             <Brands t={t} />
             <Problem t={t} />
             <Benefits t={t} />
@@ -709,7 +892,7 @@ export default function App() {
             <Screens t={t} />
             <Proof t={t} />
             <Faq t={t} />
-            <FinalCta t={t} />
+            <DownloadSection t={t} release={release} visitorOs={visitorOs} />
           </>
         )}
       </main>
