@@ -13,7 +13,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APP_VALUE: &str = "ASUSlightHub";
 
-pub const APP_VERSION: &str = "0.2.3";
+pub const APP_VERSION: &str = "0.2.4";
 const GITHUB_RELEASES_API: &str = "https://api.github.com/repos/FafuckTuf/ASUSlightHub/releases/latest";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
