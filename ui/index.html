@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ASUSlightHub — RGB Fusion Control</title>
+  <title data-i18n="app_title">ASUSlightHub — RGB Fusion Control</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -11,81 +11,81 @@
     <!-- TOP BAR (RGB Fusion 2.0 Style) -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-logo" id="brandMark" aria-label="ASUSlightHub Logo">
-          <svg viewBox="0 0 64 64" width="32" height="32" xmlns="http://www.w3.org/2000/svg">
+        <div class="brand-logo" id="brandMark" role="img" aria-label="ASUSlightHub Logo" data-i18n-aria-label="logo_aria">
+          <svg viewBox="0 0 64 64" width="32" height="32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <path d="M10.5 56 C16 33.5 25.5 14.5 33.5 7.5 C37.5 26 45 42.5 53.5 55.5" fill="none" stroke="#f8faff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
             <path d="M7.5 41.5 C22 49.5 41.5 33 56 41" fill="none" stroke="#ff6400" stroke-width="4.5" stroke-linecap="round" />
           </svg>
         </div>
         <div class="brand-text">
           <span class="brand-title">ASUS<span class="orange">light</span>Hub</span>
-          <span class="brand-sub">RGB CONTROL ENGINE</span>
+          <span class="brand-sub" data-i18n="brand_sub">RGB CONTROL ENGINE</span>
         </div>
       </div>
 
-      <nav class="device-strip">
-        <button class="dev-tile active" data-tab="keyboard">
-          <span class="dev-ico">⌨</span>
+      <nav class="device-strip" aria-label="Devices" data-i18n-aria-label="nav_aria">
+        <button type="button" class="dev-tile active" data-tab="keyboard">
+          <span class="dev-ico" aria-hidden="true">⌨</span>
           <span class="dev-meta">
-            <strong id="lblKbTile">Клавіатура</strong>
-            <small id="lblKbTileSub">ASUS ACPI</small>
+            <strong id="lblKbTile" data-i18n="kb_tile_default">Keyboard</strong>
+            <small id="lblKbTileSub" data-i18n="kb_tile_sub_asus">ASUS ACPI</small>
           </span>
-          <span class="led-dot" id="dotTuf"></span>
+          <span class="led-dot" id="dotTuf" aria-hidden="true"></span>
         </button>
 
-        <button class="dev-tile hidden" id="tileMouse" data-tab="mouse">
-          <span class="dev-ico">🖱</span>
+        <button type="button" class="dev-tile hidden" id="tileMouse" data-tab="mouse">
+          <span class="dev-ico" aria-hidden="true">🖱</span>
           <span class="dev-meta">
             <strong>Attack Shark</strong>
-            <small id="lblMouseTileSub">USB HID</small>
+            <small id="lblMouseTileSub" data-i18n="mouse_tile_sub_usb">USB HID</small>
           </span>
-          <span class="led-dot" id="dotMouse"></span>
+          <span class="led-dot" id="dotMouse" aria-hidden="true"></span>
         </button>
 
-        <button class="dev-tile hidden" id="tileBloody" data-tab="bloody">
-          <span class="dev-ico">🩸</span>
+        <button type="button" class="dev-tile hidden" id="tileBloody" data-tab="bloody">
+          <span class="dev-ico" aria-hidden="true">🩸</span>
           <span class="dev-meta">
-            <strong id="lblBloodyTile">A4Tech Bloody</strong>
-            <small>USB HID 09DA</small>
+            <strong id="lblBloodyTile" data-i18n="bloody_tile_default">A4Tech Bloody</strong>
+            <small data-i18n="bloody_tile_sub">USB HID 09DA</small>
           </span>
-          <span class="led-dot" id="dotBloody"></span>
+          <span class="led-dot" id="dotBloody" aria-hidden="true"></span>
         </button>
 
-        <button class="dev-tile" id="tileAudio" data-tab="audio">
-          <span class="dev-ico">🎧</span>
+        <button type="button" class="dev-tile" id="tileAudio" data-tab="audio">
+          <span class="dev-ico" aria-hidden="true">🎧</span>
           <span class="dev-meta">
-            <strong id="lblAudioTile">Аудіо / Навушники</strong>
-            <small id="lblAudioTileSub">WASAPI Audio</small>
+            <strong id="lblAudioTile" data-i18n="audio_tile_default">Audio / Headset</strong>
+            <small id="lblAudioTileSub" data-i18n="audio_tile_sub_wasapi">WASAPI Audio</small>
           </span>
-          <span class="led-dot online" id="dotAudio"></span>
+          <span class="led-dot online" id="dotAudio" aria-hidden="true"></span>
         </button>
 
-        <button class="dev-tile" data-tab="openrgb">
-          <span class="dev-ico">◈</span>
+        <button type="button" class="dev-tile" data-tab="openrgb">
+          <span class="dev-ico" aria-hidden="true">◈</span>
           <span class="dev-meta">
             <strong>OpenRGB</strong>
-            <small>Multi-Zone SDK</small>
+            <small data-i18n="openrgb_tile_sub">Multi-Zone SDK</small>
           </span>
-          <span class="led-dot" id="dotOpenRgb"></span>
+          <span class="led-dot" id="dotOpenRgb" aria-hidden="true"></span>
         </button>
       </nav>
 
       <div class="top-actions">
-        <div class="profile-pills" id="profilePills" title="Швидкі профілі">
-          <button class="prof-btn active" data-profile="0">P1</button>
-          <button class="prof-btn" data-profile="1">P2</button>
-          <button class="prof-btn" data-profile="2">P3</button>
+        <div class="profile-pills" id="profilePills" role="group" title="Quick Profiles" data-i18n-title="profiles_title" aria-label="Quick Profiles" data-i18n-aria-label="profiles_aria">
+          <button type="button" class="prof-btn active" data-profile="0">P1</button>
+          <button type="button" class="prof-btn" data-profile="1">P2</button>
+          <button type="button" class="prof-btn" data-profile="2">P3</button>
         </div>
-        <button class="sync-btn" id="btnSyncAll" title="Синхронізувати всі підключені пристрої">
+        <button type="button" class="sync-btn" id="btnSyncAll" title="Sync all connected devices" data-i18n-title="sync_all_title" data-i18n="sync_all_btn">
           ✦ SYNC ALL
         </button>
-        <button class="gear-btn dev-tile" id="btnTabSettings" data-tab="settings" title="Налаштування">
+        <button type="button" class="gear-btn dev-tile" id="btnTabSettings" data-tab="settings" title="Settings" data-i18n-title="settings_title_tooltip" aria-label="Settings" data-i18n-aria-label="settings_aria">
           ⚙
         </button>
       </div>
     </header>
 
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <!-- MAIN WORKSPACE -->
     <main class="workspace">
@@ -94,49 +94,49 @@
         <div class="fusion-grid">
           <!-- LEFT: EFFECT LIST -->
           <aside class="fusion-panel effects-col">
-            <div class="panel-title">РЕЖИМИ ПІДСВІТКИ</div>
+            <div class="panel-title" data-i18n="effects_panel_title">LIGHTING MODES</div>
             <div class="effect-list" id="kbEffectGroup">
-              <button class="fx-item active" data-val="static">
-                <span class="fx-ico">●</span>
-                <span><strong>Static</strong><small>Постійний колір</small></span>
+              <button type="button" class="fx-item active" data-val="static">
+                <span class="fx-ico" aria-hidden="true">●</span>
+                <span><strong data-i18n="fx_static_name">Static</strong><small data-i18n="fx_static">Solid color</small></span>
               </button>
-              <button class="fx-item" data-val="breathing">
-                <span class="fx-ico">◎</span>
-                <span><strong>Pulse</strong><small>Плавне дихання</small></span>
+              <button type="button" class="fx-item" data-val="breathing">
+                <span class="fx-ico" aria-hidden="true">◎</span>
+                <span><strong data-i18n="fx_breathing_name">Pulse</strong><small data-i18n="fx_breathing">Smooth breathing</small></span>
               </button>
-              <button class="fx-item" data-val="strobe">
-                <span class="fx-ico">⚡</span>
-                <span><strong>Flash</strong><small>Стробоскоп</small></span>
+              <button type="button" class="fx-item" data-val="strobe">
+                <span class="fx-ico" aria-hidden="true">⚡</span>
+                <span><strong data-i18n="fx_strobe_name">Flash</strong><small data-i18n="fx_strobe">Strobe effect</small></span>
               </button>
-              <button class="fx-item" data-val="color-cycle">
-                <span class="fx-ico">⟳</span>
-                <span><strong>Color Cycle</strong><small>Цикл веселки</small></span>
+              <button type="button" class="fx-item" data-val="color-cycle">
+                <span class="fx-ico" aria-hidden="true">⟳</span>
+                <span><strong data-i18n="fx_cycle_name">Color Cycle</strong><small data-i18n="fx_cycle">Rainbow cycle</small></span>
               </button>
-              <button class="fx-item dual-tag" data-val="dual-fade">
-                <span class="fx-ico">◐</span>
-                <span><strong>Dual Fade</strong><small>Перелив 2 кольорів</small></span>
+              <button type="button" class="fx-item dual-tag" data-val="dual-fade">
+                <span class="fx-ico" aria-hidden="true">◐</span>
+                <span><strong data-i18n="fx_dual_fade_name">Dual Fade</strong><small data-i18n="fx_dual_fade">2-color blend</small></span>
               </button>
-              <button class="fx-item dual-tag" data-val="dual-pulse">
-                <span class="fx-ico">◑</span>
-                <span><strong>Dual Pulse</strong><small data-i18n="fx_dual_pulse">Пульс 2 кольорів</small></span>
+              <button type="button" class="fx-item dual-tag" data-val="dual-pulse">
+                <span class="fx-ico" aria-hidden="true">◑</span>
+                <span><strong data-i18n="fx_dual_pulse_name">Dual Pulse</strong><small data-i18n="fx_dual_pulse">2-color pulse</small></span>
               </button>
-              <button class="fx-item dual-tag" data-val="audio-reactive">
-                <span class="fx-ico">♫</span>
-                <span><strong>Audio Pulse</strong><small data-i18n="fx_audio">У такт музиці</small></span>
+              <button type="button" class="fx-item dual-tag" data-val="audio-reactive">
+                <span class="fx-ico" aria-hidden="true">♫</span>
+                <span><strong data-i18n="fx_audio_name">Audio Pulse</strong><small data-i18n="fx_audio">Music reactive</small></span>
               </button>
-              <button class="fx-item dual-tag" data-val="battery-level">
-                <span class="fx-ico">🔋</span>
-                <span><strong>Battery</strong><small data-i18n="fx_battery">Заряд батареї</small></span>
+              <button type="button" class="fx-item dual-tag" data-val="battery-level">
+                <span class="fx-ico" aria-hidden="true">🔋</span>
+                <span><strong data-i18n="fx_battery_name">Battery</strong><small data-i18n="fx_battery">Battery level</small></span>
               </button>
-              <button class="fx-item" data-val="off">
-                <span class="fx-ico">○</span>
-                <span><strong>Off</strong><small data-i18n="fx_off">Вимкнути LED</small></span>
+              <button type="button" class="fx-item" data-val="off">
+                <span class="fx-ico" aria-hidden="true">○</span>
+                <span><strong data-i18n="fx_off_name">Off</strong><small data-i18n="fx_off">Turn LED off</small></span>
               </button>
             </div>
 
             <div class="hotkey-box">
-              <div><code>Ctrl+Alt+↑/↓</code> Яскравість</div>
-              <div><code>Ctrl+Alt+L</code> Вкл / Викл</div>
+              <div><code>Ctrl+Alt+↑/↓</code> <span data-i18n="hotkey_brightness">Brightness</span></div>
+              <div><code>Ctrl+Alt+L</code> <span data-i18n="hotkey_toggle">On / Off</span></div>
             </div>
           </aside>
 
@@ -144,8 +144,8 @@
           <section class="fusion-stage">
             <div class="stage-header">
               <div>
-                <h2><span id="kbModelTitle">Клавіатура ПК</span> <span class="model-tag hidden" id="kbModelCode"></span></h2>
-                <span class="stage-status" id="badgeTuf">Перевірка ATKACPI...</span>
+                <h2><span id="kbModelTitle" data-i18n="kb_model_default">PC Keyboard</span> <span class="model-tag hidden" id="kbModelCode"></span></h2>
+                <span class="stage-status" id="badgeTuf" data-i18n="tuf_checking">Checking ATKACPI...</span>
               </div>
               <div class="stage-live-readout" id="kbPreviewMode">Static · Normal · 100%</div>
             </div>
@@ -153,7 +153,7 @@
             <!-- Interactive SVG Keyboard Visual -->
             <div class="kb-visual-wrap" id="kbVisualWrap">
               <div class="kb-ambient-glow" id="kbAmbientGlow"></div>
-              <svg class="kb-svg" viewBox="0 0 640 215" xmlns="http://www.w3.org/2000/svg">
+              <svg class="kb-svg" viewBox="0 0 640 215" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                 <defs>
                   <linearGradient id="kbLedGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                     <stop offset="0%" id="gradStop1" stop-color="#ff6400" />
@@ -178,28 +178,28 @@
 
             <!-- Honest Hardware Info Banner -->
             <div class="zone-note" id="tufZoneNote">
-              <span class="zone-pill">1-ZONE HARDWARE</span>
-              <span>Клавіатури ASUS TUF мають фізичну 1-зонну матрицю — для двоколірних ефектів доступні <strong>Dual Fade / Dual Pulse</strong>, <strong>Audio Pulse</strong>, <strong>Battery</strong> та <strong>Split-Zone</strong> для OpenRGB-пристроїв.</span>
+              <span class="zone-pill" data-i18n="zone_pill_1">1-ZONE HARDWARE</span>
+              <span><span data-i18n="zone_note_prefix">ASUS TUF keyboards have a physical 1-zone matrix — dual-color software effects include </span><strong data-i18n="zone_note_effects">Dual Fade / Dual Pulse</strong>, <strong data-i18n="zone_note_audio">Audio Pulse</strong>, <strong data-i18n="zone_note_battery">Battery</strong><span data-i18n="zone_note_and"> and </span><strong data-i18n="zone_note_split">Split-Zone</strong><span data-i18n="zone_note_suffix"> for OpenRGB devices.</span></span>
             </div>
 
             <!-- Power states + Presets -->
             <div class="stage-bottom">
               <div class="mini-card">
-                <div class="mini-title">СТАНИ ЖИВЛЕННЯ</div>
+                <div class="mini-title" data-i18n="power_states_title">POWER STATES</div>
                 <div class="toggle-row">
-                  <label class="f-check"><input type="checkbox" id="pwrAwake" checked /> Робота</label>
-                  <label class="f-check"><input type="checkbox" id="pwrBoot" checked /> Запуск</label>
-                  <label class="f-check"><input type="checkbox" id="pwrSleep" /> Сон</label>
-                  <label class="f-check"><input type="checkbox" id="pwrShutdown" /> Вимкнення</label>
+                  <label class="f-check"><input type="checkbox" id="pwrAwake" checked /> <span data-i18n="pwr_awake">Awake</span></label>
+                  <label class="f-check"><input type="checkbox" id="pwrBoot" checked /> <span data-i18n="pwr_boot">Boot</span></label>
+                  <label class="f-check"><input type="checkbox" id="pwrSleep" /> <span data-i18n="pwr_sleep">Sleep</span></label>
+                  <label class="f-check"><input type="checkbox" id="pwrShutdown" /> <span data-i18n="pwr_shutdown">Shutdown</span></label>
                 </div>
               </div>
 
               <div class="mini-card">
                 <div class="mini-head">
-                  <span class="mini-title">ПРЕСЕТИ</span>
+                  <span class="mini-title" data-i18n="presets_title">PRESETS</span>
                   <div class="inline-form">
-                    <input type="text" id="presetNameInput" placeholder="Новий пресет..." maxlength="20" />
-                    <button class="f-btn ghost" id="btnSavePreset">+ Зберегти</button>
+                    <input type="text" id="presetNameInput" placeholder="New preset..." data-i18n-placeholder="preset_placeholder" aria-label="Preset name" data-i18n-aria-label="preset_name_aria" maxlength="20" />
+                    <button type="button" class="f-btn ghost" id="btnSavePreset" data-i18n="save_preset_btn">+ Save</button>
                   </div>
                 </div>
                 <div class="preset-list" id="presetList"></div>
@@ -209,74 +209,74 @@
 
           <!-- RIGHT: RGB FUSION 2.0 COLOR WHEEL + SLIDERS -->
           <aside class="fusion-panel color-col">
-            <div class="panel-title">КОЛІР ТА ПАРАМЕТРИ</div>
+            <div class="panel-title" data-i18n="color_panel_title">COLOR &amp; PARAMETERS</div>
 
             <!-- Color 1 / Color 2 selector -->
             <div class="dual-slot-bar">
-              <button class="color-slot active" id="slotColor1" data-slot="1">
-                <span class="slot-swatch" id="swatch1"></span>
-                <span>Колір 1</span>
+              <button type="button" class="color-slot active" id="slotColor1" data-slot="1">
+                <span class="slot-swatch" id="swatch1" aria-hidden="true"></span>
+                <span data-i18n="color_slot_1">Color 1</span>
               </button>
-              <button class="color-slot" id="slotColor2" data-slot="2">
-                <span class="slot-swatch" id="swatch2"></span>
-                <span>Колір 2</span>
+              <button type="button" class="color-slot" id="slotColor2" data-slot="2">
+                <span class="slot-swatch" id="swatch2" aria-hidden="true"></span>
+                <span data-i18n="color_slot_2">Color 2</span>
               </button>
             </div>
 
             <!-- Circular HSV Color Wheel -->
             <div class="wheel-wrap">
-              <canvas id="colorWheel" width="186" height="186"></canvas>
-              <div class="wheel-cursor" id="wheelCursor"></div>
+              <canvas id="colorWheel" width="186" height="186" aria-label="Color wheel" data-i18n-aria-label="color_wheel_aria"></canvas>
+              <div class="wheel-cursor" id="wheelCursor" aria-hidden="true"></div>
             </div>
 
             <!-- RGB + HEX Numeric Inputs -->
             <div class="rgb-inputs">
-              <label><span>R</span><input type="number" id="inR" min="0" max="255" value="255" /></label>
-              <label><span>G</span><input type="number" id="inG" min="0" max="255" value="100" /></label>
-              <label><span>B</span><input type="number" id="inB" min="0" max="255" value="0" /></label>
+              <label><span>R</span><input type="number" id="inR" min="0" max="255" value="255" aria-label="Red" /></label>
+              <label><span>G</span><input type="number" id="inG" min="0" max="255" value="100" aria-label="Green" /></label>
+              <label><span>B</span><input type="number" id="inB" min="0" max="255" value="0" aria-label="Blue" /></label>
             </div>
             <div class="hex-row">
-              <input type="text" id="kbHexInput" value="#FF6400" maxlength="7" />
-              <button class="f-btn primary" id="btnApplyKbColor">APPLY</button>
+              <input type="text" id="kbHexInput" value="#FF6400" maxlength="7" aria-label="HEX color" data-i18n-aria-label="hex_input_aria" />
+              <button type="button" class="f-btn primary" id="btnApplyKbColor" data-i18n="apply_btn">APPLY</button>
             </div>
 
             <!-- Quick Swatches -->
             <div class="swatches" id="quickSwatches">
-              <button class="swatch" data-hex="#FF6400" style="--sw:#FF6400" title="AORUS Orange"></button>
-              <button class="swatch" data-hex="#00E5FF" style="--sw:#00E5FF" title="Cyber Cyan"></button>
-              <button class="swatch" data-hex="#A855F7" style="--sw:#A855F7" title="Neon Purple"></button>
-              <button class="swatch" data-hex="#FF1844" style="--sw:#FF1844" title="Crimson"></button>
-              <button class="swatch" data-hex="#10FF84" style="--sw:#10FF84" title="Emerald"></button>
-              <button class="swatch" data-hex="#2563EB" style="--sw:#2563EB" title="Cobalt"></button>
-              <button class="swatch" data-hex="#FF2DAA" style="--sw:#FF2DAA" title="Magenta"></button>
-              <button class="swatch" data-hex="#FFFFFF" style="--sw:#FFFFFF" title="White"></button>
+              <button type="button" class="swatch" data-hex="#FF6400" style="--sw:#FF6400" title="AORUS Orange" data-i18n-title="swatch_orange" aria-label="AORUS Orange" data-i18n-aria-label="swatch_orange"></button>
+              <button type="button" class="swatch" data-hex="#00E5FF" style="--sw:#00E5FF" title="Cyber Cyan" data-i18n-title="swatch_cyan" aria-label="Cyber Cyan" data-i18n-aria-label="swatch_cyan"></button>
+              <button type="button" class="swatch" data-hex="#A855F7" style="--sw:#A855F7" title="Neon Purple" data-i18n-title="swatch_purple" aria-label="Neon Purple" data-i18n-aria-label="swatch_purple"></button>
+              <button type="button" class="swatch" data-hex="#FF1844" style="--sw:#FF1844" title="Crimson" data-i18n-title="swatch_crimson" aria-label="Crimson" data-i18n-aria-label="swatch_crimson"></button>
+              <button type="button" class="swatch" data-hex="#10FF84" style="--sw:#10FF84" title="Emerald" data-i18n-title="swatch_emerald" aria-label="Emerald" data-i18n-aria-label="swatch_emerald"></button>
+              <button type="button" class="swatch" data-hex="#2563EB" style="--sw:#2563EB" title="Cobalt" data-i18n-title="swatch_cobalt" aria-label="Cobalt" data-i18n-aria-label="swatch_cobalt"></button>
+              <button type="button" class="swatch" data-hex="#FF2DAA" style="--sw:#FF2DAA" title="Magenta" data-i18n-title="swatch_magenta" aria-label="Magenta" data-i18n-aria-label="swatch_magenta"></button>
+              <button type="button" class="swatch" data-hex="#FFFFFF" style="--sw:#FFFFFF" title="White" data-i18n-title="swatch_white" aria-label="White" data-i18n-aria-label="swatch_white"></button>
             </div>
 
             <!-- Brightness Slider (Smooth 0-100%) -->
             <div class="slider-block">
               <div class="slider-head">
-                <span>ЯСКРАВІСТЬ (0–100%)</span>
+                <span data-i18n="brightness_label">BRIGHTNESS (0–100%)</span>
                 <strong id="lblKbBright">100%</strong>
               </div>
-              <input type="range" id="kbBrightnessSlider" min="0" max="100" step="1" value="100" />
+              <input type="range" id="kbBrightnessSlider" min="0" max="100" step="1" value="100" aria-label="Keyboard brightness" data-i18n-aria-label="brightness_slider_aria" />
               <div class="segmented" id="kbBrightQuick">
-                <button class="seg-btn" data-val="15">15%</button>
-                <button class="seg-btn" data-val="40">40%</button>
-                <button class="seg-btn" data-val="50">50%</button>
-                <button class="seg-btn" data-val="75">75%</button>
-                <button class="seg-btn" data-val="100">100%</button>
+                <button type="button" class="seg-btn" data-val="0">0%</button>
+                <button type="button" class="seg-btn" data-val="15">15%</button>
+                <button type="button" class="seg-btn" data-val="40">40%</button>
+                <button type="button" class="seg-btn" data-val="75">75%</button>
+                <button type="button" class="seg-btn" data-val="100">100%</button>
               </div>
             </div>
 
             <!-- Speed Segmented -->
             <div class="slider-block">
               <div class="slider-head">
-                <span>ШВИДКІСТЬ</span>
+                <span data-i18n="speed_label">SPEED</span>
               </div>
               <div class="segmented" id="kbSpeedGroup">
-                <button class="seg-btn" data-val="slow">Slow</button>
-                <button class="seg-btn active" data-val="normal">Normal</button>
-                <button class="seg-btn" data-val="fast">Fast</button>
+                <button type="button" class="seg-btn" data-val="slow" data-i18n="speed_slow">Slow</button>
+                <button type="button" class="seg-btn active" data-val="normal" data-i18n="speed_normal">Normal</button>
+                <button type="button" class="seg-btn" data-val="fast" data-i18n="speed_fast">Fast</button>
               </div>
             </div>
           </aside>
@@ -287,112 +287,112 @@
       <section class="tab-panel" id="tab-mouse">
         <div class="sub-header">
           <div>
-            <h2>Attack Shark X11 <span class="model-tag">PAW3311 · 1D57:FA60</span></h2>
-            <span class="stage-status" id="badgeMouse">Пошук пристрою...</span>
+            <h2>Attack Shark X11 <span class="model-tag">PAW3311 · 1D57:FA60</span> <span class="cache-badge hidden" id="mouseCacheBadge" data-i18n="mouse_from_cache" title="Showing saved config. Click Refresh to read live from the mouse." data-i18n-title="mouse_from_cache_title">Cached</span></h2>
+            <span class="stage-status" id="badgeMouse" data-i18n="mouse_searching">Searching for device...</span>
           </div>
           <div class="inline-form">
-            <span class="badge-pill" id="badgeBattery">🔋 Очікування...</span>
-            <button class="f-btn ghost" id="btnRefreshMouse">↻ Оновити</button>
+            <span class="badge-pill" id="badgeBattery" data-i18n="mouse_batt_waiting_pill">🔋 Waiting...</span>
+            <button type="button" class="f-btn ghost" id="btnRefreshMouse" data-i18n="refresh_btn" aria-label="Refresh mouse status" data-i18n-aria-label="refresh_mouse_aria">↻ Refresh</button>
           </div>
         </div>
 
         <div class="fusion-panel">
           <div class="mini-head">
-            <span class="panel-title" style="margin:0">🔋 ЗАРЯД МИШКИ ATTACK SHARK X11</span>
-            <span class="stage-status" id="mouseBattState">Безперервний моніторинг HID</span>
+            <span class="panel-title" style="margin:0" data-i18n="mouse_batt_title">🔋 ATTACK SHARK X11 BATTERY</span>
+            <span class="stage-status" id="mouseBattState" data-i18n="mouse_batt_monitoring">Continuous HID monitoring</span>
           </div>
-          <div id="mouseBattDetail" class="muted-text">Очікування пакету заряду від 2.4GHz донгла (порухайте мишкою або натисніть кнопку DPI)...</div>
+          <div id="mouseBattDetail" class="muted-text" data-i18n="mouse_batt_waiting_detail">Waiting for battery report from 2.4GHz dongle (move the mouse or press the DPI button)...</div>
         </div>
 
         <div class="grid-2">
           <div class="fusion-panel">
-            <div class="panel-title">СЕНСОР ТА POLLING RATE</div>
+            <div class="panel-title" data-i18n="mouse_sensor_title">SENSOR &amp; POLLING RATE</div>
             <div class="slider-block">
-              <div class="slider-head"><span>POLLING RATE</span></div>
+              <div class="slider-head"><span data-i18n="mouse_polling_label">POLLING RATE</span></div>
               <div class="segmented" id="mousePollingGroup">
-                <button class="seg-btn" data-val="125">125 Hz</button>
-                <button class="seg-btn" data-val="250">250 Hz</button>
-                <button class="seg-btn" data-val="500">500 Hz</button>
-                <button class="seg-btn active" data-val="1000">1000 Hz</button>
+                <button type="button" class="seg-btn" data-val="125">125 Hz</button>
+                <button type="button" class="seg-btn" data-val="250">250 Hz</button>
+                <button type="button" class="seg-btn" data-val="500">500 Hz</button>
+                <button type="button" class="seg-btn active" data-val="1000">1000 Hz</button>
               </div>
             </div>
 
             <div class="slider-block">
-              <div class="slider-head"><span>LIFT-OFF DISTANCE (LOD)</span></div>
+              <div class="slider-head"><span data-i18n="mouse_lod_label">LIFT-OFF DISTANCE (LOD)</span></div>
               <div class="segmented" id="mouseLodGroup">
-                <button class="seg-btn active" data-val="0">1 мм</button>
-                <button class="seg-btn" data-val="1">2 мм</button>
-                <button class="seg-btn" data-val="2">3 мм</button>
+                <button type="button" class="seg-btn active" data-val="0" data-i18n="mouse_lod_1">1 mm</button>
+                <button type="button" class="seg-btn" data-val="1" data-i18n="mouse_lod_2">2 mm</button>
+                <button type="button" class="seg-btn" data-val="2" data-i18n="mouse_lod_3">3 mm</button>
               </div>
             </div>
 
             <div class="toggle-row" style="margin-top:6px">
-              <label class="f-check"><input type="checkbox" id="mouseAngleSnap" /> Angle Snapping</label>
-              <label class="f-check"><input type="checkbox" id="mouseMotionSync" /> Motion Sync</label>
-              <label class="f-check"><input type="checkbox" id="mouseRipple" checked /> Ripple Control</label>
+              <label class="f-check"><input type="checkbox" id="mouseAngleSnap" /> <span data-i18n="mouse_angle_snap">Angle Snapping</span></label>
+              <label class="f-check"><input type="checkbox" id="mouseMotionSync" /> <span data-i18n="mouse_motion_sync">Motion Sync</span></label>
+              <label class="f-check"><input type="checkbox" id="mouseRipple" checked /> <span data-i18n="mouse_ripple">Ripple Control</span></label>
             </div>
           </div>
 
           <div class="fusion-panel">
-            <div class="panel-title">ПІДСВІТКА, DEBOUNCE ТА СОН</div>
+            <div class="panel-title" data-i18n="mouse_light_title">LIGHTING, DEBOUNCE &amp; SLEEP</div>
             <div class="row-2">
               <div class="slider-block">
-                <div class="slider-head"><span>РЕЖИМ LED</span></div>
+                <div class="slider-head"><span data-i18n="mouse_led_mode_label">LED MODE</span></div>
                 <select id="mouseLightMode">
-                  <option value="off">Off</option>
-                  <option value="steady" selected>Steady</option>
-                  <option value="breathing">Breathing</option>
-                  <option value="neon">Neon</option>
-                  <option value="rainbow">Rainbow</option>
-                  <option value="steady-dpi">Static DPI Color</option>
-                  <option value="breathing-dpi">Breathing DPI Color</option>
-                  <option value="battery">Battery Level (Sync)</option>
+                  <option value="off" data-i18n="mouse_mode_off">Off</option>
+                  <option value="steady" selected data-i18n="mouse_mode_steady">Steady</option>
+                  <option value="breathing" data-i18n="mouse_mode_breathing">Breathing</option>
+                  <option value="neon" data-i18n="mouse_mode_neon">Neon</option>
+                  <option value="rainbow" data-i18n="mouse_mode_rainbow">Rainbow</option>
+                  <option value="steady-dpi" data-i18n="mouse_mode_steady_dpi">Static DPI Color</option>
+                  <option value="breathing-dpi" data-i18n="mouse_mode_breathing_dpi">Breathing DPI Color</option>
+                  <option value="battery" data-i18n="mouse_mode_battery">Battery Level (Sync)</option>
                 </select>
               </div>
               <div class="slider-block">
-                <div class="slider-head"><span>КОЛІР</span></div>
-                <input type="color" id="mouseLightColor" value="#ff6400" class="color-native" />
+                <div class="slider-head"><span data-i18n="mouse_color_label">COLOR</span></div>
+                <input type="color" id="mouseLightColor" value="#ff6400" class="color-native" aria-label="Mouse LED color" data-i18n-aria-label="mouse_color_label" />
               </div>
             </div>
 
             <div class="row-2">
               <div class="slider-block">
-                <div class="slider-head"><span>ЯСКРАВІСТЬ</span><strong id="lblMouseBright">8/8</strong></div>
-                <input type="range" id="mouseBright" min="1" max="8" value="8" />
+                <div class="slider-head"><span data-i18n="mouse_bright_label">BRIGHTNESS</span><strong id="lblMouseBright">8/8</strong></div>
+                <input type="range" id="mouseBright" min="1" max="8" value="8" aria-label="Mouse brightness" data-i18n-aria-label="mouse_bright_label" />
               </div>
               <div class="slider-block">
-                <div class="slider-head"><span>ШВИДКІСТЬ</span><strong id="lblMouseSpeed">3/5</strong></div>
-                <input type="range" id="mouseSpeed" min="1" max="5" value="3" />
+                <div class="slider-head"><span data-i18n="mouse_speed_label">SPEED</span><strong id="lblMouseSpeed">3/5</strong></div>
+                <input type="range" id="mouseSpeed" min="1" max="5" value="3" aria-label="Mouse LED speed" data-i18n-aria-label="mouse_speed_label" />
               </div>
             </div>
 
             <div class="row-2">
               <div class="slider-block">
-                <div class="slider-head"><span>DEBOUNCE</span><strong id="lblMouseDebounce">8 мс</strong></div>
-                <input type="range" id="mouseDebounce" min="4" max="50" step="2" value="8" />
+                <div class="slider-head"><span data-i18n="mouse_debounce_label">DEBOUNCE</span><strong id="lblMouseDebounce">8 ms</strong></div>
+                <input type="range" id="mouseDebounce" min="4" max="50" step="2" value="8" aria-label="Mouse debounce" data-i18n-aria-label="mouse_debounce_label" />
               </div>
               <div class="slider-block">
-                <div class="slider-head"><span>СОН</span><strong id="lblMouseSleep">3.0 хв</strong></div>
-                <input type="range" id="mouseSleep" min="0.5" max="30" step="0.5" value="3" />
+                <div class="slider-head"><span data-i18n="mouse_sleep_label">SLEEP</span><strong id="lblMouseSleep">3.0 min</strong></div>
+                <input type="range" id="mouseSleep" min="0.5" max="30" step="0.5" value="3" aria-label="Mouse sleep timer" data-i18n-aria-label="mouse_sleep_label" />
               </div>
             </div>
 
-            <button class="f-btn primary full" id="btnApplyMouseLight">ЗАСТОСУВАТИ ДО МИШКИ</button>
+            <button type="button" class="f-btn primary full" id="btnApplyMouseLight" data-i18n="mouse_apply_btn">APPLY TO MOUSE</button>
           </div>
         </div>
 
         <div class="fusion-panel">
           <div class="mini-head">
-            <span class="panel-title" style="margin:0" data-i18n="dpi_title">РІВНІ DPI (50 — 26 000 DPI)</span>
-            <button class="f-btn primary" id="btnApplyMouseDpi" data-i18n="save_dpi">ЗАПИСАТИ DPI</button>
+            <span class="panel-title" style="margin:0" data-i18n="dpi_title">DPI STAGES (50 — 26,000 DPI)</span>
+            <button type="button" class="f-btn primary" id="btnApplyMouseDpi" data-i18n="save_dpi">APPLY DPI</button>
           </div>
           <div class="dpi-grid" id="dpiStagesGrid"></div>
         </div>
 
         <div class="fusion-panel">
           <div class="mini-head">
-            <span class="panel-title" style="margin:0" data-i18n="mouse_buttons_title">ПЕРЕНАЗНАЧЕННЯ КНОПОК МИШКИ</span>
-            <button class="f-btn primary" id="btnApplyMouseButtons" data-i18n="save_buttons">ЗАПИСАТИ КНОПКИ</button>
+            <span class="panel-title" style="margin:0" data-i18n="mouse_buttons_title">MOUSE BUTTON REMAPPING</span>
+            <button type="button" class="f-btn primary" id="btnApplyMouseButtons" data-i18n="save_buttons">SAVE BUTTONS</button>
           </div>
           <div class="dpi-grid" id="mouseButtonsGrid"></div>
         </div>
@@ -403,58 +403,58 @@
         <div class="sub-header">
           <div>
             <h2><span id="bloodyModelTitle">A4Tech Bloody</span> <span class="model-tag" id="bloodyPidTag">VID 09DA</span></h2>
-            <span class="stage-status" id="badgeBloody">Пошук пристрою...</span>
+            <span class="stage-status" id="badgeBloody" data-i18n="bloody_searching">Searching for device...</span>
           </div>
-          <button class="f-btn ghost" id="btnRefreshBloody">↻ Оновити</button>
+          <button type="button" class="f-btn ghost" id="btnRefreshBloody" data-i18n="refresh_btn" aria-label="Refresh Bloody mouse status" data-i18n-aria-label="bloody_refresh_aria">↻ Refresh</button>
         </div>
 
         <div class="fusion-panel">
-          <div class="panel-title" data-i18n="bloody_led_title">ПІДСВІТКА МИШКИ A4TECH BLOODY (A80 / A70 / A90 / V / R / AL / J)</div>
+          <div class="panel-title" data-i18n="bloody_led_title">A4TECH BLOODY MOUSE LIGHTING (A80 / A70 / A90 / V / R / AL / J)</div>
           <div class="slider-block">
             <div class="slider-head">
-              <span data-i18n="bloody_bright_lbl">ЯСКРАВІСТЬ ПІДСВІТКИ (REPORT 0x07)</span>
+              <span data-i18n="bloody_bright_lbl">BACKLIGHT BRIGHTNESS (REPORT 0x07)</span>
               <strong id="lblBloodyBright">100%</strong>
             </div>
             <div class="segmented" id="bloodyBrightGroup">
-              <button class="seg-btn" data-val="0">Off (0%)</button>
-              <button class="seg-btn" data-val="1">Low (33%)</button>
-              <button class="seg-btn" data-val="2">Medium (66%)</button>
-              <button class="seg-btn active" data-val="3">High (100%)</button>
+              <button type="button" class="seg-btn" data-val="0" data-i18n="bloody_level_off">Off (0%)</button>
+              <button type="button" class="seg-btn" data-val="1" data-i18n="bloody_level_low">Low (33%)</button>
+              <button type="button" class="seg-btn" data-val="2" data-i18n="bloody_level_med">Medium (66%)</button>
+              <button type="button" class="seg-btn active" data-val="3" data-i18n="bloody_level_high">High (100%)</button>
             </div>
           </div>
-          <p class="muted-text" data-i18n="bloody_note">Підтримуються всі дротові та бездротові мишки A4Tech Bloody (VID 0x09DA: A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S тощо) напряму через USB HID без фірмового ПЗ Bloody 7.</p>
+          <p class="muted-text" data-i18n="bloody_note">Supports all wired and wireless A4Tech Bloody mice (VID 0x09DA: A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S, etc.) natively over USB HID without Bloody 7 software.</p>
         </div>
       </section>
 
-      <!-- TAB 3: ONIKUMA GT808 & AUDIO -->
+      <!-- TAB 3: HEADSET & AUDIO -->
       <section class="tab-panel" id="tab-audio">
         <div class="sub-header">
           <div>
-            <h2><span id="audioHeaderTitle">Гарнітура та Аудіо</span> <span class="model-tag">WASAPI</span></h2>
-            <span class="stage-status">Керування гучністю навушників, мікрофона та моніторинг заряду</span>
+            <h2><span id="audioHeaderTitle" data-i18n="audio_header_default">Headset &amp; Audio</span> <span class="model-tag">WASAPI</span></h2>
+            <span class="stage-status" data-i18n="audio_subtitle">Control headset volume, microphone levels, and battery monitoring</span>
           </div>
           <div class="inline-form">
-            <span class="badge-pill" id="badgeHeadsetBatt">🔋 Пошук заряду...</span>
-            <button class="f-btn ghost" id="btnRefreshAudio">↻ Оновити</button>
+            <span class="badge-pill" id="badgeHeadsetBatt" data-i18n="audio_batt_searching">🔋 Checking battery...</span>
+            <button type="button" class="f-btn ghost" id="btnRefreshAudio" data-i18n="refresh_btn" aria-label="Refresh audio devices" data-i18n-aria-label="audio_refresh_aria">↻ Refresh</button>
           </div>
         </div>
 
         <div class="fusion-panel">
           <div class="mini-head">
-            <span class="panel-title" style="margin:0">🔋 ЗАРЯД ГАРНІТУРИ ТА СПОВІЩЕННЯ</span>
+            <span class="panel-title" style="margin:0" data-i18n="audio_batt_panel_title">HEADSET BATTERY &amp; NOTIFICATIONS</span>
             <div class="inline-form">
-              <button class="f-btn ghost" id="btnCheckHeadsetBatt">↻ Перевірити</button>
-              <button class="f-btn ghost" id="btnTestBattNotif">🔔 Тест сповіщення</button>
+              <button type="button" class="f-btn ghost" id="btnCheckHeadsetBatt" data-i18n="audio_check_batt_btn" aria-label="Check headset battery" data-i18n-aria-label="audio_check_batt_aria">↻ Check</button>
+              <button type="button" class="f-btn ghost" id="btnTestBattNotif" data-i18n="audio_test_notif_btn" aria-label="Send test low battery notification" data-i18n-aria-label="audio_test_notif_aria">🔔 Test notification</button>
             </div>
           </div>
           <div class="row-2" style="align-items:center">
-            <div id="headsetBattStatus" class="muted-text">Перевірка заряду Bluetooth-гарнітури...</div>
+            <div id="headsetBattStatus" class="muted-text" data-i18n="audio_batt_checking">Checking Bluetooth headset battery...</div>
             <div class="inline-form" style="justify-content:flex-end;flex-wrap:wrap">
               <label class="f-check">
                 <input type="checkbox" id="prefHeadsetLowNotify" checked />
-                Сповіщати при низькому заряді
+                <span data-i18n="audio_low_notify">Notify on low battery</span>
               </label>
-              <select id="prefHeadsetLowThreshold" title="Поріг низького заряду">
+              <select id="prefHeadsetLowThreshold" title="Low battery threshold" data-i18n-title="audio_low_threshold_title" aria-label="Low battery threshold" data-i18n-aria-label="audio_low_threshold_title">
                 <option value="10">≤ 10%</option>
                 <option value="15">≤ 15%</option>
                 <option value="20" selected>≤ 20%</option>
@@ -467,16 +467,16 @@
 
         <div class="zone-note hidden" id="gt808InfoBanner">
           <span class="zone-pill">GT808 RGB INFO</span>
-          <span>У навушниках <strong>Onikuma GT808</strong> підсвітка керується фізичною кнопкою на чашці (подвійний клік). Нові RGB-навушники з підтримкою OpenRGB підхопляться автоматично у вкладці <strong>OpenRGB</strong>.</span>
+          <span><span data-i18n="gt808_banner_prefix">On </span><strong>Onikuma GT808</strong><span data-i18n="gt808_banner_mid"> headsets, RGB lighting is controlled by the physical button on the earcup (double-click). OpenRGB-compatible headsets appear automatically in the </span><strong>OpenRGB</strong>.</span>
         </div>
 
         <div class="grid-2">
           <div class="fusion-panel">
-            <div class="panel-title">🔊 ВИВІД ЗВУКУ (НАВУШНИКИ / ДИНАМІКИ)</div>
+            <div class="panel-title" data-i18n="audio_outputs_title">🔊 AUDIO OUTPUT (HEADPHONES / SPEAKERS)</div>
             <div class="audio-list" id="audioOutputsList"></div>
           </div>
           <div class="fusion-panel">
-            <div class="panel-title">🎙 ВВІД ЗВУКУ (МІКРОФОНИ)</div>
+            <div class="panel-title" data-i18n="audio_inputs_title">🎙 AUDIO INPUT (MICROPHONES)</div>
             <div class="audio-list" id="audioInputsList"></div>
           </div>
         </div>
@@ -487,17 +487,17 @@
         <div class="sub-header">
           <div>
             <h2>OpenRGB SDK <span class="model-tag">PORT 6742</span></h2>
-            <span class="stage-status" id="badgeOpenRgb">Не підключено</span>
+            <span class="stage-status" id="badgeOpenRgb" data-i18n="openrgb_disconnected">Disconnected</span>
           </div>
         </div>
 
         <div class="fusion-panel">
-          <div class="panel-title">OPENRGB SDK SERVER (МАЙБУТНІ RGB-ПРИСТРОЇ ТА SPLIT-ZONE)</div>
-          <p class="muted-text">Підключіть OpenRGB SDK Server, щоб керувати будь-якими майбутніми RGB-мишками, навушниками чи багатозонними клавіатурами (включно з <strong>Split 2-Color</strong>: ліва половина — Колір 1, права — Колір 2).</p>
+          <div class="panel-title" data-i18n="openrgb_panel_title">OPENRGB SDK SERVER (FUTURE RGB DEVICES &amp; SPLIT-ZONE)</div>
+          <p class="muted-text"><span data-i18n="openrgb_desc_prefix">Connect an OpenRGB SDK Server to control any future RGB mice, headsets, or multi-zone keyboards (including </span><strong data-i18n="openrgb_desc_bold">Split 2-Color</strong><span data-i18n="openrgb_desc_suffix">: left half — Color 1, right half — Color 2).</span></p>
           <div class="inline-form">
-            <input type="text" id="openrgbHost" value="127.0.0.1" placeholder="Host" />
-            <input type="number" id="openrgbPort" value="6742" min="1" max="65535" style="width:110px" />
-            <button class="f-btn primary" id="btnScanOpenRgb">СКАНУВАТИ</button>
+            <input type="text" id="openrgbHost" value="127.0.0.1" placeholder="Host" data-i18n-placeholder="openrgb_host_placeholder" aria-label="OpenRGB server host" data-i18n-aria-label="openrgb_host_aria" />
+            <input type="number" id="openrgbPort" value="6742" min="1" max="65535" style="width:110px" aria-label="OpenRGB server port" data-i18n-aria-label="openrgb_port_aria" />
+            <button type="button" class="f-btn primary" id="btnScanOpenRgb" data-i18n="openrgb_scan_btn">SCAN</button>
           </div>
           <div class="openrgb-list" id="openrgbList"></div>
         </div>
@@ -507,72 +507,85 @@
       <section class="tab-panel" id="tab-settings">
         <div class="sub-header">
           <div>
-            <h2 data-i18n="settings_title">НАЛАШТУВАННЯ ASUSLIGHTHUB</h2>
-            <span class="stage-status">Мова, тема, автозапуск, системний трей та оновлення</span>
+            <h2 data-i18n="settings_title">ASUSLIGHTHUB SETTINGS</h2>
+            <span class="stage-status" data-i18n="settings_subtitle">Language, theme, autostart, system tray, preferred headset, hotkeys, and updates</span>
           </div>
           <div class="inline-form">
-            <span class="model-tag" id="lblAppVersion">v0.4.1</span>
-            <button class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Перевірити оновлення</button>
-            <button class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="install_ota">⬇ Оновити зараз (OTA)</button>
+            <span class="model-tag hidden" id="lblAppVersion"></span>
+            <button type="button" class="f-btn ghost" id="btnOpenLogs" data-i18n="open_logs">📂 Open Logs Folder</button>
+            <button type="button" class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Check Updates</button>
+            <button type="button" class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="install_ota">⬇ Update Now (OTA)</button>
           </div>
         </div>
 
         <div class="fusion-panel">
-          <div id="updateStatusMsg" class="muted-text hidden"></div>
+          <div id="updateStatusMsg" class="muted-text hidden" role="status" aria-live="polite"></div>
 
           <div class="row-2">
             <div class="slider-block">
-              <div class="slider-head"><span data-i18n="lang_label">МОВА ІНТЕРФЕЙСУ</span></div>
-              <select id="prefLanguage">
+              <div class="slider-head"><span data-i18n="lang_label">INTERFACE LANGUAGE</span></div>
+              <select id="prefLanguage" aria-label="Interface language" data-i18n-aria-label="lang_label">
                 <option value="uk">Українська (UA)</option>
                 <option value="ru">Русский (RU)</option>
                 <option value="en">English (EN)</option>
               </select>
             </div>
             <div class="slider-block">
-              <div class="slider-head"><span data-i18n="theme_label">ТЕМА ІНТЕРФЕЙСУ</span></div>
-              <select id="prefTheme">
-                <option value="fusion">Fusion Orange</option>
-                <option value="cyber">Cyber Cyan</option>
-                <option value="crimson">ROG Crimson</option>
-                <option value="violet">Stealth Violet</option>
+              <div class="slider-head"><span data-i18n="theme_label">INTERFACE THEME</span></div>
+              <select id="prefTheme" aria-label="Interface theme" data-i18n-aria-label="theme_label">
+                <option value="fusion" data-i18n="theme_fusion">Fusion Orange</option>
+                <option value="cyber" data-i18n="theme_cyber">Cyber Cyan</option>
+                <option value="crimson" data-i18n="theme_crimson">ROG Crimson</option>
+                <option value="violet" data-i18n="theme_violet">Stealth Violet</option>
               </select>
             </div>
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head"><span data-i18n="preferred_headset_label">PREFERRED HEADSET</span></div>
+            <select id="settingPreferredHeadset" aria-label="Preferred headset" data-i18n-aria-label="preferred_headset_label">
+              <option value="" data-i18n="preferred_headset_auto">Auto</option>
+            </select>
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head"><span data-i18n="hotkey_status_title">GLOBAL HOTKEY STATUS</span></div>
+            <div id="hotkeyStatusList" class="hotkey-status-list"></div>
           </div>
 
           <div class="prefs-list">
             <label class="pref-row">
               <div>
-                <strong data-i18n="pref_autostart">Автозапуск разом із Windows</strong>
-                <span data-i18n="pref_autostart_sub">Автоматично запускати ASUSlightHub при вході в систему</span>
+                <strong data-i18n="pref_autostart">Start with Windows</strong>
+                <span data-i18n="pref_autostart_sub">Launch ASUSlightHub automatically on Windows login</span>
               </div>
               <input type="checkbox" id="prefAutostart" />
             </label>
             <label class="pref-row">
               <div>
-                <strong data-i18n="pref_tray_icons">Іконки заряду в панелі задач Windows (біля годинника)</strong>
-                <span data-i18n="pref_tray_icons_sub">Окремі цифрові іконки заряду гарнітури та мишки прямо в системному треї Windows</span>
+                <strong data-i18n="pref_tray_icons">Windows Taskbar Battery Icons (near clock)</strong>
+                <span data-i18n="pref_tray_icons_sub">Separate numeric battery icons for headset and mouse in the system tray</span>
               </div>
               <input type="checkbox" id="prefShowWidget" checked />
             </label>
             <label class="pref-row">
               <div>
-                <strong data-i18n="pref_hide_disc">Приховувати відключені пристрої (авто-детекція)</strong>
-                <span data-i18n="pref_hide_disc_sub">При відключенні мишки її вкладка автоматично зникає і з'являється при підключенні</span>
+                <strong data-i18n="pref_hide_disc">Hide disconnected devices (auto-detect)</strong>
+                <span data-i18n="pref_hide_disc_sub">Automatically hides mouse tab when unplugged and shows it when reconnected</span>
               </div>
               <input type="checkbox" id="prefHideDisconnected" checked />
             </label>
             <label class="pref-row">
               <div>
-                <strong data-i18n="pref_min_tray">Згортати в системний трей при закритті</strong>
-                <span data-i18n="pref_min_tray_sub">0% навантаження на CPU у фоні та активні хоткеї яскравості</span>
+                <strong data-i18n="pref_min_tray">Minimize to system tray on close</strong>
+                <span data-i18n="pref_min_tray_sub">0% idle CPU usage in background with active global hotkeys</span>
               </div>
               <input type="checkbox" id="prefMinimizeTray" checked />
             </label>
             <label class="pref-row">
               <div>
-                <strong data-i18n="pref_restore">Відновлювати підсвітку при запуску</strong>
-                <span data-i18n="pref_restore_sub">Автоматично застосовує активний профіль після старту</span>
+                <strong data-i18n="pref_restore">Restore lighting on startup</strong>
+                <span data-i18n="pref_restore_sub">Automatically applies your active RGB profile on launch</span>
               </div>
               <input type="checkbox" id="prefRestoreStartup" checked />
             </label>

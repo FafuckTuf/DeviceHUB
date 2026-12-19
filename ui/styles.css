@@ -542,6 +542,7 @@ code {
   display: block;
   border-radius: 50%;
   box-shadow: 0 0 0 2px #2b303e, 0 8px 24px rgba(0, 0, 0, 0.55);
+  touch-action: none;
 }
 
 .wheel-cursor {
@@ -765,38 +766,56 @@ input[type="range"] {
   gap: 6px;
 }
 
-.preset-chip {
+.preset-chip-wrap {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 5px;
+  background: #101217;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.preset-chip-wrap:hover {
+  border-color: var(--fusion);
+}
+
+.preset-chip-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
-  border-radius: 5px;
-  background: #101217;
-  border: 1px solid var(--border);
+  background: transparent;
+  border: none;
+  color: var(--text);
   font-size: 11.5px;
   cursor: pointer;
 }
 
-.preset-chip:hover {
-  border-color: var(--fusion);
+.preset-chip-btn:hover {
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .preset-dot {
   width: 11px;
   height: 11px;
   border-radius: 50%;
+  flex-shrink: 0;
 }
 
-.preset-del {
-  background: none;
+.preset-del-btn {
+  background: transparent;
   border: none;
+  border-left: 1px solid var(--border);
   color: var(--muted);
   cursor: pointer;
   font-size: 13px;
+  padding: 0 7px;
+  line-height: 1;
 }
 
-.preset-del:hover {
+.preset-del-btn:hover {
   color: var(--danger);
+  background: rgba(255, 51, 85, 0.08);
 }
 
 /* OTHER TABS */
@@ -932,6 +951,73 @@ input[type="range"] {
   height: 16px;
 }
 
+.cache-badge {
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+  padding: 2px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.4px;
+}
+
+.hotkey-status-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hotkey-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  background: #101217;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.hotkey-badge.active {
+  border-color: rgba(16, 255, 132, 0.4);
+  background: rgba(16, 255, 132, 0.08);
+}
+
+.hotkey-badge.conflict {
+  border-color: rgba(255, 51, 85, 0.5);
+  background: rgba(255, 51, 85, 0.1);
+}
+
+.hotkey-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.hotkey-badge.active .hotkey-badge-dot {
+  background: var(--ok);
+}
+
+.hotkey-badge.conflict .hotkey-badge-dot {
+  background: var(--danger);
+}
+
+.hotkey-badge-state {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.hotkey-badge.active .hotkey-badge-state {
+  color: var(--ok);
+}
+
+.hotkey-badge.conflict .hotkey-badge-state {
+  color: #ff6b81;
+}
+
 .toast {
   position: fixed;
   right: 18px;
@@ -944,6 +1030,31 @@ input[type="range"] {
   font-size: 12.5px;
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
   z-index: 999;
+}
+
+/* Accessibility: Keyboard focus indicators */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible,
+.dev-tile:focus-visible,
+.preset-chip-btn:focus-visible,
+.preset-del-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Accessibility: Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .hidden {

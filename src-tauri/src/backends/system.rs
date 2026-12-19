@@ -1,19 +1,47 @@
 use crate::traits::RgbColor;
 use serde::{Deserialize, Serialize};
-use std::io::Read;
-use std::process::Command;
+use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
+use url::Url;
 
+#[cfg(windows)]
+use std::ffi::c_void;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 #[cfg(windows)]
+use std::process::Command;
+#[cfg(windows)]
+use windows::core::{w, PCWSTR};
+#[cfg(windows)]
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS};
+#[cfg(windows)]
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+#[cfg(windows)]
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_SZ,
+};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-const APP_VALUE: &str = "ASUSlightHub";
+#[cfg(windows)]
+const RUN_SUBKEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
+#[cfg(windows)]
+const BIOS_SUBKEY: PCWSTR = w!(r"HARDWARE\DESCRIPTION\System\BIOS");
+#[cfg(windows)]
+const APP_VALUE_W: PCWSTR = w!("ASUSlightHub");
+
+const REPO_PATH: &str = "/FafuckTuf/ASUSlightHub";
+const REPO_PATH_PREFIX: &str = "/FafuckTuf/ASUSlightHub/";
+const RELEASE_DOWNLOAD_PREFIX: &str = "/FafuckTuf/ASUSlightHub/releases/download/";
+const EXPECTED_EXE_ASSET: &str = "ASUSlightHub.exe";
+const EXPECTED_SHA256_ASSET: &str = "ASUSlightHub.exe.sha256";
+const FALLBACK_SHA256_ASSET: &str = "sha256sums.txt";
+
+const MIN_OTA_EXE_BYTES: u64 = 1_000_000;
+const MAX_OTA_EXE_BYTES: u64 = 200_000_000;
+const MAX_SHA256_FILE_BYTES: u64 = 64 * 1024;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const GITHUB_RELEASES_API: &str =
@@ -35,38 +63,296 @@ pub struct UpdateCheckResult {
     pub update_available: bool,
     pub release_url: String,
     pub download_url: Option<String>,
+    pub sha256_url: Option<String>,
+    pub expected_sha256: Option<String>,
     pub message: String,
 }
 
-/// Compares semantic versions (`major.minor.patch`) — returns `true` only if `latest > current`.
-pub fn is_newer_version(latest: &str, current: &str) -> bool {
-    let parse = |s: &str| -> (u32, u32, u32) {
-        let mut it = s
-            .trim()
-            .trim_start_matches('v')
-            .split('.')
-            .map(|p| p.parse::<u32>().unwrap_or(0));
-        (
-            it.next().unwrap_or(0),
-            it.next().unwrap_or(0),
-            it.next().unwrap_or(0),
-        )
-    };
-    parse(latest) > parse(current)
+#[cfg(windows)]
+struct RegKeyGuard(HKEY);
+
+#[cfg(windows)]
+impl Drop for RegKeyGuard {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` is an owned registry key handle opened via `RegOpenKeyExW`
+            // and is closed exactly once when `RegKeyGuard` is dropped.
+            unsafe {
+                let _ = RegCloseKey(self.0);
+            }
+        }
+    }
 }
 
-/// Validates that a GitHub URL contains no shell metacharacters or whitespace.
-pub fn is_safe_github_url(url: &str) -> bool {
-    if !url.starts_with("https://github.com/FafuckTuf/ASUSlightHub") {
+#[cfg(windows)]
+fn reg_read_sz(root: HKEY, subkey: PCWSTR, value_name: PCWSTR) -> Option<String> {
+    let mut size: u32 = 0;
+    // SAFETY: Passing `pvdata = None` causes `RegGetValueW` to only write the required
+    // byte count into the valid stack variable `size`.
+    let err = unsafe {
+        RegGetValueW(
+            root,
+            subkey,
+            value_name,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut size),
+        )
+    };
+    if err != ERROR_SUCCESS || size == 0 {
+        return None;
+    }
+
+    for _ in 0..3 {
+        let mut buf: Vec<u16> = vec![0u16; (size as usize).div_ceil(2).max(1)];
+        let mut actual_size = (buf.len() * 2) as u32;
+        // SAFETY: `buf` is a live, properly aligned `Vec<u16>` of byte length `actual_size`.
+        let err = unsafe {
+            RegGetValueW(
+                root,
+                subkey,
+                value_name,
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr().cast::<c_void>()),
+                Some(&mut actual_size),
+            )
+        };
+        if err == ERROR_MORE_DATA {
+            size = actual_size;
+            continue;
+        }
+        if err != ERROR_SUCCESS {
+            return None;
+        }
+        let u16_len = (actual_size as usize) / 2;
+        let slice = &buf[..u16_len.min(buf.len())];
+        let end = slice.iter().position(|&u| u == 0).unwrap_or(slice.len());
+        return Some(String::from_utf16_lossy(&slice[..end]));
+    }
+    None
+}
+
+#[cfg(windows)]
+fn reg_open_run_for_write() -> Result<RegKeyGuard, String> {
+    let mut raw = HKEY::default();
+    // SAFETY: `raw` is a valid out-pointer that receives the opened handle on `ERROR_SUCCESS`.
+    let err = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, RUN_SUBKEY, 0, KEY_SET_VALUE, &mut raw) };
+    if err != ERROR_SUCCESS {
+        return Err(format!("RegOpenKeyExW failed with Win32 error {}", err.0));
+    }
+    Ok(RegKeyGuard(raw))
+}
+
+#[cfg(windows)]
+fn reg_write_sz(key: &RegKeyGuard, value_name: PCWSTR, data: &str) -> Result<(), String> {
+    let mut bytes = Vec::with_capacity((data.len() + 1) * 2);
+    for unit in data.encode_utf16().chain(std::iter::once(0)) {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    // SAFETY: `key.0` is an open handle with `KEY_SET_VALUE` access and `bytes` is a valid
+    // NUL-terminated UTF-16LE buffer alive for the duration of the call.
+    let err = unsafe { RegSetValueExW(key.0, value_name, 0, REG_SZ, Some(&bytes)) };
+    if err != ERROR_SUCCESS {
+        return Err(format!("RegSetValueExW failed with Win32 error {}", err.0));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn expected_autostart_value() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Cannot resolve exe path: {e}"))?;
+    Ok(format!("\"{}\" --minimized", exe.display()))
+}
+
+fn parse_semver(raw: &str) -> Option<semver::Version> {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed);
+    semver::Version::parse(stripped).ok()
+}
+
+/// Compares semantic versions using `semver::Version` (handling prereleases) — returns `true`
+/// only when both inputs parse cleanly and `latest > current`.
+pub fn is_newer_version(latest: &str, current: &str) -> bool {
+    match (parse_semver(latest), parse_semver(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    }
+}
+
+/// Strictly validates that a URL points to the exact `FafuckTuf/ASUSlightHub` GitHub repository
+/// over HTTPS with no userinfo, custom port, path traversal, whitespace, control characters, or
+/// shell metacharacters.
+pub fn is_safe_github_url(raw: &str) -> bool {
+    if raw.is_empty()
+        || raw.contains("..")
+        || raw.contains('\\')
+        || raw.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(
+                    c,
+                    '&' | '|' | '^' | '%' | '<' | '>' | '"' | '\'' | '`' | '$' | ';' | '(' | ')'
+                )
+        })
+    {
         return false;
     }
-    !url.chars().any(|c| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                '&' | '|' | '^' | '%' | '<' | '>' | '"' | '\'' | '`' | '$' | ';' | '(' | ')'
-            )
-    })
+
+    let Ok(parsed) = Url::parse(raw) else {
+        return false;
+    };
+
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("github.com")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return false;
+    }
+
+    let path = parsed.path();
+    if path != REPO_PATH && !path.starts_with(REPO_PATH_PREFIX) {
+        return false;
+    }
+
+    !path.split('/').any(|seg| seg == "..")
+}
+
+/// Strictly validates a direct GitHub release asset download URL under
+/// `https://github.com/FafuckTuf/ASUSlightHub/releases/download/<tag>/<file>`.
+pub fn is_safe_release_download_url(raw: &str) -> bool {
+    if !is_safe_github_url(raw) {
+        return false;
+    }
+
+    let Ok(parsed) = Url::parse(raw) else {
+        return false;
+    };
+
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return false;
+    }
+
+    let Some(rest) = parsed.path().strip_prefix(RELEASE_DOWNLOAD_PREFIX) else {
+        return false;
+    };
+
+    let mut segments = rest.split('/');
+    let Some(tag) = segments.next() else {
+        return false;
+    };
+    let Some(file) = segments.next() else {
+        return false;
+    };
+
+    !tag.is_empty() && !file.is_empty() && tag != "." && file != "." && segments.next().is_none()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn decode_sha256_hex(hex: &str) -> Option<[u8; 32]> {
+    let bytes = hex.as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let hi = hex_nibble(bytes[i * 2])?;
+        let lo = hex_nibble(bytes[i * 2 + 1])?;
+        *slot = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn format_hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn extract_expected_sha256_token(expected_hex: &str) -> Result<&str, String> {
+    let lines: Vec<&str> = expected_hex
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+
+    if lines.is_empty() {
+        return Err("SHA-256 checksum content is empty".into());
+    }
+
+    if lines.len() == 1 {
+        let token = lines[0]
+            .split_whitespace()
+            .next()
+            .ok_or_else(|| "SHA-256 checksum line is empty".to_string())?;
+        return Ok(token);
+    }
+
+    for line in lines {
+        let mut parts = line.split_whitespace();
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(name_raw) = parts.next() else {
+            continue;
+        };
+        let name = name_raw
+            .trim_start_matches('*')
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(name_raw);
+        if name.eq_ignore_ascii_case(EXPECTED_EXE_ASSET) {
+            return Ok(hash);
+        }
+    }
+
+    Err(format!(
+        "Checksum file does not contain an entry for {EXPECTED_EXE_ASSET}"
+    ))
+}
+
+/// Verifies that `bytes` matches `expected_hex`, accepting either a plain 64-character hex digest
+/// or standard `sha256sum` output (`<hex>  ASUSlightHub.exe`, case-insensitive).
+pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<(), String> {
+    let token = extract_expected_sha256_token(expected_hex)?;
+    let expected = decode_sha256_hex(token)
+        .ok_or_else(|| format!("Malformed SHA-256 digest: expected 64 hex chars, got {token:?}"))?;
+
+    let actual_digest = Sha256::digest(bytes);
+    let actual: &[u8] = actual_digest.as_ref();
+
+    let mut diff: u8 = 0;
+    for (&a, &b) in actual.iter().zip(expected.iter()) {
+        diff |= a ^ b;
+    }
+
+    if diff != 0 {
+        return Err(format!(
+            "SHA-256 mismatch: expected {}, got {}",
+            format_hex_lower(&expected),
+            format_hex_lower(actual)
+        ));
+    }
+
+    Ok(())
 }
 
 /// Reads the real PC / laptop model name once from Windows BIOS Registry and caches it via `OnceLock`.
@@ -75,37 +361,21 @@ pub fn detect_system_model() -> DeviceModelInfo {
         .get_or_init(|| {
             #[cfg(windows)]
             {
-                let query_val = |value_name: &str| -> Option<String> {
-                    let out = Command::new("reg")
-                        .args([
-                            "query",
-                            r"HKLM\HARDWARE\DESCRIPTION\System\BIOS",
-                            "/v",
-                            value_name,
-                        ])
-                        .creation_flags(CREATE_NO_WINDOW)
-                        .output()
-                        .ok()?;
-                    if !out.status.success() {
-                        return None;
+                let query_val = |value_name: PCWSTR| -> Option<String> {
+                    let val = reg_read_sz(HKEY_LOCAL_MACHINE, BIOS_SUBKEY, value_name)?;
+                    let trimmed = val.trim();
+                    if trimmed.is_empty()
+                        || trimmed == "System Product Name"
+                        || trimmed == "To Be Filled By O.E.M."
+                    {
+                        None
+                    } else {
+                        Some(trimmed.to_string())
                     }
-                    let text = String::from_utf8_lossy(&out.stdout);
-                    for line in text.lines() {
-                        if let Some(pos) = line.find("REG_SZ") {
-                            let val = line[pos + 6..].trim().to_string();
-                            if !val.is_empty()
-                                && val != "System Product Name"
-                                && val != "To Be Filled By O.E.M."
-                            {
-                                return Some(val);
-                            }
-                        }
-                    }
-                    None
                 };
 
-                let raw_product = query_val("SystemProductName")
-                    .or_else(|| query_val("BaseBoardProduct"))
+                let raw_product = query_val(w!("SystemProductName"))
+                    .or_else(|| query_val(w!("BaseBoardProduct")))
                     .unwrap_or_else(|| "PC Keyboard".into());
 
                 let parts: Vec<&str> = raw_product.split_whitespace().collect();
@@ -153,11 +423,8 @@ pub fn detect_system_model() -> DeviceModelInfo {
 pub fn is_autostart_enabled() -> bool {
     #[cfg(windows)]
     {
-        Command::new("reg")
-            .args(["query", RUN_KEY, "/v", APP_VALUE])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map(|o| o.status.success())
+        reg_read_sz(HKEY_CURRENT_USER, RUN_SUBKEY, APP_VALUE_W)
+            .map(|v| !v.trim().is_empty())
             .unwrap_or(false)
     }
     #[cfg(not(windows))]
@@ -166,29 +433,40 @@ pub fn is_autostart_enabled() -> bool {
     }
 }
 
-/// Enables or disables starting ASUSlightHub automatically with Windows.
+/// Enables or disables starting ASUSlightHub automatically with Windows (launching with `--minimized`).
 pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         if enable {
-            let exe = std::env::current_exe()
-                .map_err(|e| format!("Cannot resolve exe path: {e}"))?;
-            let val = format!("\"{}\"", exe.display());
-            let out = Command::new("reg")
-                .args(["add", RUN_KEY, "/v", APP_VALUE, "/t", "REG_SZ", "/d", &val, "/f"])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output()
-                .map_err(|e| format!("reg add failed: {e}"))?;
-            if !out.status.success() {
-                return Err(String::from_utf8_lossy(&out.stderr).to_string());
-            }
+            let val = expected_autostart_value()?;
+            let key = reg_open_run_for_write()?;
+            reg_write_sz(&key, APP_VALUE_W, &val)
         } else {
-            let _ = Command::new("reg")
-                .args(["delete", RUN_KEY, "/v", APP_VALUE, "/f"])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
+            let mut raw = HKEY::default();
+            // SAFETY: `raw` is a valid out-pointer receiving the opened handle on `ERROR_SUCCESS`.
+            let open_err =
+                unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, RUN_SUBKEY, 0, KEY_SET_VALUE, &mut raw) };
+            if open_err == ERROR_FILE_NOT_FOUND {
+                return Ok(());
+            }
+            if open_err != ERROR_SUCCESS {
+                return Err(format!(
+                    "RegOpenKeyExW failed with Win32 error {}",
+                    open_err.0
+                ));
+            }
+            let key = RegKeyGuard(raw);
+            // SAFETY: `key.0` is an open handle with `KEY_SET_VALUE` access.
+            let del_err = unsafe { RegDeleteValueW(key.0, APP_VALUE_W) };
+            if del_err == ERROR_SUCCESS || del_err == ERROR_FILE_NOT_FOUND {
+                Ok(())
+            } else {
+                Err(format!(
+                    "RegDeleteValueW failed with Win32 error {}",
+                    del_err.0
+                ))
+            }
         }
-        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -197,7 +475,34 @@ pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
     }
 }
 
-/// Checks latest release metadata and direct `.exe` asset download URL for in-app OTA updates.
+/// If autostart is currently enabled in `HKCU\...\Run`, ensures its command points to the current
+/// executable path and includes `--minimized`. Returns `Ok(true)` if the entry was updated.
+pub fn ensure_autostart_path_current() -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        let Some(existing) = reg_read_sz(HKEY_CURRENT_USER, RUN_SUBKEY, APP_VALUE_W) else {
+            return Ok(false);
+        };
+        let expected = expected_autostart_value()?;
+        if existing.trim().eq_ignore_ascii_case(&expected) {
+            return Ok(false);
+        }
+        let key = reg_open_run_for_write()?;
+        reg_write_sz(&key, APP_VALUE_W, &expected)?;
+        log::info!(
+            "Updated autostart registry entry from {:?} to {:?}",
+            existing,
+            expected
+        );
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
+}
+
+/// Checks latest release metadata and exact `ASUSlightHub.exe` / checksum asset download URLs.
 pub fn check_github_updates() -> UpdateCheckResult {
     let default_url = "https://github.com/FafuckTuf/ASUSlightHub/releases".to_string();
     #[cfg(windows)]
@@ -206,9 +511,14 @@ pub fn check_github_updates() -> UpdateCheckResult {
             r#"
 $ErrorActionPreference = 'Stop'
 $r = Invoke-RestMethod -Uri '{GITHUB_RELEASES_API}' -Headers @{{ 'User-Agent' = 'ASUSlightHub' }} -TimeoutSec 8
-$asset = $r.assets | Where-Object {{ $_.name -like '*.exe' }} | Select-Object -First 1
-$dl = if ($asset) {{ $asset.browser_download_url }} else {{ '' }}
-Write-Output "$($r.tag_name)|$($r.html_url)|$dl"
+$exe = $r.assets | Where-Object {{ $_.name -ieq '{EXPECTED_EXE_ASSET}' }} | Select-Object -First 1
+$sha = $r.assets | Where-Object {{ $_.name -ieq '{EXPECTED_SHA256_ASSET}' }} | Select-Object -First 1
+if (-not $sha) {{
+    $sha = $r.assets | Where-Object {{ $_.name -ieq '{FALLBACK_SHA256_ASSET}' }} | Select-Object -First 1
+}}
+$dl = if ($exe) {{ $exe.browser_download_url }} else {{ '' }}
+$sh = if ($sha) {{ $sha.browser_download_url }} else {{ '' }}
+Write-Output "$($r.tag_name)|$($r.html_url)|$dl|$sh"
 "#
         );
         if let Ok(out) = Command::new("powershell")
@@ -225,14 +535,23 @@ Write-Output "$($r.tag_name)|$($r.html_url)|$dl"
         {
             if out.status.success() {
                 let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                let parts: Vec<&str> = text.splitn(3, '|').collect();
+                let parts: Vec<&str> = text.splitn(4, '|').collect();
                 if parts.len() >= 2 {
-                    let latest = parts[0].trim().trim_start_matches('v').to_string();
+                    let raw_tag = parts[0].trim();
+                    let latest = raw_tag
+                        .strip_prefix('v')
+                        .or_else(|| raw_tag.strip_prefix('V'))
+                        .unwrap_or(raw_tag)
+                        .to_string();
                     let rel_url = parts[1].trim().to_string();
                     let dl_url = parts
                         .get(2)
                         .map(|s| s.trim().to_string())
-                        .filter(|s| is_safe_github_url(s));
+                        .filter(|s| is_safe_release_download_url(s));
+                    let sha_url = parts
+                        .get(3)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| is_safe_release_download_url(s));
                     let update_available = is_newer_version(&latest, APP_VERSION);
                     let msg = if update_available {
                         format!("Доступне OTA-оновлення v{latest}")
@@ -249,6 +568,8 @@ Write-Output "$($r.tag_name)|$($r.html_url)|$dl"
                             default_url
                         },
                         download_url: dl_url,
+                        sha256_url: sha_url,
+                        expected_sha256: None,
                         message: msg,
                     };
                 }
@@ -262,34 +583,51 @@ Write-Output "$($r.tag_name)|$($r.html_url)|$dl"
         update_available: false,
         release_url: default_url,
         download_url: None,
+        sha256_url: None,
+        expected_sha256: None,
         message: "Не вдалося перевірити оновлення (перевірте інтернет)".into(),
     }
 }
 
-/// Full in-app OTA updater: downloads the new `.exe` into a PID-unique file in `%APPDATA%\ASUSlightHub`,
-/// verifies size & PE magic ("MZ") without loading the file into RAM, and schedules atomic self-swap.
-pub fn download_and_schedule_ota(download_url: &str) -> Result<(), String> {
-    if !is_safe_github_url(download_url)
-        || !download_url.starts_with("https://github.com/FafuckTuf/ASUSlightHub/releases/download/")
-    {
+/// Downloads a new release binary and its SHA-256 checksum asset, verifies PE header and exact
+/// SHA-256 digest, swaps the running executable in-place with immediate rollback on error, and
+/// relaunches the updated binary.
+pub fn download_and_install_update_verified(
+    download_url: &str,
+    sha256_url: Option<&str>,
+) -> Result<(), String> {
+    if !is_safe_release_download_url(download_url) {
         return Err("Invalid OTA download URL".into());
+    }
+
+    let sha_url = sha256_url.ok_or_else(|| {
+        "Refusing unverified OTA update: release does not provide a SHA-256 checksum asset"
+            .to_string()
+    })?;
+    if !is_safe_release_download_url(sha_url) {
+        return Err("Invalid OTA SHA-256 checksum URL".into());
     }
 
     #[cfg(windows)]
     {
-        let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Failed to locate current exe: {e}"))?;
+        let current_exe =
+            std::env::current_exe().map_err(|e| format!("Failed to locate current exe: {e}"))?;
         let current_pid = std::process::id();
-        let mut ota_dir = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
-        ota_dir.push("ASUSlightHub");
-        let _ = std::fs::create_dir_all(&ota_dir);
-        let temp_exe = ota_dir.join(format!("ASUSlightHub_ota_{current_pid}.exe"));
+        let temp_dir = std::env::temp_dir();
+        let temp_exe = temp_dir.join(format!("ASUSlightHub_ota_{current_pid}.exe"));
+        let temp_sha = temp_dir.join(format!("ASUSlightHub_ota_{current_pid}.sha256"));
 
-        // 1. Download new binary using env vars (no string interpolation in PowerShell)
+        let cleanup_temps = || {
+            let _ = std::fs::remove_file(&temp_exe);
+            let _ = std::fs::remove_file(&temp_sha);
+        };
+
+        // 1. Download executable and checksum using env vars (no string interpolation).
         let dl_script = r#"
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Invoke-WebRequest -Uri $env:LH_OTA_URL -OutFile $env:LH_OTA_TMP -UseBasicParsing -TimeoutSec 60
+Invoke-WebRequest -Uri $env:LH_OTA_SHA_URL -OutFile $env:LH_OTA_SHA_TMP -UseBasicParsing -TimeoutSec 30
 "#;
         let out = Command::new("powershell")
             .args([
@@ -302,70 +640,167 @@ Invoke-WebRequest -Uri $env:LH_OTA_URL -OutFile $env:LH_OTA_TMP -UseBasicParsing
             ])
             .env("LH_OTA_URL", download_url)
             .env("LH_OTA_TMP", &temp_exe)
+            .env("LH_OTA_SHA_URL", sha_url)
+            .env("LH_OTA_SHA_TMP", &temp_sha)
             .creation_flags(CREATE_NO_WINDOW)
             .output()
-            .map_err(|e| format!("OTA download failed: {e}"))?;
+            .map_err(|e| {
+                cleanup_temps();
+                format!("OTA download failed: {e}")
+            })?;
 
         if !out.status.success() {
+            cleanup_temps();
             return Err(format!(
                 "OTA download error: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             ));
         }
 
-        // 2. Verify downloaded file size & PE "MZ" header reading only 2 bytes
-        let meta = std::fs::metadata(&temp_exe).map_err(|e| format!("OTA file missing: {e}"))?;
-        if meta.len() < 1_000_000 {
-            let _ = std::fs::remove_file(&temp_exe);
-            return Err("Downloaded OTA binary is unexpectedly small".into());
+        // 2. Read and validate checksum file.
+        let sha_meta = std::fs::metadata(&temp_sha).map_err(|e| {
+            cleanup_temps();
+            format!("OTA checksum file missing: {e}")
+        })?;
+        if sha_meta.len() == 0 || sha_meta.len() > MAX_SHA256_FILE_BYTES {
+            cleanup_temps();
+            return Err("OTA checksum file has an unexpected size".into());
         }
-        let mut magic = [0u8; 2];
-        let mut file =
-            std::fs::File::open(&temp_exe).map_err(|e| format!("Failed to verify OTA file: {e}"))?;
-        file.read_exact(&mut magic)
-            .map_err(|e| format!("Failed to read OTA header: {e}"))?;
-        drop(file);
-        if &magic != b"MZ" {
+        let sha_text = std::fs::read_to_string(&temp_sha).map_err(|e| {
+            cleanup_temps();
+            format!("Failed to read OTA checksum file: {e}")
+        })?;
+        let _ = std::fs::remove_file(&temp_sha);
+
+        // 3. Validate downloaded executable size, PE magic ("MZ"), and exact SHA-256 digest.
+        let exe_meta = std::fs::metadata(&temp_exe).map_err(|e| {
+            let _ = std::fs::remove_file(&temp_exe);
+            format!("OTA file missing: {e}")
+        })?;
+        if exe_meta.len() < MIN_OTA_EXE_BYTES || exe_meta.len() > MAX_OTA_EXE_BYTES {
+            let _ = std::fs::remove_file(&temp_exe);
+            return Err(format!(
+                "Downloaded OTA binary has unexpected size ({} bytes)",
+                exe_meta.len()
+            ));
+        }
+
+        let exe_bytes = std::fs::read(&temp_exe).map_err(|e| {
+            let _ = std::fs::remove_file(&temp_exe);
+            format!("Failed to read OTA binary: {e}")
+        })?;
+        if exe_bytes.len() < 2 || &exe_bytes[..2] != b"MZ" {
             let _ = std::fs::remove_file(&temp_exe);
             return Err("Downloaded OTA file is not a valid Windows executable".into());
         }
+        if let Err(err) = verify_sha256(&exe_bytes, &sha_text) {
+            let _ = std::fs::remove_file(&temp_exe);
+            return Err(format!("OTA integrity verification failed: {err}"));
+        }
+        drop(exe_bytes);
 
-        // 3. Spawn detached hidden swapper passing paths strictly via env vars
-        let swap_script = r#"
-$ErrorActionPreference = 'SilentlyContinue'
-$pidToWait = [int]$env:LH_OTA_PID
-for ($i = 0; $i -lt 40; $i++) {
-  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 250
-}
-Start-Sleep -Milliseconds 300
-Copy-Item -LiteralPath $env:LH_OTA_TMP -Destination $env:LH_OTA_DST -Force
-Remove-Item -LiteralPath $env:LH_OTA_TMP -Force
-Start-Process -FilePath $env:LH_OTA_DST
-"#;
+        // 4. Atomic-style in-place swap with immediate rollback on any failure.
+        let old_exe = current_exe.with_extension("exe.old");
+        if old_exe.exists() {
+            if let Err(e) = std::fs::remove_file(&old_exe) {
+                log::warn!("Could not remove stale backup {}: {e}", old_exe.display());
+            }
+        }
 
-        Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                swap_script,
-            ])
-            .env("LH_OTA_PID", current_pid.to_string())
-            .env("LH_OTA_TMP", &temp_exe)
-            .env("LH_OTA_DST", &current_exe)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("Failed to start OTA installer: {e}"))?;
+        if let Err(e) = std::fs::rename(&current_exe, &old_exe) {
+            let _ = std::fs::remove_file(&temp_exe);
+            return Err(format!("Failed to move current executable aside: {e}"));
+        }
 
+        let install_res = match std::fs::rename(&temp_exe, &current_exe) {
+            Ok(()) => Ok(()),
+            Err(_) => std::fs::copy(&temp_exe, &current_exe)
+                .map(|_| {
+                    let _ = std::fs::remove_file(&temp_exe);
+                })
+                .map_err(|e| format!("Failed to place updated executable: {e}")),
+        };
+
+        if let Err(err) = install_res {
+            let _ = std::fs::remove_file(&current_exe);
+            if let Err(rb_err) = std::fs::rename(&old_exe, &current_exe) {
+                log::error!("OTA rollback failed: {rb_err}");
+            }
+            let _ = std::fs::remove_file(&temp_exe);
+            log::error!("OTA install failed and was rolled back: {err}");
+            return Err(err);
+        }
+
+        // 5. Relaunch updated binary; rollback if spawning fails.
+        if let Err(spawn_err) = Command::new(&current_exe).spawn() {
+            let _ = std::fs::rename(&current_exe, &temp_exe);
+            if let Err(rb_err) = std::fs::rename(&old_exe, &current_exe) {
+                log::error!("OTA relaunch rollback failed: {rb_err}");
+            }
+            log::error!("Failed to launch updated executable, rolled back: {spawn_err}");
+            return Err(format!(
+                "Failed to launch updated executable (rolled back): {spawn_err}"
+            ));
+        }
+
+        log::info!(
+            "OTA update verified, installed, and relaunched from {}",
+            current_exe.display()
+        );
         Ok(())
     }
 
     #[cfg(not(windows))]
     {
         Err("OTA update is supported on Windows only".into())
+    }
+}
+
+/// Compatibility wrapper for callers that have not yet switched to
+/// [`download_and_install_update_verified`]. Always fails closed because no checksum URL is supplied.
+pub fn download_and_schedule_ota(download_url: &str) -> Result<(), String> {
+    download_and_install_update_verified(download_url, None)
+}
+
+/// Removes stale `*.exe.old` backups next to the current executable and temporary
+/// `ASUSlightHub_ota_*` files left behind by previous update attempts.
+pub fn cleanup_ota_artifacts() {
+    if let Ok(current_exe) = std::env::current_exe() {
+        if let Some(dir) = current_exe.parent() {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                    if name.ends_with(".exe.old") {
+                        if let Err(e) = std::fs::remove_file(&path) {
+                            log::warn!("Failed to remove stale OTA backup {}: {e}", path.display());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut candidate_dirs = vec![std::env::temp_dir()];
+    if let Some(cfg_dir) = dirs::config_dir() {
+        candidate_dirs.push(cfg_dir.join("ASUSlightHub"));
+    }
+
+    for dir in candidate_dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let is_ota_temp = name.starts_with("asuslighthub_ota_")
+                && (name.ends_with(".exe") || name.ends_with(".sha256"));
+            if is_ota_temp {
+                if let Err(e) = std::fs::remove_file(&path) {
+                    log::warn!("Failed to remove stale OTA temp {}: {e}", path.display());
+                }
+            }
+        }
     }
 }
 
@@ -437,18 +872,117 @@ mod tests {
 
     #[test]
     fn semver_comparison_works() {
-        assert!(is_newer_version("0.4.1", "0.4.0"));
+        assert!(is_newer_version("0.5.0", "0.4.1"));
         assert!(is_newer_version("v1.0.0", "0.9.9"));
-        assert!(!is_newer_version("0.4.0", "0.4.0"));
-        assert!(!is_newer_version("0.3.9", "0.4.0"));
+        assert!(is_newer_version("V1.0.0", "0.9.9"));
+        assert!(is_newer_version("0.5.0", "0.5.0-beta.1"));
+        assert!(is_newer_version("0.5.0-alpha.1", "0.4.1"));
+        assert!(!is_newer_version("0.5.0-beta.1", "0.5.0"));
+        assert!(!is_newer_version("0.5.0", "0.5.0"));
+        assert!(!is_newer_version("0.4.9", "0.5.0"));
+        assert!(!is_newer_version("invalid", "0.4.1"));
+        assert!(!is_newer_version("0.5.0", "not-a-version"));
+        assert!(!is_newer_version("vv1.0.0", "0.9.9"));
     }
 
     #[test]
-    fn github_url_validator_blocks_injection() {
-        assert!(is_safe_github_url("https://github.com/FafuckTuf/ASUSlightHub/releases"));
-        assert!(!is_safe_github_url("https://github.com/FafuckTuf/ASUSlightHub&calc.exe"));
-        assert!(!is_safe_github_url("https://evil.com/FafuckTuf/ASUSlightHub"));
-        assert!(!is_safe_github_url("https://github.com/FafuckTuf/ASUSlightHub | whoami"));
+    fn github_url_validator_enforces_strict_repo_bounds() {
+        assert!(is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub"
+        ));
+        assert!(is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases/latest"
+        ));
+        assert!(is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases"
+        ));
+
+        assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub2"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHubAnything"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com@evil.com/FafuckTuf/ASUSlightHub"
+        ));
+        assert!(!is_safe_github_url(
+            "https://user:pass@github.com/FafuckTuf/ASUSlightHub"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com:8443/FafuckTuf/ASUSlightHub"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/../other"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases/download/../evil"
+        ));
+        assert!(!is_safe_github_url(
+            "http://github.com/FafuckTuf/ASUSlightHub"
+        ));
+        assert!(!is_safe_github_url(
+            "https://evil.com/FafuckTuf/ASUSlightHub"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub&calc.exe"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub | whoami"
+        ));
+        assert!(!is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub\n"
+        ));
+    }
+
+    #[test]
+    fn release_download_url_validator_works() {
+        assert!(is_safe_release_download_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/ASUSlightHub.exe"
+        ));
+        assert!(is_safe_release_download_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/ASUSlightHub.exe.sha256"
+        ));
+        assert!(!is_safe_release_download_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases/latest"
+        ));
+        assert!(!is_safe_release_download_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/../ASUSlightHub.exe"
+        ));
+        assert!(!is_safe_release_download_url(
+            "https://github.com/other/repo/releases/download/v0.5.0/ASUSlightHub.exe"
+        ));
+        assert!(!is_safe_release_download_url(
+            "https://github.com@evil.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/ASUSlightHub.exe"
+        ));
+        assert!(!is_safe_release_download_url(
+            "https://github.com/FafuckTuf/ASUSlightHub/releases/download/v0.5.0/ASUSlightHub.exe?foo=bar"
+        ));
+    }
+
+    #[test]
+    fn verify_sha256_accepts_valid_and_rejects_tampered() {
+        let payload = b"ASUSlightHub-test-binary";
+        let expected_lower = format_hex_lower(Sha256::digest(payload).as_ref());
+        let expected_upper = expected_lower.to_ascii_uppercase();
+
+        assert!(verify_sha256(payload, &expected_lower).is_ok());
+        assert!(verify_sha256(payload, &expected_upper).is_ok());
+        assert!(verify_sha256(payload, &format!("{expected_lower}  ASUSlightHub.exe")).is_ok());
+        assert!(verify_sha256(payload, &format!("{expected_upper} *ASUSlightHub.exe\r\n")).is_ok());
+
+        let multi = format!(
+            "0000000000000000000000000000000000000000000000000000000000000000  other.exe\n\
+             {expected_lower}  ASUSlightHub.exe\n"
+        );
+        assert!(verify_sha256(payload, &multi).is_ok());
+
+        let mut tampered = payload.to_vec();
+        tampered[0] ^= 0x01;
+        assert!(verify_sha256(&tampered, &expected_lower).is_err());
+
+        assert!(verify_sha256(payload, "not-a-valid-hash").is_err());
+        assert!(verify_sha256(payload, "").is_err());
     }
 
     #[test]

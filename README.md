@@ -48,6 +48,22 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ---
 
+### Hardware Verification Status
+
+| Device / Subsystem | Status | Notes |
+| --- | --- | --- |
+| ASUS TUF Laptop Keyboard (`\\.\ATKACPI`) | Verified on hardware | Direct Win32 `DeviceIoControl` RGB, brightness & power states |
+| Attack Shark X11 (`VID 0x1D57`) | Verified on hardware | USB HID DPI, polling, buttons, lighting & battery |
+| Attack Shark X6 / X3 / X3 Max / M3 | Verified by spec/code | Shared PAW3311/HID report protocol |
+| A4Tech Bloody (`VID 0x09DA`) | Verified by spec/code | Feature Report `0x07` backlight control (`A70/A80/A90/V/R/AL/J`) |
+| Bluetooth Headsets (`DEVPKEY_Bluetooth_Battery`) | Verified on hardware | *realme Buds T310* (zero-PowerShell native Win32 SetupAPI) |
+| Windows Audio / WASAPI Peak Meter | Verified on hardware | Native COM volume, mute, `FormFactor` & audio-reactive pulse |
+| OpenRGB SDK (`127.0.0.1:6742`) | Verified by spec/code | Protocol parser unit-tested against golden fixtures |
+
+### Security & Telemetry Notes
+- **Zero-PowerShell native Win32 polling:** Bluetooth battery levels, audio endpoints, peak metering, single-instance locking, and Windows autostart use native Win32/COM/Registry APIs (`SetupAPI`, `WASAPI`, `RegSetValueExW`) without spawning PowerShell.
+- **SHA-256 OTA verification:** Releases include `ASUSlightHub.exe.sha256`; the in-app updater validates official GitHub HTTPS URLs and verifies SHA-256 checksums with rollback on failure. See [SECURITY.md](SECURITY.md) for details.
+
 ### Download & Build
 - **Ready-to-run binary:** grab `ASUSlightHub.exe` from [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases).
 - **Build from source (Windows 10/11 + Rust MSVC + VS Build Tools):**
@@ -110,6 +126,22 @@ The project is actively evolving! Planned future updates include:
 - **Авто-детекция**: отключил устройство — оно исчезло из верхней панели; подключил обратно — сразу появилось.
 
 ---
+
+### Статус проверки на железе
+
+| Устройство / подсистема | Статус | Примечание |
+| --- | --- | --- |
+| Клавиатура ASUS TUF (`\\.\ATKACPI`) | Проверено на железе | Прямой Win32 `DeviceIoControl` (цвет, яркость, режимы питания) |
+| Attack Shark X11 (`VID 0x1D57`) | Проверено на железе | USB HID DPI, polling rate, кнопки, подсветка и заряд |
+| Attack Shark X6 / X3 / X3 Max / M3 | Проверено по спецификации/коду | Общий протокол PAW3311 / HID-отчётов |
+| A4Tech Bloody (`VID 0x09DA`) | Проверено по спецификации/коду | Управление подсветкой через Feature Report `0x07` |
+| Bluetooth-гарнитуры (`DEVPKEY_Bluetooth_Battery`) | Проверено на железе | *realme Buds T310* (нативный Win32 SetupAPI без PowerShell) |
+| Аудио Windows / WASAPI Peak Meter | Проверено на железе | Нативный COM (громкость, Mute, `FormFactor`, Audio Pulse) |
+| OpenRGB SDK (`127.0.0.1:6742`) | Проверено по спецификации/коду | Парсер протокола покрыт тестами по фикстурам |
+
+### Безопасность и нативный Win32-опрос
+- **Без PowerShell:** опрос заряда Bluetooth-гарнитур, аудио-устройств, Audio Pulse, single-instance и автозапуск работают напрямую через нативные API Windows (`SetupAPI`, `WASAPI`, реестр Win32).
+- **Проверка SHA-256 в OTA:** релизы публикуются с `ASUSlightHub.exe.sha256`; встроенный апдейтер проверяет официальные HTTPS-ссылки GitHub и контрольную сумму SHA-256 с откатом при ошибке. Подробности в [SECURITY.md](SECURITY.md).
 
 ### Как скачать или собрать самому
 - **Готовый `.exe` (без установки):** просто скачай `ASUSlightHub.exe` в разделе [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases) и запусти.

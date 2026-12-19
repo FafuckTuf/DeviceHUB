@@ -1,9 +1,11 @@
 use crate::backends::asus_tuf::AsusTufController;
 use crate::backends::attack_shark::{
-    AttackSharkController, MouseBatteryInfo, MouseButtonBinding, MouseDpiConfig,
+    quantize_dpi, AttackSharkController, MouseBatteryInfo, MouseButtonBinding, MouseDpiConfig,
     MouseLightingConfig, MouseStatus,
 };
-use crate::backends::audio::{AudioController, AudioDeviceInfo};
+use crate::backends::audio::{
+    active_headset_name, AudioController, AudioDeviceInfo, AudioPeakMeter,
+};
 use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
@@ -11,16 +13,20 @@ use crate::backends::bloody::{BloodyController, BloodyStatus};
 use crate::backends::openrgb::{OpenRgbClient, OpenRgbStatus};
 use crate::backends::system::{
     battery_percent_to_color, check_github_updates, detect_system_model,
-    download_and_schedule_ota, get_laptop_battery_status, is_autostart_enabled,
+    download_and_install_update_verified, get_laptop_battery_status, is_autostart_enabled,
     open_url_in_browser, set_autostart_enabled, DeviceModelInfo, UpdateCheckResult, APP_VERSION,
 };
-use crate::config::{AppConfig, ColorPreset, KeyboardConfig, TufPowerFlags};
+use crate::config::{AppConfig, ColorPreset, ConfigSaver, KeyboardConfig, TufPowerFlags};
 use crate::traits::{RgbColor, RgbController, RgbEffect, RgbSpeed};
 use serde::Serialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+const MAX_PRESETS: usize = 24;
+const MAX_PRESET_NAME_LEN: usize = 20;
 
 /// Non-panicking mutex lock helper (recovers inner data rather than aborting under `panic = "abort"`).
 pub fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -42,6 +48,86 @@ pub fn compute_hybrid_brightness(percent: u8) -> (u8, f32) {
         let scale = (p as f32 / 100.0).clamp(0.66, 1.0);
         (3, scale)
     }
+}
+
+fn compute_dual_color_for_effect(
+    effect: RgbEffect,
+    phase: f32,
+    primary: RgbColor,
+    secondary: RgbColor,
+    battery_pct: u8,
+    battery_plugged: bool,
+    audio_peak: f32,
+) -> RgbColor {
+    let phase = phase.rem_euclid(1.0);
+    match effect {
+        RgbEffect::DualFade => {
+            let t = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+            RgbColor::lerp(primary, secondary, t)
+        }
+        RgbEffect::DualPulse => {
+            if phase < 0.5 {
+                let p = phase * 2.0;
+                let intensity = (p * std::f32::consts::PI).sin().max(0.08);
+                primary.scale(intensity)
+            } else {
+                let p = (phase - 0.5) * 2.0;
+                let intensity = (p * std::f32::consts::PI).sin().max(0.08);
+                secondary.scale(intensity)
+            }
+        }
+        RgbEffect::AudioReactive => {
+            // Live WASAPI system audio peak (0.0..1.0): blends primary (quiet) -> secondary (beat)
+            let boosted = (audio_peak.clamp(0.0, 1.0) * 1.65).clamp(0.0, 1.0);
+            let mixed = RgbColor::lerp(primary, secondary, boosted);
+            mixed.scale(0.22 + 0.78 * boosted)
+        }
+        RgbEffect::BatteryLevel => {
+            let pct = battery_pct.min(100);
+            let base = battery_percent_to_color(pct);
+            if pct <= 20 && !battery_plugged {
+                // Urgent pulse when laptop battery is critically low
+                let pulse = 0.25 + 0.75 * (0.5 - 0.5 * (phase * std::f32::consts::TAU).cos());
+                base.scale(pulse)
+            } else if battery_plugged && pct < 100 {
+                // Gentle breathing glow while charging
+                let pulse = 0.65 + 0.35 * (0.5 - 0.5 * (phase * std::f32::consts::TAU).cos());
+                base.scale(pulse)
+            } else {
+                base
+            }
+        }
+        _ => primary,
+    }
+}
+
+/// Pure color computation for software dual-color keyboard effects.
+/// Accepts kebab-case (`"dual-fade"`, `"dual-pulse"`, `"audio-reactive"`, `"battery-level"`)
+/// and PascalCase aliases (`"DualFade"`, `"DualSplit"`, `"AudioPulse"`, `"Battery"`).
+pub fn compute_dual_color(
+    mode: &str,
+    phase: f32,
+    primary: RgbColor,
+    secondary: RgbColor,
+    battery_pct: u8,
+    audio_peak: f32,
+) -> RgbColor {
+    let effect = match mode {
+        "dual-fade" | "DualFade" => RgbEffect::DualFade,
+        "dual-pulse" | "DualPulse" | "DualSplit" => RgbEffect::DualPulse,
+        "audio-reactive" | "AudioReactive" | "AudioPulse" => RgbEffect::AudioReactive,
+        "battery-level" | "BatteryLevel" | "Battery" => RgbEffect::BatteryLevel,
+        _ => RgbEffect::Static,
+    };
+    compute_dual_color_for_effect(
+        effect,
+        phase,
+        primary,
+        secondary,
+        battery_pct,
+        false,
+        audio_peak,
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -68,105 +154,141 @@ impl Default for DualAnimState {
 }
 
 /// Zero-idle-CPU background animator for Dual-Color software effects on 1-zone ASUS TUF keyboards.
+/// Uses a generation counter and `io_gate` so `stop()` guarantees no stale frame can arrive after
+/// it returns.
+#[derive(Clone)]
 pub struct DualEffectEngine {
     shared: Arc<(Mutex<DualAnimState>, Condvar)>,
+    generation: Arc<AtomicU64>,
+    io_gate: Arc<Mutex<()>>,
 }
 
 impl DualEffectEngine {
     pub fn start() -> Self {
         let shared = Arc::new((Mutex::new(DualAnimState::default()), Condvar::new()));
+        let generation = Arc::new(AtomicU64::new(0));
+        let io_gate = Arc::new(Mutex::new(()));
+
         let worker = Arc::clone(&shared);
+        let worker_gen = Arc::clone(&generation);
+        let worker_gate = Arc::clone(&io_gate);
 
-        thread::spawn(move || {
-            let tuf = AsusTufController::new();
-            let start = Instant::now();
-            let mut last_sent: Option<RgbColor> = None;
+        if let Err(e) = thread::Builder::new()
+            .name("dual-effect-engine".into())
+            .spawn(move || {
+                let tuf = AsusTufController::new();
+                let start = Instant::now();
+                let mut last_sent: Option<RgbColor> = None;
+                let mut last_gen: Option<u64> = None;
+                let mut audio_meter: Option<AudioPeakMeter> = None;
 
-            loop {
-                let (lock, cvar) = &*worker;
-                let snap = {
-                    let mut guard = lock_unpoisoned(lock);
-                    while !guard.active {
+                loop {
+                    let (lock, cvar) = &*worker;
+                    let (snap, my_gen) = {
+                        let mut guard = lock_unpoisoned(lock);
+                        while !guard.active {
+                            last_sent = None;
+                            last_gen = None;
+                            // Drop cached COM meter while idle so zero audio resources are held.
+                            audio_meter = None;
+                            guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+                        }
+                        (guard.clone(), worker_gen.load(Ordering::SeqCst))
+                    };
+
+                    if last_gen != Some(my_gen) {
                         last_sent = None;
-                        guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+                        last_gen = Some(my_gen);
                     }
-                    guard.clone()
-                };
 
-                let (hw_level, scale) = compute_hybrid_brightness(snap.brightness_pct);
-                if hw_level == 0 {
-                    thread::sleep(Duration::from_millis(120));
-                    continue;
-                }
-
-                let elapsed = start.elapsed().as_secs_f32();
-                let period = snap.speed.cycle_seconds().max(0.5);
-                let phase = (elapsed % period) / period;
-
-                let raw_color = match snap.effect {
-                    RgbEffect::DualFade => {
-                        let t = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
-                        RgbColor::lerp(snap.color1, snap.color2, t)
+                    let (hw_level, scale) = compute_hybrid_brightness(snap.brightness_pct);
+                    if hw_level == 0 {
+                        let (lock, cvar) = &*worker;
+                        let guard = lock_unpoisoned(lock);
+                        if guard.active && worker_gen.load(Ordering::SeqCst) == my_gen {
+                            let _ = cvar.wait_timeout(guard, Duration::from_millis(120));
+                        }
+                        continue;
                     }
-                    RgbEffect::DualPulse => {
-                        if phase < 0.5 {
-                            let p = phase * 2.0;
-                            let intensity = (p * std::f32::consts::PI).sin().max(0.08);
-                            snap.color1.scale(intensity)
-                        } else {
-                            let p = (phase - 0.5) * 2.0;
-                            let intensity = (p * std::f32::consts::PI).sin().max(0.08);
-                            snap.color2.scale(intensity)
+
+                    let elapsed = start.elapsed().as_secs_f32();
+                    let period = snap.speed.cycle_seconds().max(0.5);
+                    let phase = (elapsed % period) / period;
+
+                    let (audio_peak, batt_pct, batt_plugged) = match snap.effect {
+                        RgbEffect::AudioReactive => {
+                            let peak = audio_meter
+                                .get_or_insert_with(AudioPeakMeter::new)
+                                .sample_peak();
+                            (peak, 100, true)
+                        }
+                        RgbEffect::BatteryLevel => {
+                            let (pct, plugged) = get_laptop_battery_status();
+                            (0.0, pct, plugged)
+                        }
+                        _ => (0.0, 100, true),
+                    };
+
+                    let raw_color = compute_dual_color_for_effect(
+                        snap.effect,
+                        phase,
+                        snap.color1,
+                        snap.color2,
+                        batt_pct,
+                        batt_plugged,
+                        audio_peak,
+                    );
+                    let next_color = raw_color.scale(scale);
+
+                    {
+                        let _gate = lock_unpoisoned(&worker_gate);
+                        if worker_gen.load(Ordering::SeqCst) == my_gen
+                            && last_sent != Some(next_color)
+                        {
+                            if let Err(e) =
+                                tuf.set_rgb(RgbEffect::Static, next_color, RgbSpeed::Normal)
+                            {
+                                log::warn!("DualEffectEngine set_rgb failed: {e}");
+                            } else {
+                                last_sent = Some(next_color);
+                            }
                         }
                     }
-                    RgbEffect::AudioReactive => {
-                        // Live WASAPI system audio peak (0.0..1.0): blends Color 1 (quiet) -> Color 2 (beat)
-                        let peak = AudioController::get_default_output_peak();
-                        let boosted = (peak * 1.65).clamp(0.0, 1.0);
-                        let mixed = RgbColor::lerp(snap.color1, snap.color2, boosted);
-                        mixed.scale(0.22 + 0.78 * boosted)
-                    }
-                    RgbEffect::BatteryLevel => {
-                        let (pct, plugged) = get_laptop_battery_status();
-                        let base = battery_percent_to_color(pct);
-                        if pct <= 20 && !plugged {
-                            // Urgent pulse when laptop battery is critically low
-                            let pulse = 0.25 + 0.75 * (0.5 - 0.5 * (phase * std::f32::consts::TAU).cos());
-                            base.scale(pulse)
-                        } else if plugged && pct < 100 {
-                            // Gentle breathing glow while charging
-                            let pulse = 0.65 + 0.35 * (0.5 - 0.5 * (phase * std::f32::consts::TAU).cos());
-                            base.scale(pulse)
-                        } else {
-                            base
-                        }
-                    }
-                    _ => snap.color1,
-                };
 
-                let next_color = raw_color.scale(scale);
-                if last_sent != Some(next_color) {
-                    let _ = tuf.set_rgb(RgbEffect::Static, next_color, RgbSpeed::Normal);
-                    last_sent = Some(next_color);
+                    let sleep_ms = match snap.effect {
+                        RgbEffect::AudioReactive => 42,
+                        RgbEffect::BatteryLevel => 150,
+                        _ => 70,
+                    };
+                    let (lock, cvar) = &*worker;
+                    let guard = lock_unpoisoned(lock);
+                    if guard.active && worker_gen.load(Ordering::SeqCst) == my_gen {
+                        let _ = cvar.wait_timeout(guard, Duration::from_millis(sleep_ms));
+                    }
                 }
+            })
+        {
+            log::error!("Failed to spawn dual-effect-engine thread: {e}");
+        }
 
-                let sleep_ms = match snap.effect {
-                    RgbEffect::AudioReactive => 42,
-                    RgbEffect::BatteryLevel => 150,
-                    _ => 70,
-                };
-                thread::sleep(Duration::from_millis(sleep_ms));
-            }
-        });
-
-        Self { shared }
+        Self {
+            shared,
+            generation,
+            io_gate,
+        }
     }
 
+    /// Stops any active software effect and waits for any in-flight hardware write to finish.
     pub fn stop(&self) {
-        let (lock, cvar) = &*self.shared;
-        let mut guard = lock_unpoisoned(lock);
-        guard.active = false;
-        cvar.notify_all();
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        {
+            let (lock, cvar) = &*self.shared;
+            let mut guard = lock_unpoisoned(lock);
+            guard.active = false;
+            cvar.notify_all();
+        }
+        // Acquiring io_gate guarantees any in-flight worker `set_rgb` completes before `stop()` returns.
+        let _gate = lock_unpoisoned(&self.io_gate);
     }
 
     pub fn run_dual(
@@ -179,6 +301,7 @@ impl DualEffectEngine {
     ) {
         let (lock, cvar) = &*self.shared;
         let mut guard = lock_unpoisoned(lock);
+        self.generation.fetch_add(1, Ordering::SeqCst);
         guard.active = true;
         guard.effect = effect;
         guard.color1 = color1;
@@ -189,11 +312,35 @@ impl DualEffectEngine {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct HotkeyStatus {
+    pub shortcut: String,
+    pub registered: bool,
+    pub error: Option<String>,
+}
+
 pub struct AppState {
     pub config: Mutex<AppConfig>,
+    pub config_saver: ConfigSaver,
     pub dual_engine: DualEffectEngine,
     /// Single combined battery state prevents ABBA deadlocks and torn snapshots.
-    pub battery: Arc<Mutex<BatterySummary>>,
+    pub battery_summary: Arc<Mutex<BatterySummary>>,
+    pub last_update_check: Mutex<Option<UpdateCheckResult>>,
+    pub hotkey_status: Mutex<Vec<HotkeyStatus>>,
+}
+
+impl AppState {
+    pub fn schedule_save(&self, cfg: AppConfig) {
+        self.config_saver.schedule(cfg);
+    }
+
+    pub fn flush_config(&self) {
+        self.config_saver.flush();
+    }
+
+    pub fn shutdown_config(&self) {
+        self.config_saver.shutdown();
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -213,7 +360,25 @@ pub struct HardwareOverview {
     pub headset_name: Option<String>,
     pub headset_battery: HeadsetBatteryInfo,
     pub mouse_battery: MouseBatteryInfo,
+    pub hotkey_status: Vec<HotkeyStatus>,
+    pub preferred_headset_id: Option<String>,
     pub config: AppConfig,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DevicePresence {
+    pub tuf_connected: bool,
+    pub mouse_connected: bool,
+    pub bloody_connected: bool,
+    pub headset_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MouseStatusResponse {
+    #[serde(flatten)]
+    pub status: MouseStatus,
+    #[serde(default)]
+    pub from_cache: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -224,26 +389,131 @@ pub struct SyncResult {
     pub details: Vec<String>,
 }
 
-pub fn apply_keyboard_config(engine: &DualEffectEngine, kb: &KeyboardConfig) -> Result<(), String> {
+pub fn apply_keyboard_config(
+    dual_engine: &DualEffectEngine,
+    kb: &KeyboardConfig,
+) -> Result<(), String> {
     let tuf = AsusTufController::new();
     if !tuf.is_connected() {
         // Gracefully no-op on non-ASUS PCs so profiles/color wheel still work for SYNC ALL & OpenRGB
-        engine.stop();
+        dual_engine.stop();
         return Ok(());
     }
     let (hw_level, scale) = compute_hybrid_brightness(kb.brightness);
     tuf.set_brightness(hw_level)?;
     if hw_level == 0 {
-        engine.stop();
+        dual_engine.stop();
         return Ok(());
     }
     if kb.effect.is_software_dual() {
-        engine.run_dual(kb.effect, kb.color, kb.color2, kb.speed, kb.brightness);
+        dual_engine.run_dual(kb.effect, kb.color, kb.color2, kb.speed, kb.brightness);
         Ok(())
     } else {
-        engine.stop();
+        dual_engine.stop();
         let scaled = kb.color.scale(scale);
         tuf.set_rgb(kb.effect, scaled, kb.speed)
+    }
+}
+
+fn prepare_keyboard_brightness(state: &AppState, pct: u8) -> (u8, KeyboardConfig, AppConfig) {
+    let clamped = pct.min(100);
+    let mut cfg = lock_unpoisoned(&state.config);
+    cfg.keyboard.brightness = clamped;
+    let idx = cfg.active_profile;
+    if idx < cfg.profiles.len() {
+        cfg.profiles[idx].brightness = clamped;
+    }
+    if clamped > 0 {
+        cfg.last_nonzero_brightness = clamped;
+    }
+    (clamped, cfg.keyboard.clone(), cfg.clone())
+}
+
+/// Shared keyboard brightness setter used by hotkeys, tray menu, and IPC command.
+pub fn set_keyboard_brightness_shared(state: &AppState, pct: u8) -> Result<u8, String> {
+    let (clamped, kb, cfg_snapshot) = prepare_keyboard_brightness(state, pct);
+    state.schedule_save(cfg_snapshot);
+    apply_keyboard_config(&state.dual_engine, &kb)?;
+    Ok(clamped)
+}
+
+/// Shared keyboard backlight toggle (restores `last_nonzero_brightness` clamped to `10..=100`).
+pub fn toggle_keyboard_backlight_shared(state: &AppState) -> Result<u8, String> {
+    let (cur, last_nonzero) = {
+        let cfg = lock_unpoisoned(&state.config);
+        (cfg.keyboard.brightness, cfg.last_nonzero_brightness)
+    };
+    let target = if cur > 0 {
+        0
+    } else {
+        last_nonzero.clamp(10, 100)
+    };
+    set_keyboard_brightness_shared(state, target)
+}
+
+/// Shared keyboard brightness stepper (`delta` added and clamped to `0..=100`).
+pub fn step_keyboard_brightness_shared(state: &AppState, delta: i16) -> Result<u8, String> {
+    let cur = lock_unpoisoned(&state.config).keyboard.brightness;
+    let next = (cur as i16 + delta).clamp(0, 100) as u8;
+    set_keyboard_brightness_shared(state, next)
+}
+
+fn validate_and_quantize_dpi(mut config: MouseDpiConfig) -> Result<MouseDpiConfig, String> {
+    if config.stages.is_empty() || config.stages.len() > 8 {
+        return Err("Mouse DPI config must contain between 1 and 8 stages".into());
+    }
+    for st in &mut config.stages {
+        if st.dpi < 50 || st.dpi > 26000 {
+            return Err(format!(
+                "Invalid DPI {} for stage {} (must be 50..=26000)",
+                st.dpi, st.stage
+            ));
+        }
+        st.dpi = quantize_dpi(st.dpi);
+    }
+    config.profile = config.profile.clamp(1, 5);
+    config.lift_off_distance = config.lift_off_distance.min(2);
+    if (config.current_stage as usize) >= config.stages.len() {
+        config.current_stage = (config.stages.len() - 1) as u8;
+    }
+    Ok(config)
+}
+
+fn validate_preset(
+    mut preset: ColorPreset,
+    existing: &[ColorPreset],
+) -> Result<ColorPreset, String> {
+    let name = preset.name.trim();
+    if name.is_empty() {
+        return Err("Preset name cannot be empty".into());
+    }
+    if name.chars().count() > MAX_PRESET_NAME_LEN {
+        return Err(format!(
+            "Preset name is too long (max {MAX_PRESET_NAME_LEN} characters)"
+        ));
+    }
+    let already_exists = existing.iter().any(|p| p.name == name);
+    if !already_exists && existing.len() >= MAX_PRESETS {
+        return Err(format!("Maximum number of presets ({MAX_PRESETS}) reached"));
+    }
+    preset.name = name.to_string();
+    Ok(preset)
+}
+
+fn localized_low_battery_test_copy(language: &str, threshold: u8) -> (&'static str, String) {
+    match language {
+        "en" => (
+            "ASUSlightHub — Low Headset Battery",
+            format!("Test notification: headset battery is below {threshold}%. Please charge it!"),
+        ),
+        "ru" => (
+            "ASUSlightHub — Низкий заряд гарнитуры",
+            format!("Тестовое уведомление: заряд гарнитуры ниже {threshold}%. Подключите зарядку!"),
+        ),
+        _ => (
+            "ASUSlightHub — Низький заряд гарнітури",
+            format!("Тестове сповіщення: заряд гарнітури нижче {threshold}%. Підключіть зарядку!"),
+        ),
     }
 }
 
@@ -251,17 +521,16 @@ pub fn apply_keyboard_config(engine: &DualEffectEngine, kb: &KeyboardConfig) -> 
 #[tauri::command]
 pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview, String> {
     let cfg = lock_unpoisoned(&state.config).clone();
-    let batt = lock_unpoisoned(&state.battery).clone();
+    let batt = lock_unpoisoned(&state.battery_summary).clone();
+    let hotkey_status = lock_unpoisoned(&state.hotkey_status).clone();
+    let preferred_headset_id = cfg.preferred_headset_id.clone();
+    let pref_for_thread = preferred_headset_id.clone();
 
     let (tuf_connected, bloody_connected, headset_name, autostart_enabled, system_model) =
         tauri::async_runtime::spawn_blocking(move || {
             let tuf = AsusTufController::new().is_connected();
             let bloody = BloodyController::new().is_connected();
-            let hs = AudioController::new().list_devices().ok().and_then(|list| {
-                list.into_iter()
-                    .find(|d| d.kind == "output" && d.is_headset_match)
-                    .map(|d| d.name)
-            });
+            let hs = active_headset_name(pref_for_thread.as_deref());
             let auto = is_autostart_enabled();
             let model = detect_system_model();
             (tuf, bloody, hs, auto, model)
@@ -280,20 +549,60 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
         headset_name,
         headset_battery: batt.headset,
         mouse_battery: batt.mouse,
+        hotkey_status,
+        preferred_headset_id,
         config: cfg,
     })
 }
 
+/// Lightweight presence check (no registry queries, no `IAudioEndpointVolume` activation).
 #[tauri::command]
-pub fn set_tuf_rgb(
-    state: State<AppState>,
+pub async fn get_presence(state: State<'_, AppState>) -> Result<DevicePresence, String> {
+    let preferred = lock_unpoisoned(&state.config).preferred_headset_id.clone();
+    tauri::async_runtime::spawn_blocking(move || DevicePresence {
+        tuf_connected: AsusTufController::new().is_connected(),
+        mouse_connected: AttackSharkController::new().is_connected(),
+        bloody_connected: BloodyController::new().is_connected(),
+        headset_name: active_headset_name(preferred.as_deref()),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Opens the application logs folder in Windows Explorer.
+#[tauri::command]
+pub async fn open_logs_folder() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = crate::logging::logs_dir();
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("Failed to create logs directory {}: {e}", dir.display()))?;
+        #[cfg(windows)]
+        {
+            std::process::Command::new("explorer")
+                .arg(&dir)
+                .spawn()
+                .map_err(|e| format!("Failed to open logs folder: {e}"))?;
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = dir;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_tuf_rgb(
+    state: State<'_, AppState>,
     color: RgbColor,
     color2: Option<RgbColor>,
     effect: RgbEffect,
     speed: RgbSpeed,
 ) -> Result<(), String> {
-    let kb = {
-        let mut cfg = state.config.lock().unwrap();
+    let (kb, cfg_snapshot) = {
+        let mut cfg = lock_unpoisoned(&state.config);
         let c2 = color2.unwrap_or(cfg.keyboard.color2);
         cfg.keyboard.color = color;
         cfg.keyboard.color2 = c2;
@@ -303,99 +612,197 @@ pub fn set_tuf_rgb(
         if idx < cfg.profiles.len() {
             cfg.profiles[idx] = cfg.keyboard.clone();
         }
-        let _ = cfg.save();
-        cfg.keyboard.clone()
+        (cfg.keyboard.clone(), cfg.clone())
     };
+    state.schedule_save(cfg_snapshot);
 
-    apply_keyboard_config(&state.dual_engine, &kb)
+    let engine = state.dual_engine.clone();
+    tauri::async_runtime::spawn_blocking(move || apply_keyboard_config(&engine, &kb))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn set_tuf_brightness(state: State<AppState>, level: u8) -> Result<(), String> {
-    let kb = {
-        let mut cfg = state.config.lock().unwrap();
-        cfg.keyboard.brightness = level.min(100);
-        let idx = cfg.active_profile;
-        if idx < cfg.profiles.len() {
-            cfg.profiles[idx].brightness = cfg.keyboard.brightness;
+pub async fn set_tuf_brightness(state: State<'_, AppState>, level: u8) -> Result<u8, String> {
+    let (clamped, kb, cfg_snapshot) = prepare_keyboard_brightness(&state, level);
+    state.schedule_save(cfg_snapshot);
+
+    let engine = state.dual_engine.clone();
+    tauri::async_runtime::spawn_blocking(move || apply_keyboard_config(&engine, &kb))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(clamped)
+}
+
+#[tauri::command]
+pub async fn set_tuf_power_flags(
+    state: State<'_, AppState>,
+    flags: TufPowerFlags,
+) -> Result<(), String> {
+    let flags_hw = flags.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let tuf = AsusTufController::new();
+        if tuf.is_connected() {
+            tuf.set_power_flags(&flags_hw)?;
         }
-        let _ = cfg.save();
-        cfg.keyboard.clone()
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.keyboard.power = flags;
+        cfg.clone()
     };
-
-    apply_keyboard_config(&state.dual_engine, &kb)
-}
-
-#[tauri::command]
-pub fn set_tuf_power_flags(state: State<AppState>, flags: TufPowerFlags) -> Result<(), String> {
-    let tuf = AsusTufController::new();
-    if tuf.is_connected() {
-        tuf.set_power_flags(&flags)?;
-    }
-    let mut cfg = state.config.lock().unwrap();
-    cfg.keyboard.power = flags;
-    let _ = cfg.save();
+    state.schedule_save(cfg_snapshot);
     Ok(())
 }
 
 #[tauri::command]
-pub fn select_profile(state: State<AppState>, index: usize) -> Result<KeyboardConfig, String> {
+pub async fn select_profile(
+    state: State<'_, AppState>,
+    index: usize,
+) -> Result<KeyboardConfig, String> {
     let kb = {
-        let mut cfg = state.config.lock().unwrap();
+        let cfg = lock_unpoisoned(&state.config);
         if index >= cfg.profiles.len() {
             return Err("Invalid profile index".into());
         }
-        cfg.active_profile = index;
-        cfg.keyboard = cfg.profiles[index].clone();
-        let _ = cfg.save();
-        cfg.keyboard.clone()
+        cfg.profiles[index].clone()
     };
-    apply_keyboard_config(&state.dual_engine, &kb)?;
+
+    let kb_hw = kb.clone();
+    let engine = state.dual_engine.clone();
+    tauri::async_runtime::spawn_blocking(move || apply_keyboard_config(&engine, &kb_hw))
+        .await
+        .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        if index < cfg.profiles.len() {
+            cfg.active_profile = index;
+            cfg.keyboard = kb.clone();
+        }
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
     Ok(kb)
 }
 
 #[tauri::command]
-pub fn save_preset(state: State<AppState>, preset: ColorPreset) -> Result<Vec<ColorPreset>, String> {
-    let mut cfg = state.config.lock().unwrap();
-    if let Some(existing) = cfg.presets.iter_mut().find(|p| p.name == preset.name) {
-        *existing = preset;
-    } else {
-        cfg.presets.push(preset);
-    }
-    cfg.save()?;
-    Ok(cfg.presets.clone())
+pub async fn save_preset(
+    state: State<'_, AppState>,
+    preset: ColorPreset,
+) -> Result<Vec<ColorPreset>, String> {
+    let (presets, cfg_snapshot) = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        let validated = validate_preset(preset, &cfg.presets)?;
+        if let Some(existing) = cfg.presets.iter_mut().find(|p| p.name == validated.name) {
+            *existing = validated;
+        } else {
+            cfg.presets.push(validated);
+        }
+        (cfg.presets.clone(), cfg.clone())
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(presets)
 }
 
 #[tauri::command]
-pub fn delete_preset(state: State<AppState>, name: String) -> Result<Vec<ColorPreset>, String> {
-    let mut cfg = state.config.lock().unwrap();
-    cfg.presets.retain(|p| p.name != name);
-    cfg.save()?;
-    Ok(cfg.presets.clone())
+pub async fn delete_preset(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<Vec<ColorPreset>, String> {
+    let (presets, cfg_snapshot) = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.presets.retain(|p| p.name != name);
+        (cfg.presets.clone(), cfg.clone())
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(presets)
 }
 
 #[tauri::command]
-pub async fn get_mouse_status(state: State<'_, AppState>) -> Result<MouseStatus, String> {
-    let cached_batt = lock_unpoisoned(&state.battery).mouse.clone();
+pub async fn get_mouse_status(
+    state: State<'_, AppState>,
+    refresh: Option<bool>,
+) -> Result<MouseStatusResponse, String> {
+    let cached_batt = lock_unpoisoned(&state.battery_summary).mouse.clone();
     let saved = lock_unpoisoned(&state.config).mouse.clone();
+    let do_refresh = refresh.unwrap_or(false);
 
-    let (connected, conn_mode) = tauri::async_runtime::spawn_blocking(move || {
+    if do_refresh {
+        let live_opt = tauri::async_runtime::spawn_blocking(move || {
+            let ctrl = AttackSharkController::new();
+            if !ctrl.is_connected() {
+                return None;
+            }
+            let st = ctrl.read_status();
+            if st.connected {
+                Some(st)
+            } else {
+                None
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        if let Some(mut live) = live_opt {
+            if live.battery_percent.is_none() {
+                live.battery_percent = cached_batt.percent;
+                live.battery_state = cached_batt.state;
+            } else {
+                let mut bg = lock_unpoisoned(&state.battery_summary);
+                bg.mouse.connected = true;
+                bg.mouse.percent = live.battery_percent;
+                bg.mouse.state = live.battery_state.clone();
+            }
+            let cfg_snapshot = {
+                let mut cfg = lock_unpoisoned(&state.config);
+                cfg.mouse.polling_rate_hz = live.polling_rate_hz;
+                cfg.mouse.dpi = live.dpi.clone();
+                cfg.mouse.lighting = live.lighting.clone();
+                cfg.clone()
+            };
+            state.schedule_save(cfg_snapshot);
+            return Ok(MouseStatusResponse {
+                status: live,
+                from_cache: false,
+            });
+        }
+
+        log::warn!(
+            "Mouse live refresh failed or device disconnected; falling back to saved config"
+        );
+    }
+
+    let (connected, conn_mode, model) = tauri::async_runtime::spawn_blocking(move || {
         let ctrl = AttackSharkController::new();
         let conn = ctrl.is_connected();
-        (conn, if conn { "2.4GHz / USB".to_string() } else { "Disconnected".to_string() })
+        let model = ctrl.device_name();
+        let mode = if conn {
+            "2.4GHz / USB".to_string()
+        } else {
+            "Disconnected".to_string()
+        };
+        (conn, mode, model)
     })
     .await
     .map_err(|e| e.to_string())?;
 
-    Ok(MouseStatus {
-        connected,
-        model: "Attack Shark".into(),
-        connection_mode: conn_mode,
-        polling_rate_hz: saved.polling_rate_hz,
-        battery_percent: cached_batt.percent,
-        battery_state: cached_batt.state,
-        dpi: saved.dpi,
-        lighting: saved.lighting,
+    Ok(MouseStatusResponse {
+        status: MouseStatus {
+            connected,
+            model,
+            connection_mode: conn_mode,
+            polling_rate_hz: saved.polling_rate_hz,
+            battery_percent: cached_batt.percent,
+            battery_state: cached_batt.state,
+            dpi: saved.dpi,
+            lighting: saved.lighting,
+        },
+        from_cache: true,
     })
 }
 
@@ -403,15 +810,20 @@ pub async fn get_mouse_status(state: State<'_, AppState>) -> Result<MouseStatus,
 pub async fn apply_mouse_dpi(
     state: State<'_, AppState>,
     config: MouseDpiConfig,
-) -> Result<(), String> {
-    {
-        let mut cfg = state.config.lock().unwrap();
-        cfg.mouse.dpi = config.clone();
-        let _ = cfg.save();
-    }
-    tauri::async_runtime::spawn_blocking(move || AttackSharkController::new().apply_dpi(&config))
+) -> Result<MouseDpiConfig, String> {
+    let applied = validate_and_quantize_dpi(config)?;
+    let hw_cfg = applied.clone();
+    tauri::async_runtime::spawn_blocking(move || AttackSharkController::new().apply_dpi(&hw_cfg))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.mouse.dpi = applied.clone();
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(applied)
 }
 
 #[tauri::command]
@@ -419,16 +831,20 @@ pub async fn apply_mouse_lighting(
     state: State<'_, AppState>,
     config: MouseLightingConfig,
 ) -> Result<(), String> {
-    {
-        let mut cfg = state.config.lock().unwrap();
-        cfg.mouse.lighting = config.clone();
-        let _ = cfg.save();
-    }
+    let hw_cfg = config.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        AttackSharkController::new().apply_lighting(&config)
+        AttackSharkController::new().apply_lighting(&hw_cfg)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.mouse.lighting = config;
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(())
 }
 
 #[tauri::command]
@@ -437,24 +853,58 @@ pub async fn apply_mouse_polling(
     profile: u8,
     hz: u16,
 ) -> Result<(), String> {
-    {
-        let mut cfg = state.config.lock().unwrap();
-        cfg.mouse.polling_rate_hz = hz;
-        let _ = cfg.save();
+    if !matches!(hz, 125 | 250 | 500 | 1000) {
+        return Err(format!(
+            "Unsupported polling rate: {hz} Hz (expected 125, 250, 500, or 1000)"
+        ));
     }
+
     tauri::async_runtime::spawn_blocking(move || {
         AttackSharkController::new().apply_polling_rate(profile, hz)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.mouse.polling_rate_hz = hz;
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn get_mouse_buttons(
     state: State<'_, AppState>,
-    _profile: u8,
+    profile: u8,
+    refresh: Option<bool>,
 ) -> Result<Vec<MouseButtonBinding>, String> {
-    Ok(state.config.lock().unwrap().mouse.buttons.clone())
+    if refresh.unwrap_or(false) {
+        let live_opt = tauri::async_runtime::spawn_blocking(move || {
+            let ctrl = AttackSharkController::new();
+            if !ctrl.is_connected() {
+                return None;
+            }
+            Some(ctrl.read_buttons(profile))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        if let Some(buttons) = live_opt {
+            let cfg_snapshot = {
+                let mut cfg = lock_unpoisoned(&state.config);
+                cfg.mouse.buttons = buttons.clone();
+                cfg.clone()
+            };
+            state.schedule_save(cfg_snapshot);
+            return Ok(buttons);
+        }
+
+        log::warn!("Mouse button live refresh skipped (disconnected); using saved bindings");
+    }
+
+    Ok(lock_unpoisoned(&state.config).mouse.buttons.clone())
 }
 
 #[tauri::command]
@@ -463,16 +913,20 @@ pub async fn apply_mouse_buttons(
     profile: u8,
     bindings: Vec<MouseButtonBinding>,
 ) -> Result<(), String> {
-    {
-        let mut cfg = state.config.lock().unwrap();
-        cfg.mouse.buttons = bindings.clone();
-        let _ = cfg.save();
-    }
+    let hw_bindings = bindings.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        AttackSharkController::new().apply_buttons(profile, &bindings)
+        AttackSharkController::new().apply_buttons(profile, &hw_bindings)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.mouse.buttons = bindings;
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(())
 }
 
 #[tauri::command]
@@ -497,18 +951,36 @@ pub async fn set_autostart(enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn check_updates() -> Result<UpdateCheckResult, String> {
-    tauri::async_runtime::spawn_blocking(check_github_updates)
+pub async fn check_updates(state: State<'_, AppState>) -> Result<UpdateCheckResult, String> {
+    let res = tauri::async_runtime::spawn_blocking(check_github_updates)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    *lock_unpoisoned(&state.last_update_check) = Some(res.clone());
+    Ok(res)
 }
 
 #[tauri::command]
-pub async fn install_ota_update(app: AppHandle, download_url: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || download_and_schedule_ota(&download_url))
-        .await
-        .map_err(|e| e.to_string())??;
-    // Exit cleanly so the detached OTA swapper replaces the exe and relaunches automatically
+pub async fn install_ota_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let last_check = lock_unpoisoned(&state.last_update_check)
+        .clone()
+        .ok_or_else(|| "Please check for updates before installing an OTA update".to_string())?;
+
+    let download_url = last_check.download_url.ok_or_else(|| {
+        "No verified OTA executable URL available for the latest release".to_string()
+    })?;
+    let sha256_url = last_check.sha256_url.ok_or_else(|| {
+        "Refusing unverified OTA update: release does not provide a SHA-256 checksum asset"
+            .to_string()
+    })?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        download_and_install_update_verified(&download_url, Some(&sha256_url))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    // Flush any debounced config writes before exiting so the updated binary sees latest state.
+    state.flush_config();
     app.exit(0);
     Ok(())
 }
@@ -536,11 +1008,9 @@ pub async fn set_audio_volume(device_id: String, volume_percent: u8) -> Result<(
 
 #[tauri::command]
 pub async fn set_audio_mute(device_id: String, muted: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        AudioController::new().set_mute(&device_id, muted)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || AudioController::new().set_mute(&device_id, muted))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -549,12 +1019,13 @@ pub async fn scan_openrgb(
     host: String,
     port: u16,
 ) -> Result<OpenRgbStatus, String> {
-    {
-        let mut cfg = state.config.lock().unwrap();
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
         cfg.openrgb_host = host.clone();
         cfg.openrgb_port = port;
-        let _ = cfg.save();
-    }
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
     tauri::async_runtime::spawn_blocking(move || OpenRgbClient::scan(&host, port))
         .await
         .map_err(|e| e.to_string())
@@ -598,28 +1069,42 @@ pub async fn sync_all_rgb(
     color2: Option<RgbColor>,
     effect: RgbEffect,
 ) -> Result<SyncResult, String> {
-    let (kb, host, port) = {
-        let mut cfg = state.config.lock().unwrap();
+    let (kb, host, port, saved_mouse_lighting, cfg_snapshot) = {
+        let mut cfg = lock_unpoisoned(&state.config);
         let c2 = color2.unwrap_or(cfg.keyboard.color2);
         cfg.keyboard.color = color;
         cfg.keyboard.color2 = c2;
         cfg.keyboard.effect = effect;
-        let _ = cfg.save();
-        (cfg.keyboard.clone(), cfg.openrgb_host.clone(), cfg.openrgb_port)
+        let idx = cfg.active_profile;
+        if idx < cfg.profiles.len() {
+            cfg.profiles[idx] = cfg.keyboard.clone();
+        }
+        (
+            cfg.keyboard.clone(),
+            cfg.openrgb_host.clone(),
+            cfg.openrgb_port,
+            cfg.mouse.lighting.clone(),
+            cfg.clone(),
+        )
     };
+    state.schedule_save(cfg_snapshot);
 
-    let tuf_res = apply_keyboard_config(&state.dual_engine, &kb);
-
-    let (mouse_ok, openrgb_count, mut details) =
+    let engine = state.dual_engine.clone();
+    let (tuf_res, mouse_ok, updated_mouse_lighting, openrgb_count, mut details) =
         tauri::async_runtime::spawn_blocking(move || {
+            let tuf_res = apply_keyboard_config(&engine, &kb);
+
             let mut details = Vec::new();
             let mouse = AttackSharkController::new();
             let (batt_pct, batt_plugged) = get_laptop_battery_status();
             let batt_color = battery_percent_to_color(batt_pct);
 
-            let mouse_ok = if mouse.is_connected() {
+            let (mouse_ok, updated_mouse_lighting) = if mouse.is_connected() {
+                let mouse_label = mouse.device_name();
                 let mode = match effect {
-                    RgbEffect::Breathing | RgbEffect::DualPulse | RgbEffect::AudioReactive => "breathing",
+                    RgbEffect::Breathing | RgbEffect::DualPulse | RgbEffect::AudioReactive => {
+                        "breathing"
+                    }
                     RgbEffect::BatteryLevel => {
                         if batt_pct <= 20 || (batt_plugged && batt_pct < 100) {
                             "breathing"
@@ -638,51 +1123,58 @@ pub async fn sync_all_rgb(
                 } else {
                     color
                 };
-                let mcfg = MouseLightingConfig {
-                    mode: mode.into(),
-                    color: mouse_color,
-                    ..Default::default()
-                };
+                // Preserve profile, speed, brightness, sleep timers, and debounce settings.
+                let mut mcfg = saved_mouse_lighting;
+                mcfg.mode = mode.into();
+                mcfg.color = mouse_color;
                 match mouse.apply_lighting(&mcfg) {
                     Ok(()) => {
-                        details.push("Attack Shark X11: synced".into());
-                        true
+                        details.push(format!("{mouse_label}: synced"));
+                        (true, Some(mcfg))
                     }
                     Err(e) => {
-                        details.push(format!("Attack Shark X11: {e}"));
-                        false
+                        log::warn!("SYNC ALL failed for {mouse_label}: {e}");
+                        details.push(format!("{mouse_label}: {e}"));
+                        (false, None)
                     }
                 }
             } else {
-                false
+                (false, None)
             };
 
             let openrgb_count = if effect == RgbEffect::BatteryLevel {
                 match OpenRgbClient::sync_all_color(&host, port, batt_color) {
                     Ok(n) => {
                         if n > 0 {
-                            details.push(format!("OpenRGB: battery-synced {n} device(s) ({batt_pct}%)"));
+                            details.push(format!(
+                                "OpenRGB: battery-synced {n} device(s) ({batt_pct}%)"
+                            ));
                         }
                         n
                     }
-                    Err(_) => 0,
+                    Err(e) => {
+                        log::debug!("OpenRGB battery sync skipped: {e}");
+                        0
+                    }
                 }
             } else if effect.is_software_dual() {
                 let status = OpenRgbClient::scan(&host, port);
                 if status.connected {
                     let mut n = 0;
                     for dev in &status.devices {
-                        if OpenRgbClient::set_device_split_color(
+                        match OpenRgbClient::set_device_split_color(
                             &host,
                             port,
                             dev.index,
                             dev.led_count,
                             color,
                             kb.color2,
-                        )
-                        .is_ok()
-                        {
-                            n += 1;
+                        ) {
+                            Ok(()) => n += 1,
+                            Err(e) => log::warn!(
+                                "OpenRGB split sync failed for device #{}: {e}",
+                                dev.index
+                            ),
                         }
                     }
                     if n > 0 {
@@ -700,14 +1192,32 @@ pub async fn sync_all_rgb(
                         }
                         n
                     }
-                    Err(_) => 0,
+                    Err(e) => {
+                        log::debug!("OpenRGB sync skipped: {e}");
+                        0
+                    }
                 }
             };
 
-            (mouse_ok, openrgb_count, details)
+            (
+                tuf_res,
+                mouse_ok,
+                updated_mouse_lighting,
+                openrgb_count,
+                details,
+            )
         })
         .await
         .map_err(|e| e.to_string())?;
+
+    if let Some(mcfg) = updated_mouse_lighting {
+        let cfg_snapshot = {
+            let mut cfg = lock_unpoisoned(&state.config);
+            cfg.mouse.lighting = mcfg;
+            cfg.clone()
+        };
+        state.schedule_save(cfg_snapshot);
+    }
 
     let tuf_ok = match tuf_res {
         Ok(()) => {
@@ -715,6 +1225,7 @@ pub async fn sync_all_rgb(
             true
         }
         Err(e) => {
+            log::warn!("SYNC ALL failed for ASUS TUF: {e}");
             details.insert(0, format!("ASUS TUF: {e}"));
             false
         }
@@ -730,24 +1241,21 @@ pub async fn sync_all_rgb(
 
 #[tauri::command]
 pub async fn get_headset_battery(state: State<'_, AppState>) -> Result<HeadsetBatteryInfo, String> {
+    let preferred = lock_unpoisoned(&state.config).preferred_headset_id.clone();
     let fresh = tauri::async_runtime::spawn_blocking(move || {
-        let active_headset = AudioController::new().list_devices().ok().and_then(|list| {
-            list.into_iter()
-                .find(|d| d.kind == "output" && d.is_headset_match)
-                .map(|d| d.name)
-        });
+        let active_headset = active_headset_name(preferred.as_deref());
         read_headset_battery(active_headset.as_deref())
     })
     .await
     .map_err(|e| e.to_string())?;
 
-    lock_unpoisoned(&state.battery).headset = fresh.clone();
+    lock_unpoisoned(&state.battery_summary).headset = fresh.clone();
     Ok(fresh)
 }
 
 #[tauri::command]
 pub fn get_battery_summary(state: State<AppState>) -> BatterySummary {
-    lock_unpoisoned(&state.battery).clone()
+    lock_unpoisoned(&state.battery_summary).clone()
 }
 
 #[tauri::command]
@@ -759,9 +1267,9 @@ pub fn set_taskbar_widget_visible(
     let (cfg_snapshot, batt) = {
         let mut cfg = lock_unpoisoned(&state.config);
         cfg.show_taskbar_widget = visible;
-        (cfg.clone(), lock_unpoisoned(&state.battery).clone())
+        (cfg.clone(), lock_unpoisoned(&state.battery_summary).clone())
     };
-    let _ = cfg_snapshot.save();
+    state.schedule_save(cfg_snapshot);
     crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
     Ok(())
 }
@@ -769,25 +1277,37 @@ pub fn set_taskbar_widget_visible(
 #[tauri::command]
 pub fn show_main_app(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+        if let Err(e) = w.unminimize() {
+            log::warn!("Failed to unminimize main window: {e}");
+        }
+        if let Err(e) = w.show() {
+            log::warn!("Failed to show main window: {e}");
+        }
+        if let Err(e) = w.set_focus() {
+            log::warn!("Failed to focus main window: {e}");
+        }
     }
 }
 
 #[tauri::command]
-pub fn test_low_battery_notification(state: State<AppState>) -> Result<(), String> {
-    let threshold = state.config.lock().unwrap().headset_low_battery_threshold;
-    send_windows_notification(
-        "ASUSlightHub — Низький заряд гарнітури",
-        &format!("Тестове сповіщення: заряд гарнітури нижче {threshold}%. Підключіть зарядку!"),
-    )
+pub async fn test_low_battery_notification(state: State<'_, AppState>) -> Result<(), String> {
+    let (language, threshold) = {
+        let cfg = lock_unpoisoned(&state.config);
+        (cfg.language.clone(), cfg.headset_low_battery_threshold)
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let (title, body) = localized_low_battery_test_copy(&language, threshold);
+        send_windows_notification(title, &body)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn update_app_preferences(
+#[allow(clippy::too_many_arguments)]
+pub async fn update_app_preferences(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     minimize_to_tray: bool,
     restore_on_startup: bool,
     hide_disconnected: bool,
@@ -796,8 +1316,9 @@ pub fn update_app_preferences(
     show_taskbar_widget: Option<bool>,
     language: Option<String>,
     theme: Option<String>,
+    preferred_headset_id: Option<String>,
 ) -> Result<(), String> {
-    let (cfg_snapshot, batt) = {
+    let (cfg_snapshot, batt, language_changed) = {
         let mut cfg = lock_unpoisoned(&state.config);
         cfg.minimize_to_tray = minimize_to_tray;
         cfg.restore_on_startup = restore_on_startup;
@@ -807,16 +1328,37 @@ pub fn update_app_preferences(
         if let Some(v) = show_taskbar_widget {
             cfg.show_taskbar_widget = v;
         }
+        let mut lang_changed = false;
         if let Some(lang) = language {
-            cfg.language = lang;
+            if cfg.language != lang {
+                cfg.language = lang;
+                lang_changed = true;
+            }
         }
         if let Some(th) = theme {
             cfg.theme = th;
         }
-        (cfg.clone(), lock_unpoisoned(&state.battery).clone())
+        if let Some(pref) = preferred_headset_id {
+            let trimmed = pref.trim();
+            cfg.preferred_headset_id = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            };
+        }
+        (
+            cfg.clone(),
+            lock_unpoisoned(&state.battery_summary).clone(),
+            lang_changed,
+        )
     };
-    cfg_snapshot.save()?;
+    state.schedule_save(cfg_snapshot);
     crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
+    if language_changed {
+        if let Err(e) = app.emit("preferences-updated", ()) {
+            log::warn!("Failed to emit preferences-updated event: {e}");
+        }
+    }
     Ok(())
 }
 
@@ -834,5 +1376,164 @@ mod tests {
         assert_eq!(hw50, 2);
         assert!(sc50 > 0.7 && sc50 < 0.8);
         assert_eq!(compute_hybrid_brightness(100), (3, 1.0));
+    }
+
+    #[test]
+    fn compute_dual_color_dual_fade_phases() {
+        let p = RgbColor::new(255, 0, 0);
+        let s = RgbColor::new(0, 0, 255);
+
+        assert_eq!(compute_dual_color("DualFade", 0.0, p, s, 100, 0.0), p);
+        assert_eq!(compute_dual_color("dual-fade", 0.5, p, s, 100, 0.0), s);
+        assert_eq!(compute_dual_color("DualFade", 1.0, p, s, 100, 0.0), p);
+
+        let q1 = compute_dual_color("DualFade", 0.25, p, s, 100, 0.0);
+        let q3 = compute_dual_color("DualFade", 0.75, p, s, 100, 0.0);
+        assert_eq!(q1, q3);
+        assert!(q1.r >= 127 && q1.r <= 128);
+        assert!(q1.b >= 127 && q1.b <= 128);
+        assert_eq!(q1.g, 0);
+    }
+
+    #[test]
+    fn compute_dual_color_dual_pulse_and_split_phases() {
+        let p = RgbColor::new(200, 0, 0);
+        let s = RgbColor::new(0, 0, 200);
+
+        // Phase 0.0 -> floor 0.08 * primary
+        let c0 = compute_dual_color("DualPulse", 0.0, p, s, 100, 0.0);
+        assert_eq!(c0, p.scale(0.08));
+
+        // Phase 0.25 -> peak primary
+        let c25 = compute_dual_color("DualSplit", 0.25, p, s, 100, 0.0);
+        assert_eq!(c25, p);
+
+        // Phase 0.5 -> floor 0.08 * secondary
+        let c50 = compute_dual_color("dual-pulse", 0.5, p, s, 100, 0.0);
+        assert_eq!(c50, s.scale(0.08));
+
+        // Phase 0.75 -> peak secondary
+        let c75 = compute_dual_color("DualPulse", 0.75, p, s, 100, 0.0);
+        assert_eq!(c75, s);
+
+        // Phase 1.0 wraps to 0.0
+        assert_eq!(compute_dual_color("DualPulse", 1.0, p, s, 100, 0.0), c0);
+    }
+
+    #[test]
+    fn compute_dual_color_audio_peak_clamping() {
+        let p = RgbColor::new(100, 0, 255);
+        let s = RgbColor::new(0, 255, 100);
+
+        let silent = compute_dual_color("AudioPulse", 0.0, p, s, 100, 0.0);
+        let neg = compute_dual_color("audio-reactive", 0.0, p, s, 100, -5.0);
+        assert_eq!(silent, neg);
+        assert_eq!(silent, p.scale(0.22));
+
+        let loud = compute_dual_color("AudioPulse", 0.0, p, s, 100, 1.0);
+        let over = compute_dual_color("AudioPulse", 0.0, p, s, 100, 99.0);
+        assert_eq!(loud, over);
+        assert_eq!(loud, s);
+
+        let mid = compute_dual_color("AudioPulse", 0.0, p, s, 100, 0.3);
+        assert!(mid.g > silent.g && mid.g < loud.g);
+    }
+
+    #[test]
+    fn compute_dual_color_battery_levels_and_charging() {
+        let p = RgbColor::new(1, 2, 3);
+        let s = RgbColor::new(4, 5, 6);
+
+        // Low battery discharging pulses between 0.25 and 1.0 of critical red
+        let low_min = compute_dual_color("Battery", 0.0, p, s, 15, 0.0);
+        let low_max = compute_dual_color("Battery", 0.5, p, s, 15, 0.0);
+        let red = battery_percent_to_color(15);
+        assert_eq!(low_min, red.scale(0.25));
+        assert_eq!(low_max, red);
+
+        // Full battery stays steady green
+        let full = compute_dual_color("battery-level", 0.0, p, s, 100, 0.0);
+        assert_eq!(full, battery_percent_to_color(100));
+        assert_eq!(
+            compute_dual_color("battery-level", 0.5, p, s, 100, 0.0),
+            full
+        );
+
+        // Charging below 100% gently pulses between 0.65 and 1.0
+        let chg_min =
+            compute_dual_color_for_effect(RgbEffect::BatteryLevel, 0.0, p, s, 60, true, 0.0);
+        let chg_max =
+            compute_dual_color_for_effect(RgbEffect::BatteryLevel, 0.5, p, s, 60, true, 0.0);
+        let base60 = battery_percent_to_color(60);
+        assert_eq!(chg_min, base60.scale(0.65));
+        assert_eq!(chg_max, base60);
+    }
+
+    #[test]
+    fn validate_and_quantize_dpi_rules() {
+        let mut cfg = MouseDpiConfig::default();
+        cfg.stages[0].dpi = 825; // quantizes to 800 on PAW3311 table
+        cfg.stages[1].dpi = 10050; // quantizes to 10000
+        cfg.current_stage = 99;
+        cfg.profile = 9;
+        cfg.lift_off_distance = 5;
+
+        let out = validate_and_quantize_dpi(cfg).expect("valid config");
+        assert_eq!(out.stages[0].dpi, 800);
+        assert_eq!(out.stages[1].dpi, 10000);
+        assert_eq!(out.current_stage, 5);
+        assert_eq!(out.profile, 5);
+        assert_eq!(out.lift_off_distance, 2);
+
+        let mut empty = MouseDpiConfig::default();
+        empty.stages.clear();
+        assert!(validate_and_quantize_dpi(empty).is_err());
+
+        let mut too_low = MouseDpiConfig::default();
+        too_low.stages[0].dpi = 10;
+        assert!(validate_and_quantize_dpi(too_low).is_err());
+
+        let mut too_high = MouseDpiConfig::default();
+        too_high.stages[0].dpi = 30000;
+        assert!(validate_and_quantize_dpi(too_high).is_err());
+    }
+
+    #[test]
+    fn validate_preset_enforces_name_and_count_limits() {
+        let existing = vec![ColorPreset::default()];
+        let blank = ColorPreset {
+            name: "   ".into(),
+            ..Default::default()
+        };
+        assert!(validate_preset(blank, &existing).is_err());
+
+        let too_long = ColorPreset {
+            name: "a".repeat(MAX_PRESET_NAME_LEN + 1),
+            ..Default::default()
+        };
+        assert!(validate_preset(too_long, &existing).is_err());
+
+        let trimmed = ColorPreset {
+            name: "  Cyber  ".into(),
+            ..Default::default()
+        };
+        assert_eq!(validate_preset(trimmed, &existing).unwrap().name, "Cyber");
+
+        let full: Vec<ColorPreset> = (0..MAX_PRESETS)
+            .map(|i| ColorPreset {
+                name: format!("P{i}"),
+                ..Default::default()
+            })
+            .collect();
+        let new_item = ColorPreset {
+            name: "Overflow".into(),
+            ..Default::default()
+        };
+        assert!(validate_preset(new_item, &full).is_err());
+        let overwrite = ColorPreset {
+            name: "P0".into(),
+            ..Default::default()
+        };
+        assert!(validate_preset(overwrite, &full).is_ok());
     }
 }

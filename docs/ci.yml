@@ -20,18 +20,39 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
 
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
       - name: Run unit tests
         run: cargo test --locked
 
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -W clippy::undocumented_unsafe_blocks
+        run: cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks
 
       - name: Build release binary
         run: cargo build --release --locked
+
+  security-audit:
+    runs-on: ubuntu-latest
+    continue-on-error: false
+    permissions:
+      contents: read
+      checks: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run RustSec dependency audit
+        uses: rustsec/audit-check@v2
+        continue-on-error: false
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: src-tauri
