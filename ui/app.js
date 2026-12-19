@@ -13,7 +13,7 @@ const I18N = {
     save_buttons: "ЗАПИСАТИ КНОПКИ",
     settings_title: "НАЛАШТУВАННЯ ASUSLIGHTHUB",
     check_updates: "↻ Перевірити оновлення",
-    download_update: "Завантажити",
+    install_ota: "⬇ Оновити зараз (OTA)",
     lang_label: "МОВА ІНТЕРФЕЙСУ",
     theme_label: "ТЕМА ІНТЕРФЕЙСУ",
     pref_autostart: "Автозапуск разом із Windows",
@@ -41,7 +41,7 @@ const I18N = {
     save_buttons: "ЗАПИСАТЬ КНОПКИ",
     settings_title: "НАСТРОЙКИ ASUSLIGHTHUB",
     check_updates: "↻ Проверить обновления",
-    download_update: "Скачать",
+    install_ota: "⬇ Обновить сейчас (OTA)",
     lang_label: "ЯЗЫК ИНТЕРФЕЙСА",
     theme_label: "ТЕМА ИНТЕРФЕЙСА",
     pref_autostart: "Автозапуск вместе с Windows",
@@ -69,7 +69,7 @@ const I18N = {
     save_buttons: "SAVE BUTTONS",
     settings_title: "ASUSLIGHTHUB SETTINGS",
     check_updates: "↻ Check Updates",
-    download_update: "Download",
+    install_ota: "⬇ Update Now (OTA)",
     lang_label: "INTERFACE LANGUAGE",
     theme_label: "INTERFACE THEME",
     pref_autostart: "Start with Windows",
@@ -116,6 +116,7 @@ const state = {
   mouse: null,
   mouseButtons: [],
   latestReleaseUrl: "https://github.com/FafuckTuf/ASUSlightHub/releases",
+  latestDownloadUrl: null,
   openrgb: { host: "127.0.0.1", port: 6742, devices: [] },
 };
 
@@ -992,8 +993,22 @@ $("btnSyncAll").addEventListener("click", async () => {
 // --- Preferences & Live Device Visibility ---
 function syncDeviceTiles(overview) {
   $("dotTuf").classList.toggle("online", overview.tuf_connected);
-  $("badgeTuf").textContent = overview.tuf_connected ? "ATKACPI Підключено" : "ATKACPI не знайдено";
+  $("badgeTuf").textContent = overview.tuf_connected ? "ATKACPI Підключено" : "ATKACPI не знайдено (не ASUS)";
   $("badgeTuf").classList.toggle("online", overview.tuf_connected);
+  $("lblKbTileSub").textContent = overview.tuf_connected ? "ASUS ACPI" : "Без ATKACPI";
+  if ($("tufZoneNote")) {
+    $("tufZoneNote").classList.toggle("hidden", !overview.tuf_connected);
+  }
+  if (overview.system_model) {
+    $("lblKbTile").textContent = overview.system_model.short_name || "Клавіатура";
+    $("kbModelTitle").textContent = overview.system_model.display_name || "Клавіатура ПК";
+    if (overview.system_model.model_code) {
+      $("kbModelCode").textContent = overview.system_model.model_code;
+      $("kbModelCode").classList.remove("hidden");
+    } else {
+      $("kbModelCode").classList.add("hidden");
+    }
+  }
 
   $("dotMouse").classList.toggle("online", overview.mouse_connected);
   const hideMouse = state.hideDisconnected && !overview.mouse_connected;
@@ -1066,23 +1081,52 @@ $("prefAutostart").addEventListener("change", async () => {
   }
 });
 
-$("btnCheckUpdates").addEventListener("click", async () => {
+async function runUpdateCheck(silent = false) {
   const msg = $("updateStatusMsg");
-  msg.classList.remove("hidden");
-  msg.textContent = "Перевірка оновлень на GitHub...";
+  if (!silent) {
+    msg.classList.remove("hidden");
+    msg.textContent = "Перевірка OTA-оновлень...";
+  }
   try {
     const res = await invoke("check_updates");
     state.latestReleaseUrl = res.release_url;
-    msg.textContent = res.message;
+    state.latestDownloadUrl = res.download_url || null;
+    if (res.update_available || !silent) {
+      msg.classList.remove("hidden");
+      msg.textContent = res.message;
+    }
     $("btnOpenUpdate").classList.toggle("hidden", !res.update_available);
-    showToast(res.message);
+    if (res.update_available) {
+      $("btnTabSettings").style.borderColor = "var(--fusion)";
+      showToast(`${res.message} — відкрийте ⚙ Налаштування`);
+    } else if (!silent) {
+      showToast(res.message);
+    }
   } catch (err) {
-    msg.textContent = `Помилка: ${err}`;
+    if (!silent) msg.textContent = `Помилка: ${err}`;
   }
-});
+}
 
-$("btnOpenUpdate").addEventListener("click", () => {
-  invoke("open_release_url", { url: state.latestReleaseUrl }).catch(() => {});
+$("btnCheckUpdates").addEventListener("click", () => runUpdateCheck(false));
+
+$("btnOpenUpdate").addEventListener("click", async () => {
+  const btn = $("btnOpenUpdate");
+  const msg = $("updateStatusMsg");
+  if (!state.latestDownloadUrl) {
+    invoke("open_release_url", { url: state.latestReleaseUrl }).catch(() => {});
+    return;
+  }
+  btn.disabled = true;
+  msg.classList.remove("hidden");
+  msg.textContent = "Завантаження OTA-оновлення... Програма автоматично перезапуститься.";
+  showToast("Завантаження OTA-оновлення...");
+  try {
+    await invoke("install_ota_update", { downloadUrl: state.latestDownloadUrl });
+  } catch (err) {
+    btn.disabled = false;
+    msg.textContent = `Помилка OTA: ${err}`;
+    showToast(`Помилка OTA: ${err}`);
+  }
 });
 
 $("prefMinimizeTray").addEventListener("change", savePrefs);
@@ -1170,6 +1214,9 @@ async function init() {
     listen("widget-visibility-changed", (event) => {
       $("prefShowWidget").checked = Boolean(event.payload);
     });
+
+    // Quiet background OTA update check 4s after launch
+    setTimeout(() => runUpdateCheck(true), 4000);
 
     // Live device plug/unplug polling every 3s while window is visible
     setInterval(async () => {

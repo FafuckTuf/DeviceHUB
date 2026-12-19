@@ -27,8 +27,8 @@
         <button class="dev-tile active" data-tab="keyboard">
           <span class="dev-ico">⌨</span>
           <span class="dev-meta">
-            <strong>ASUS TUF F17</strong>
-            <small>1-Zone ACPI</small>
+            <strong id="lblKbTile">Клавіатура</strong>
+            <small id="lblKbTileSub">ASUS ACPI</small>
           </span>
           <span class="led-dot" id="dotTuf"></span>
         </button>
@@ -144,7 +144,7 @@
           <section class="fusion-stage">
             <div class="stage-header">
               <div>
-                <h2>ASUS TUF Gaming F17 <span class="model-tag">FX706HEB</span></h2>
+                <h2><span id="kbModelTitle">Клавіатура ПК</span> <span class="model-tag hidden" id="kbModelCode"></span></h2>
                 <span class="stage-status" id="badgeTuf">Перевірка ATKACPI...</span>
               </div>
               <div class="stage-live-readout" id="kbPreviewMode">Static · Normal · 100%</div>
@@ -177,9 +177,9 @@
             </div>
 
             <!-- Honest Hardware Info Banner -->
-            <div class="zone-note">
+            <div class="zone-note" id="tufZoneNote">
               <span class="zone-pill">1-ZONE HARDWARE</span>
-              <span>Клавіатура <strong>TUF F17 (FX706HEB)</strong> має фізичну 1-зонну матрицю — одночасно 2 різні кольори на різних клавішах апаратно неможливі. Натомість доступні режими <strong>Dual Fade / Dual Pulse</strong> (плавний перехід між Кольором 1 і Кольором 2) та <strong>Split-Zone</strong> для багатозонних OpenRGB-пристроїв.</span>
+              <span>Клавіатури ASUS TUF мають фізичну 1-зонну матрицю — для двоколірних ефектів доступні <strong>Dual Fade / Dual Pulse</strong>, <strong>Audio Pulse</strong>, <strong>Battery</strong> та <strong>Split-Zone</strong> для OpenRGB-пристроїв.</span>
             </div>
 
             <!-- Power states + Presets -->
@@ -511,9 +511,9 @@
             <span class="stage-status">Мова, тема, автозапуск, системний трей та оновлення</span>
           </div>
           <div class="inline-form">
-            <span class="model-tag" id="lblAppVersion">v0.3.3</span>
+            <span class="model-tag" id="lblAppVersion">v0.4.0</span>
             <button class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Перевірити оновлення</button>
-            <button class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="download_update">Завантажити</button>
+            <button class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="install_ota">⬇ Оновити зараз (OTA)</button>
           </div>
         </div>
 

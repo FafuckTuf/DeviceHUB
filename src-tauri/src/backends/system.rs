@@ -13,8 +13,16 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APP_VALUE: &str = "ASUSlightHub";
 
-pub const APP_VERSION: &str = "0.3.3";
-const GITHUB_RELEASES_API: &str = "https://api.github.com/repos/FafuckTuf/ASUSlightHub/releases/latest";
+pub const APP_VERSION: &str = "0.4.0";
+const GITHUB_RELEASES_API: &str =
+    "https://api.github.com/repos/FafuckTuf/ASUSlightHub/releases/latest";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceModelInfo {
+    pub display_name: String,
+    pub short_name: String,
+    pub model_code: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateCheckResult {
@@ -22,7 +30,78 @@ pub struct UpdateCheckResult {
     pub latest_version: Option<String>,
     pub update_available: bool,
     pub release_url: String,
+    pub download_url: Option<String>,
     pub message: String,
+}
+
+/// Reads the real PC / laptop model name dynamically from Windows BIOS Registry
+/// (`HKLM\HARDWARE\DESCRIPTION\System\BIOS`) so non-TUF or other ASUS models display accurately.
+pub fn detect_system_model() -> DeviceModelInfo {
+    #[cfg(windows)]
+    {
+        let query_val = |value_name: &str| -> Option<String> {
+            let out = Command::new("reg")
+                .args([
+                    "query",
+                    r"HKLM\HARDWARE\DESCRIPTION\System\BIOS",
+                    "/v",
+                    value_name,
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                if let Some(pos) = line.find("REG_SZ") {
+                    let val = line[pos + 6..].trim().to_string();
+                    if !val.is_empty() && val != "System Product Name" && val != "To Be Filled By O.E.M." {
+                        return Some(val);
+                    }
+                }
+            }
+            None
+        };
+
+        let raw_product = query_val("SystemProductName")
+            .or_else(|| query_val("BaseBoardProduct"))
+            .unwrap_or_else(|| "PC Keyboard".into());
+
+        // Split e.g. "ASUS TUF Gaming F17 FX706HEB_FX706HEB" into clean display name + model code
+        let parts: Vec<&str> = raw_product.split_whitespace().collect();
+        let (display_name, model_code) = if let Some(last) = parts.last() {
+            if last.contains('_') && parts.len() > 1 {
+                let code = last.split('_').next().unwrap_or(last).to_string();
+                let name = parts[..parts.len() - 1].join(" ");
+                (name, code)
+            } else {
+                (raw_product.clone(), String::new())
+            }
+        } else {
+            (raw_product.clone(), String::new())
+        };
+
+        let short_name = if display_name.chars().count() > 18 {
+            display_name.chars().take(18).collect::<String>().trim().to_string()
+        } else {
+            display_name.clone()
+        };
+
+        return DeviceModelInfo {
+            display_name,
+            short_name,
+            model_code,
+        };
+    }
+
+    #[cfg(not(windows))]
+    DeviceModelInfo {
+        display_name: "Keyboard".into(),
+        short_name: "Keyboard".into(),
+        model_code: String::new(),
+    }
 }
 
 /// Checks if ASUSlightHub is registered in Windows startup (`HKCU\...\Run`).
@@ -73,7 +152,7 @@ pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
     }
 }
 
-/// Checks GitHub Releases for a newer version of ASUSlightHub.
+/// Checks latest release metadata and direct `.exe` asset download URL for in-app OTA updates.
 pub fn check_github_updates() -> UpdateCheckResult {
     let default_url = "https://github.com/FafuckTuf/ASUSlightHub/releases".to_string();
     #[cfg(windows)]
@@ -81,22 +160,37 @@ pub fn check_github_updates() -> UpdateCheckResult {
         let script = format!(
             r#"
 $ErrorActionPreference = 'Stop'
-$r = Invoke-RestMethod -Uri '{GITHUB_RELEASES_API}' -Headers @{{ 'User-Agent' = 'ASUSlightHub' }} -TimeoutSec 6
-Write-Output "$($r.tag_name)|$($r.html_url)"
+$r = Invoke-RestMethod -Uri '{GITHUB_RELEASES_API}' -Headers @{{ 'User-Agent' = 'ASUSlightHub' }} -TimeoutSec 8
+$asset = $r.assets | Where-Object {{ $_.name -like '*.exe' }} | Select-Object -First 1
+$dl = if ($asset) {{ $asset.browser_download_url }} else {{ '' }}
+Write-Output "$($r.tag_name)|$($r.html_url)|$dl"
 "#
         );
         if let Ok(out) = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &script,
+            ])
             .creation_flags(CREATE_NO_WINDOW)
             .output()
         {
             if out.status.success() {
                 let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                if let Some((tag, url)) = text.split_once('|') {
-                    let latest = tag.trim().trim_start_matches('v').to_string();
+                let parts: Vec<&str> = text.splitn(3, '|').collect();
+                if parts.len() >= 2 {
+                    let latest = parts[0].trim().trim_start_matches('v').to_string();
+                    let rel_url = parts[1].trim().to_string();
+                    let dl_url = parts
+                        .get(2)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| s.starts_with("https://github.com/"));
                     let update_available = latest != APP_VERSION && !latest.is_empty();
                     let msg = if update_available {
-                        format!("Доступна нова версія v{latest}")
+                        format!("Доступне OTA-оновлення v{latest}")
                     } else {
                         format!("У вас остання версія (v{APP_VERSION})")
                     };
@@ -104,7 +198,8 @@ Write-Output "$($r.tag_name)|$($r.html_url)"
                         current_version: APP_VERSION.into(),
                         latest_version: Some(latest),
                         update_available,
-                        release_url: url.trim().to_string(),
+                        release_url: rel_url,
+                        download_url: dl_url,
                         message: msg,
                     };
                 }
@@ -117,7 +212,104 @@ Write-Output "$($r.tag_name)|$($r.html_url)"
         latest_version: None,
         update_available: false,
         release_url: default_url,
-        message: "Не вдалося перевірити оновлення (немає з'єднання з GitHub)".into(),
+        download_url: None,
+        message: "Не вдалося перевірити оновлення (перевірте інтернет)".into(),
+    }
+}
+
+/// Full in-app OTA updater: downloads the new `.exe` directly, verifies PE header ("MZ"),
+/// spawns a hidden self-swap helper that replaces the running binary and relaunches automatically.
+pub fn download_and_schedule_ota(download_url: &str) -> Result<(), String> {
+    if !download_url.starts_with("https://github.com/FafuckTuf/ASUSlightHub/releases/download/") {
+        return Err("Invalid OTA download URL".into());
+    }
+
+    #[cfg(windows)]
+    {
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Failed to locate current exe: {e}"))?;
+        let current_pid = std::process::id();
+        let temp_exe = std::env::temp_dir().join("ASUSlightHub_ota_new.exe");
+
+        let dl_escaped = download_url.replace('\'', "''");
+        let temp_escaped = temp_exe.to_string_lossy().replace('\'', "''");
+
+        // 1. Download new binary directly in background
+        let dl_script = format!(
+            r#"
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Invoke-WebRequest -Uri '{dl_escaped}' -OutFile '{temp_escaped}' -UseBasicParsing -TimeoutSec 60
+"#
+        );
+        let out = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &dl_script,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("OTA download failed: {e}"))?;
+
+        if !out.status.success() {
+            return Err(format!(
+                "OTA download error: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+
+        // 2. Verify downloaded file is a real Windows executable (> 1 MB and starts with "MZ")
+        let meta = std::fs::metadata(&temp_exe).map_err(|e| format!("OTA file missing: {e}"))?;
+        if meta.len() < 1_000_000 {
+            let _ = std::fs::remove_file(&temp_exe);
+            return Err("Downloaded OTA binary is unexpectedly small".into());
+        }
+        let header = std::fs::read(&temp_exe)
+            .map_err(|e| format!("Failed to verify OTA file: {e}"))?;
+        if header.len() < 2 || &header[0..2] != b"MZ" {
+            let _ = std::fs::remove_file(&temp_exe);
+            return Err("Downloaded OTA file is not a valid Windows executable".into());
+        }
+
+        // 3. Spawn detached hidden swapper: wait for PID exit -> replace exe -> relaunch
+        let target_escaped = current_exe.to_string_lossy().replace('\'', "''");
+        let swap_script = format!(
+            r#"
+$ErrorActionPreference = 'SilentlyContinue'
+for ($i = 0; $i -lt 40; $i++) {{
+  if (-not (Get-Process -Id {current_pid} -ErrorAction SilentlyContinue)) {{ break }}
+  Start-Sleep -Milliseconds 250
+}}
+Start-Sleep -Milliseconds 300
+Copy-Item -Path '{temp_escaped}' -Destination '{target_escaped}' -Force
+Remove-Item -Path '{temp_escaped}' -Force
+Start-Process -FilePath '{target_escaped}'
+"#
+        );
+
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &swap_script,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to start OTA installer: {e}"))?;
+
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    {
+        Err("OTA update is supported on Windows only".into())
     }
 }
 
@@ -139,8 +331,7 @@ pub fn get_laptop_battery_status() -> (u8, bool) {
     (100, true)
 }
 
-/// Maps laptop battery percentage (0..=100) to an intuitive RGB color:
-/// 0-20% red, 20-50% orange/amber, 50-85% lime/green, 85-100% emerald.
+/// Maps laptop battery percentage (0..=100) to an intuitive RGB color.
 pub fn battery_percent_to_color(percent: u8) -> RgbColor {
     let p = percent.min(100);
     let red = RgbColor::new(255, 20, 32);

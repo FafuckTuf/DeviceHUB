@@ -424,6 +424,7 @@ pub fn run() {
             commands::set_bloody_brightness,
             commands::set_autostart,
             commands::check_updates,
+            commands::install_ota_update,
             commands::open_release_url,
             commands::list_audio_devices,
             commands::set_audio_volume,

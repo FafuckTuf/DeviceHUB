@@ -10,9 +10,9 @@ use crate::backends::battery::{
 use crate::backends::bloody::{BloodyController, BloodyStatus};
 use crate::backends::openrgb::{OpenRgbClient, OpenRgbStatus};
 use crate::backends::system::{
-    battery_percent_to_color, check_github_updates, get_laptop_battery_status,
-    is_autostart_enabled, open_url_in_browser, set_autostart_enabled, UpdateCheckResult,
-    APP_VERSION,
+    battery_percent_to_color, check_github_updates, detect_system_model,
+    download_and_schedule_ota, get_laptop_battery_status, is_autostart_enabled,
+    open_url_in_browser, set_autostart_enabled, DeviceModelInfo, UpdateCheckResult, APP_VERSION,
 };
 use crate::config::{AppConfig, ColorPreset, KeyboardConfig, TufPowerFlags};
 use crate::traits::{RgbColor, RgbController, RgbEffect, RgbSpeed};
@@ -200,6 +200,7 @@ pub struct BatterySummary {
 #[derive(Debug, Serialize)]
 pub struct HardwareOverview {
     pub app_version: String,
+    pub system_model: DeviceModelInfo,
     pub autostart_enabled: bool,
     pub tuf_connected: bool,
     pub mouse_connected: bool,
@@ -248,7 +249,7 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
     let headset_battery = state.headset_battery.lock().unwrap().clone();
     let mouse_battery = state.mouse_battery.lock().unwrap().clone();
 
-    let (tuf_connected, bloody_connected, headset_name, autostart_enabled) =
+    let (tuf_connected, bloody_connected, headset_name, autostart_enabled, system_model) =
         tauri::async_runtime::spawn_blocking(move || {
             let tuf = AsusTufController::new().is_connected();
             let bloody = BloodyController::new().is_connected();
@@ -258,7 +259,8 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
                     .map(|d| d.name)
             });
             let auto = is_autostart_enabled();
-            (tuf, bloody, hs, auto)
+            let model = detect_system_model();
+            (tuf, bloody, hs, auto, model)
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -266,6 +268,7 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
     let mouse_connected = mouse_battery.connected;
     Ok(HardwareOverview {
         app_version: APP_VERSION.into(),
+        system_model,
         autostart_enabled,
         tuf_connected,
         mouse_connected,
@@ -494,6 +497,16 @@ pub async fn check_updates() -> Result<UpdateCheckResult, String> {
     tauri::async_runtime::spawn_blocking(check_github_updates)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn install_ota_update(app: AppHandle, download_url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || download_and_schedule_ota(&download_url))
+        .await
+        .map_err(|e| e.to_string())??;
+    // Exit cleanly so the detached OTA swapper replaces the exe and relaunches automatically
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]
