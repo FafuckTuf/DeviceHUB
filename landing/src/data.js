@@ -1,7 +1,7 @@
 // All static content and translations live at module level (no re-creation on render).
-// Facts verified against AGENTS-INFO.md (DeviceHUB v0.8.0) and release binary size (4.16 MB).
+// Facts verified against AGENTS-INFO.md (DeviceHUB v0.8.1) and release binary size (4.16 MB).
 
-export const VERSION = "0.8.0";
+export const VERSION = "0.8.1";
 export const REPO = "https://github.com/FafuckTuf/DeviceHUB";
 export const RELEASES = `${REPO}/releases/latest`;
 export const ISSUES = `${REPO}/issues`;
@@ -237,7 +237,7 @@ export const COPY = {
     backHome: "Back to home",
     privacy: {
       title: "Privacy policy",
-      updated: "Last updated: DeviceHUB v0.8.0",
+      updated: "Last updated: DeviceHUB v0.8.1",
       intro: "DeviceHUB is built to run locally on your machine. It collects no telemetry, no analytics and no advertising identifiers.",
       sections: [
         {
@@ -260,7 +260,7 @@ export const COPY = {
     },
     terms: {
       title: "Terms of use",
-      updated: "Last updated: DeviceHUB v0.8.0",
+      updated: "Last updated: DeviceHUB v0.8.1",
       intro: "DeviceHUB is free and open source software licensed under GPL 3.0 only.",
       sections: [
         {
@@ -483,7 +483,7 @@ export const COPY = {
     backHome: "На головну",
     privacy: {
       title: "Політика приватності",
-      updated: "Оновлено: DeviceHUB v0.8.0",
+      updated: "Оновлено: DeviceHUB v0.8.1",
       intro: "DeviceHUB працює локально на вашому комп’ютері. Програма не збирає телеметрію, аналітику чи рекламні ідентифікатори.",
       sections: [
         {
@@ -506,7 +506,7 @@ export const COPY = {
     },
     terms: {
       title: "Умови використання",
-      updated: "Оновлено: DeviceHUB v0.8.0",
+      updated: "Оновлено: DeviceHUB v0.8.1",
       intro: "DeviceHUB є вільним програмним забезпеченням з відкритим кодом під ліцензією тільки GPL 3.0.",
       sections: [
         {
@@ -729,7 +729,7 @@ export const COPY = {
     backHome: "На главную",
     privacy: {
       title: "Политика конфиденциальности",
-      updated: "Обновлено: DeviceHUB v0.8.0",
+      updated: "Обновлено: DeviceHUB v0.8.1",
       intro: "DeviceHUB работает локально на вашем компьютере. Программа не собирает телеметрию, аналитику или рекламные идентификаторы.",
       sections: [
         {
@@ -752,7 +752,7 @@ export const COPY = {
     },
     terms: {
       title: "Условия использования",
-      updated: "Обновлено: DeviceHUB v0.8.0",
+      updated: "Обновлено: DeviceHUB v0.8.1",
       intro: "DeviceHUB является свободным программным обеспечением с открытым кодом под лицензией только GPL 3.0.",
       sections: [
         {

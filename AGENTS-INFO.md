@@ -1,15 +1,15 @@
-# AGENTS-INFO.md — Технический справочник DeviceHUB v0.8.0
+# AGENTS-INFO.md — Технический справочник DeviceHUB v0.8.1
 
-> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.8.0** (ранее **ASUSlightHub**).
+> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.8.1** (ранее **ASUSlightHub**).
 
 ---
 
-## 1. Общая сводка проекта (Snapshot v0.8.0)
+## 1. Общая сводка проекта (Snapshot v0.8.1)
 
 | Параметр | Значение |
 |---|---|
 | Название / crate | `DeviceHUB` (`device-hub`, bin `DeviceHUB`, lib `device_hub_lib`) |
-| Версия | `0.8.0` (единственный источник: `src-tauri/Cargo.toml`) |
+| Версия | `0.8.1` (единственный источник: `src-tauri/Cargo.toml`) |
 | Платформа | **Windows-only** (Win32 ACPI, SetupAPI, WASAPI, Registry, USB HID) |
 | Стек | Rust (`edition = "2021"`, `rust-version = "1.88"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера) |
 | Лицензия | `GPL-3.0-only` |
@@ -129,7 +129,7 @@
 | `.github/workflows/ci.yml` | 58 | CI на `windows-latest`: `cargo fmt --all -- --check`, `cargo test --locked`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks`, `cargo build --release --locked`; плюс job `security-audit` (`rustsec/audit-check@v2` на `ubuntu-latest`). |
 | `.github/workflows/release.yml` | 46 | Релиз по тегам `v*`: `cargo build --release --locked`, генерация `DeviceHUB.exe.sha256`, публикация через `softprops/action-gh-release@v2`. |
 | `docs/ci.yml` | 58 | Копия конфигурации CI в `docs/`. |
-| `CHANGELOG.md` | 142 | История изменений по Keep a Changelog (вкл. `0.8.0`). |
+| `CHANGELOG.md` | 151 | История изменений по Keep a Changelog (вкл. `0.8.1`). |
 | `SECURITY.md` | 43 | Политика раскрытия уязвимостей, OTA SHA-256, trust boundaries. |
 | `README.md` | 188 | Пользовательская документация и список поддерживаемых устройств. |
 | `src-tauri/build.rs` | 3 | Стандартный `tauri_build::build()`. |
@@ -485,7 +485,7 @@ Stop-Process -Name DeviceHUB -ErrorAction SilentlyContinue
 
 ## 10. Матрица аппаратной верификации и открытые задачи
 
-### Проверено автоматически (v0.8.0)
+### Проверено автоматически (v0.8.1)
 - Релизная сборка `DeviceHUB.exe` (`4,280,320` байт / `4.08 MB`), `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks` (0 warnings), **136** unit-тестов (**134** lib + **2** bin), `node --check ui/app.js`.
 - Локализация `ui/i18n/{en,ru,uk}.json`: по **408** ключей, 0 diff, 0 Cyrillic в `en.json` и `app.js`, 0 `innerHTML`, 0 `transition: all`.
 - Golden-byte тесты для `attack_shark.rs`, `bloody.rs` (вкл. A70 `09DA:1BDD`), `motospeed.rs` (14 PID), `usb_headset.rs` (80 PID + `0x0065`), `openrgb.rs`, и всех 5 модульных драйверов в `src-tauri/src/drivers/` (**84** PID).
