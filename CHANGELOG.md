@@ -5,6 +5,16 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-19
+
+### Added
+- **Automatic silent startup update check**: silently checks GitHub Releases once per session ~4 seconds after startup (toggleable via Settings → *Automatically check for updates on startup*, persisted in `check_updates_on_startup`), displays a crisp orange indicator dot on the Settings gear button when an update is available, pre-populates the Settings update card with the new version and release notes link, and shows a localized toast notification.
+- **Preflight protected-directory check**: checks write permissions before downloading OTA updates and returns `PROTECTED_DIR:` when `DeviceHUB.exe` resides in a protected folder (e.g., `Program Files`) without administrator privileges, displaying localized guidance in EN/UK/RU.
+
+### Changed
+- **Deterministic OTA restart (`--wait-pid <pid>`)**: the restarted process waits on the previous instance via `WaitForSingleObject` before initializing the system tray, HID devices, or cleanup — eliminating tray icon flicker, HID contention, and ensuring immediate `.exe.old` removal.
+- **Retry-hardened `.exe.old` cleanup**: retries removing leftover `.exe.old` binaries on startup to handle transient Windows file locks cleanly.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

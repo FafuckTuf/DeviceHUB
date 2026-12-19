@@ -330,6 +330,7 @@ select {
 }
 
 .gear-btn {
+  position: relative;
   width: 33px;
   height: 33px;
   padding: 0;
@@ -337,6 +338,25 @@ select {
   font-size: 16px;
   line-height: 1;
   flex-shrink: 0;
+}
+
+.gear-btn.has-update {
+  border-color: var(--fusion);
+  color: var(--text);
+}
+
+.gear-btn.has-update::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff6400;
+  border: 1.5px solid var(--bar);
+  box-shadow: 0 0 6px rgba(255, 100, 0, 0.75);
+  pointer-events: none;
 }
 
 /* WORKSPACE */

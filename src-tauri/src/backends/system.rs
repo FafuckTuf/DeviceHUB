@@ -1,6 +1,7 @@
 use crate::traits::RgbColor;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 use std::sync::OnceLock;
 use url::Url;
 
@@ -455,21 +456,81 @@ pub fn update_is_installable(check: &UpdateCheckResult) -> Result<(&str, &str), 
     Ok((download_url, sha256_url))
 }
 
-#[cfg(windows)]
-fn choose_ota_stage_dir(current_exe: &std::path::Path, current_pid: u32) -> std::path::PathBuf {
-    if let Some(parent) = current_exe.parent() {
-        let probe = parent.join(format!(".devicehub_ota_probe_{current_pid}.tmp"));
-        if std::fs::OpenOptions::new()
+const PROTECTED_DIR_MSG: &str = "PROTECTED_DIR: Cannot update inside a protected folder (e.g. Program Files) without Administrator privileges. Run DeviceHUB as Administrator or move it to a user-writable folder.";
+const REMOVE_RETRY_ATTEMPTS: usize = 6;
+const REMOVE_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+
+struct ProbeFileGuard(std::path::PathBuf);
+
+impl Drop for ProbeFileGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn map_probe_error(parent: &Path, err: std::io::Error) -> String {
+    let is_readonly = parent.metadata().is_ok_and(|m| m.permissions().readonly());
+    if err.kind() == std::io::ErrorKind::PermissionDenied || is_readonly {
+        PROTECTED_DIR_MSG.to_string()
+    } else {
+        format!(
+            "Cannot write to executable directory {}: {err}",
+            parent.display()
+        )
+    }
+}
+
+/// Verifies that the directory containing `current_exe` is writable before downloading an OTA
+/// update, by creating and immediately deleting a temporary probe file.
+pub fn ensure_exe_dir_writable(current_exe: &Path) -> Result<(), String> {
+    let parent = current_exe
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "Failed to resolve executable directory".to_string())?;
+    let probe_path = parent.join(format!(".devicehub_ota_probe_{}.tmp", std::process::id()));
+
+    let file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe_path)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => std::fs::OpenOptions::new()
             .write(true)
-            .create_new(true)
-            .open(&probe)
-            .is_ok()
-        {
-            let _ = std::fs::remove_file(&probe);
-            return parent.to_path_buf();
+            .truncate(true)
+            .open(&probe_path)
+            .map_err(|open_err| map_probe_error(parent, open_err))?,
+        Err(e) => return Err(map_probe_error(parent, e)),
+    };
+
+    let _guard = ProbeFileGuard(probe_path);
+    drop(file);
+    Ok(())
+}
+
+/// Removes `path` if present, retrying up to 6 times (150ms apart) on `PermissionDenied` so brief
+/// antivirus locks immediately after process exit do not leave stale `.exe.old` backups behind.
+fn remove_file_with_retry(path: &Path) -> std::io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..REMOVE_RETRY_ATTEMPTS {
+        match std::fs::remove_file(path) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                last_err = Some(e);
+                if attempt + 1 < REMOVE_RETRY_ATTEMPTS {
+                    std::thread::sleep(REMOVE_RETRY_DELAY);
+                }
+            }
+            Err(e) => return Err(e),
         }
     }
-    std::env::temp_dir()
+    Err(last_err.unwrap_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Failed to remove file after retries",
+        )
+    }))
 }
 
 /// Reads the real PC / laptop model name once from Windows BIOS Registry and caches it via `OnceLock`.
@@ -732,9 +793,13 @@ pub fn download_and_install_update_verified(
     {
         let current_exe =
             std::env::current_exe().map_err(|e| format!("Failed to locate current exe: {e}"))?;
+        ensure_exe_dir_writable(&current_exe)?;
         let current_pid = std::process::id();
-        // Stage next to `current_exe` when writable so `fs::rename` is atomic on the same volume.
-        let stage_dir = choose_ota_stage_dir(&current_exe, current_pid);
+        // Stage next to `current_exe` (already verified writable) so `fs::rename` is atomic.
+        let stage_dir = current_exe
+            .parent()
+            .ok_or_else(|| "Failed to resolve executable directory".to_string())?
+            .to_path_buf();
         let temp_exe = stage_dir.join(format!("DeviceHUB_ota_{current_pid}.exe"));
         let temp_sha = stage_dir.join(format!("DeviceHUB_ota_{current_pid}.sha256"));
 
@@ -843,8 +908,14 @@ Invoke-WebRequest -Uri $env:LH_OTA_SHA_URL -OutFile $env:LH_OTA_SHA_TMP -UseBasi
             return Err(err);
         }
 
-        // 5. Relaunch updated binary with --after-ota so it waits for our mutex release; rollback if spawning fails.
-        if let Err(spawn_err) = Command::new(&current_exe).arg("--after-ota").spawn() {
+        // 5. Relaunch updated binary with --after-ota and --wait-pid so it waits for our exit;
+        //    rollback if spawning fails.
+        if let Err(spawn_err) = Command::new(&current_exe)
+            .arg("--after-ota")
+            .arg("--wait-pid")
+            .arg(current_pid.to_string())
+            .spawn()
+        {
             let _ = std::fs::rename(&current_exe, &temp_exe);
             if let Err(rb_err) = std::fs::rename(&old_exe, &current_exe) {
                 log::error!("OTA relaunch rollback failed: {rb_err}");
@@ -872,13 +943,26 @@ Invoke-WebRequest -Uri $env:LH_OTA_SHA_URL -OutFile $env:LH_OTA_SHA_TMP -UseBasi
 /// `DeviceHUB_ota_*` / legacy `ASUSlightHub_ota_*` files left behind by previous update attempts.
 pub fn cleanup_ota_artifacts() {
     if let Ok(current_exe) = std::env::current_exe() {
+        let explicit_old = current_exe.with_extension("exe.old");
+        if explicit_old.exists() {
+            if let Err(e) = remove_file_with_retry(&explicit_old) {
+                log::warn!(
+                    "Failed to remove stale OTA backup {}: {e}",
+                    explicit_old.display()
+                );
+            }
+        }
+
         if let Some(dir) = current_exe.parent() {
             if let Ok(entries) = std::fs::read_dir(dir) {
                 for entry in entries.flatten() {
                     let path = entry.path();
+                    if path == explicit_old {
+                        continue;
+                    }
                     let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
                     if name.ends_with(".exe.old") {
-                        if let Err(e) = std::fs::remove_file(&path) {
+                        if let Err(e) = remove_file_with_retry(&path) {
                             log::warn!("Failed to remove stale OTA backup {}: {e}", path.display());
                         }
                     }
@@ -1195,5 +1279,46 @@ mod tests {
     fn battery_color_gradient_bounds() {
         assert_eq!(battery_percent_to_color(10), RgbColor::new(255, 20, 32));
         assert_eq!(battery_percent_to_color(100), RgbColor::new(0, 255, 110));
+    }
+
+    #[test]
+    fn ensure_exe_dir_writable_checks_target_directory() {
+        let pid = std::process::id();
+        let writable_dir = std::env::temp_dir().join(format!("devicehub_ota_writable_{pid}"));
+        std::fs::create_dir_all(&writable_dir).expect("create writable temp dir");
+        let writable_exe = writable_dir.join("DeviceHUB.exe");
+
+        let res = ensure_exe_dir_writable(&writable_exe);
+        assert!(res.is_ok(), "expected writable dir to pass: {res:?}");
+        let probe = writable_dir.join(format!(".devicehub_ota_probe_{pid}.tmp"));
+        assert!(!probe.exists(), "probe file should be removed immediately");
+
+        let _ = std::fs::remove_dir_all(&writable_dir);
+
+        let missing_exe = std::env::temp_dir()
+            .join(format!("devicehub_ota_missing_{pid}"))
+            .join("DeviceHUB.exe");
+        assert!(
+            ensure_exe_dir_writable(&missing_exe).is_err(),
+            "nonexistent dir should fail cleanly"
+        );
+    }
+
+    #[test]
+    fn remove_file_with_retry_deletes_old_exe_and_handles_missing() {
+        let pid = std::process::id();
+        let test_dir = std::env::temp_dir().join(format!("devicehub_ota_cleanup_{pid}"));
+        std::fs::create_dir_all(&test_dir).expect("create cleanup temp dir");
+        let old_exe = test_dir.join("DeviceHUB.exe.old");
+        std::fs::write(&old_exe, b"old-binary").expect("write stale .exe.old");
+
+        assert!(remove_file_with_retry(&old_exe).is_ok());
+        assert!(!old_exe.exists(), "expected .exe.old to be removed");
+        assert!(
+            remove_file_with_retry(&old_exe).is_ok(),
+            "removing already-absent file should succeed"
+        );
+
+        let _ = std::fs::remove_dir_all(&test_dir);
     }
 }

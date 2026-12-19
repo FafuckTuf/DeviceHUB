@@ -122,6 +122,7 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     updateAccentUI();
     renderPresets();
     renderHotkeyStatus(state.hotkeyStatus);
+    syncSettingsUpdateBadge();
     syncPresenceUI(state.presence);
     if (state.systemModel) renderSystemModel(state.systemModel);
     if (state.winMouse) renderWindowsMouseUI(state.winMouse);
@@ -189,6 +190,9 @@ const state = {
   peripheralsLoaded: false,
   preferredHeadsetId: "",
   hotkeyStatus: [],
+  config: null,
+  updateAvailable: false,
+  latestVersion: "",
   latestReleaseUrl: "https://github.com/FafuckTuf/ASUSlightHub/releases",
   latestDownloadUrl: null,
   openrgb: { host: "127.0.0.1", port: 6742, connected: false, devices: [] },
@@ -2095,7 +2099,11 @@ async function savePrefs(options = {}) {
   const preferredHeadsetId = $("settingPreferredHeadset")
     ? $("settingPreferredHeadset").value
     : state.preferredHeadsetId;
+  const checkUpdatesOnStartup = $("settingCheckUpdatesOnStartup")
+    ? $("settingCheckUpdatesOnStartup").checked
+    : true;
   state.preferredHeadsetId = preferredHeadsetId;
+  state.config = { ...(state.config || {}), check_updates_on_startup: checkUpdatesOnStartup };
 
   if (options.explicitLangChange) {
     try {
@@ -2113,6 +2121,7 @@ async function savePrefs(options = {}) {
       headsetLowBatteryNotify: $("prefHeadsetLowNotify").checked,
       headsetLowBatteryThreshold: Number($("prefHeadsetLowThreshold").value) || 20,
       showTaskbarWidget: $("prefShowWidget").checked,
+      checkUpdatesOnStartup,
       language: lang,
       theme: theme,
       preferredHeadsetId: preferredHeadsetId,
@@ -2149,33 +2158,86 @@ $("btnOpenLogs").addEventListener("click", async () => {
 });
 
 // --- OTA Updates ---
+let startupUpdateCheckDone = false;
+let startupUpdateTimer = null;
+
+function normalizeVersionLabel(raw) {
+  return String(raw || "").trim().replace(/^v+/i, "");
+}
+
+function syncSettingsUpdateBadge() {
+  const settingsBtn = $("btnTabSettings");
+  if (!settingsBtn) return;
+  if (state.updateAvailable) {
+    settingsBtn.classList.add("has-update");
+    const label = state.latestVersion
+      ? t("settings_update_badge_tooltip", { version: state.latestVersion })
+      : t("settings_title_tooltip");
+    settingsBtn.setAttribute("title", label);
+    settingsBtn.setAttribute("aria-label", label);
+  } else {
+    settingsBtn.classList.remove("has-update");
+    settingsBtn.setAttribute("title", t("settings_title_tooltip"));
+    settingsBtn.setAttribute("aria-label", t("settings_aria"));
+  }
+}
+
 async function runUpdateCheck(silent = false) {
   const msg = $("updateStatusMsg");
-  if (!silent) {
+  if (!silent && msg) {
     msg.classList.remove("hidden");
     msg.textContent = t("toast_checking_updates");
   }
   try {
     const res = await invoke("check_updates");
-    state.latestReleaseUrl = res.release_url;
+    if (!res) return;
+    const isAvailable = res.update_available === true;
+    const version = normalizeVersionLabel(res.latest_version);
+
+    state.updateAvailable = isAvailable;
+    state.latestVersion = isAvailable ? version : "";
+    state.latestReleaseUrl = res.release_url || state.latestReleaseUrl;
     state.latestDownloadUrl = res.download_url || null;
-    if (res.update_available || !silent) {
-      msg.classList.remove("hidden");
-      msg.textContent = res.message;
-    }
-    $("btnOpenUpdate").classList.toggle("hidden", !res.update_available);
-    if (res.update_available) {
-      $("btnTabSettings").style.borderColor = "var(--fusion)";
-      showToast(t("toast_update_available_hint", { msg: res.message }));
+    syncSettingsUpdateBadge();
+
+    const installBtn = $("btnOpenUpdate");
+    const releaseBtn = $("btnOpenRelease");
+    if (installBtn) installBtn.classList.toggle("hidden", !isAvailable);
+    if (releaseBtn) releaseBtn.classList.toggle("hidden", !isAvailable || !state.latestReleaseUrl);
+
+    if (isAvailable) {
+      if (msg) {
+        msg.classList.remove("hidden");
+        msg.textContent =
+          res.message || (version ? t("toast_update_available", { version }) : "");
+      }
+      showToast(
+        version
+          ? t("toast_update_available", { version })
+          : t("toast_update_available_hint", { msg: res.message || "" })
+      );
     } else if (!silent) {
+      if (msg) {
+        msg.classList.remove("hidden");
+        msg.textContent = res.message;
+      }
       showToast(res.message);
     }
   } catch (err) {
-    if (!silent) msg.textContent = t("toast_error", { err });
+    if (!silent && msg) msg.textContent = t("toast_error", { err });
   }
 }
 
 $("btnCheckUpdates").addEventListener("click", () => runUpdateCheck(false));
+
+const btnOpenRelease = $("btnOpenRelease");
+if (btnOpenRelease) {
+  btnOpenRelease.addEventListener("click", () => {
+    if (state.latestReleaseUrl) {
+      invoke("open_release_url", { url: state.latestReleaseUrl }).catch(() => {});
+    }
+  });
+}
 
 $("btnOpenUpdate").addEventListener("click", async () => {
   const btn = $("btnOpenUpdate");
@@ -2193,10 +2255,13 @@ $("btnOpenUpdate").addEventListener("click", async () => {
   } catch (err) {
     btn.disabled = false;
     const errStr = String(err || "");
+    const isProtectedDir = errStr.includes("PROTECTED_DIR:");
     const isChecksumErr = /sha-?256|checksum/i.test(errStr);
-    const displayMsg = isChecksumErr
-      ? t("toast_ota_no_checksum")
-      : t("toast_ota_error", { err: errStr });
+    const displayMsg = isProtectedDir
+      ? t("toast_ota_protected_dir")
+      : isChecksumErr
+        ? t("toast_ota_no_checksum")
+        : t("toast_ota_error", { err: errStr });
     msg.textContent = displayMsg;
     showToast(displayMsg);
   }
@@ -2208,6 +2273,7 @@ $("prefHideDisconnected").addEventListener("change", () => savePrefs());
 $("prefHeadsetLowNotify").addEventListener("change", () => savePrefs());
 $("prefHeadsetLowThreshold").addEventListener("change", () => savePrefs());
 $("prefShowWidget").addEventListener("change", () => savePrefs());
+$("settingCheckUpdatesOnStartup").addEventListener("change", () => savePrefs());
 $("prefLanguage").addEventListener("change", () => savePrefs({ explicitLangChange: true }));
 $("prefTheme").addEventListener("change", () => savePrefs());
 $("settingPreferredHeadset").addEventListener("change", () => savePrefs({ headsetChanged: true }));
@@ -2279,6 +2345,7 @@ async function init() {
     }
     const overview = overviewRes.value;
 
+    state.config = overview.config;
     state.hideDisconnected = overview.config.hide_disconnected ?? true;
     state.preferredHeadsetId =
       overview.preferred_headset_id ?? overview.config.preferred_headset_id ?? "";
@@ -2318,6 +2385,7 @@ async function init() {
       overview.config.headset_low_battery_threshold ?? 20
     );
     $("prefShowWidget").checked = overview.config.show_taskbar_widget ?? true;
+    $("settingCheckUpdatesOnStartup").checked = overview.config.check_updates_on_startup !== false;
     $("prefAutostart").checked = Boolean(overview.autostart_enabled);
 
     const verEl = $("lblAppVersion");
@@ -2414,8 +2482,17 @@ async function init() {
     // Non-blocking background load for preferred headset selector
     loadAudioDevices().catch(() => {});
 
-    // Quiet background OTA update check 4s after launch
-    setTimeout(() => runUpdateCheck(true), 4000);
+    // Silent background OTA update check once per session (~4s after launch)
+    if (!startupUpdateCheckDone && state.config?.check_updates_on_startup !== false) {
+      startupUpdateCheckDone = true;
+      if (startupUpdateTimer !== null) clearTimeout(startupUpdateTimer);
+      startupUpdateTimer = setTimeout(() => {
+        startupUpdateTimer = null;
+        if (state.config?.check_updates_on_startup !== false) {
+          runUpdateCheck(true);
+        }
+      }, 4000);
+    }
 
     // Start lightweight 6s presence polling when visible
     if (isAppVisible()) startPresencePolling();

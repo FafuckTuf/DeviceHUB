@@ -719,6 +719,7 @@
             <span class="model-tag num-readout hidden" id="lblAppVersion" translate="no"></span>
             <button type="button" class="f-btn ghost" id="btnOpenLogs" data-i18n="open_logs">📂 Open Logs Folder</button>
             <button type="button" class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Check Updates</button>
+            <button type="button" class="f-btn ghost hidden" id="btnOpenRelease" data-i18n="open_release">↗ Release Notes</button>
             <button type="button" class="f-btn primary hidden" id="btnOpenUpdate" data-i18n="install_ota">⬇ Update Now (OTA)</button>
           </div>
         </div>
@@ -793,6 +794,13 @@
                 <span data-i18n="pref_restore_sub">Automatically applies your active RGB profile on launch</span>
               </div>
               <input type="checkbox" id="prefRestoreStartup" checked />
+            </label>
+            <label class="pref-row">
+              <div class="pref-copy">
+                <strong data-i18n="pref_check_updates_startup">Automatically check for updates on startup</strong>
+                <span data-i18n="pref_check_updates_startup_sub">Silently checks GitHub Releases shortly after launch and shows a badge on Settings</span>
+              </div>
+              <input type="checkbox" id="settingCheckUpdatesOnStartup" checked />
             </label>
           </div>
         </div>

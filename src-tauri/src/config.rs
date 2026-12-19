@@ -128,6 +128,8 @@ pub struct AppConfig {
     pub headset_low_battery_threshold: u8,
     #[serde(default = "default_true")]
     pub show_taskbar_widget: bool,
+    #[serde(default = "default_true")]
+    pub check_updates_on_startup: bool,
     #[serde(default = "default_lang")]
     pub language: String, // "uk", "ru", "en"
     #[serde(default = "default_theme")]
@@ -314,6 +316,7 @@ impl Default for AppConfig {
             headset_low_battery_notify: true,
             headset_low_battery_threshold: 20,
             show_taskbar_widget: true,
+            check_updates_on_startup: true,
             language: "uk".into(),
             theme: "fusion".into(),
             mouse: SavedMouseConfig::default(),
@@ -677,6 +680,7 @@ mod tests {
         cfg.keyboard.speed = RgbSpeed::Fast;
         cfg.last_nonzero_brightness = 55;
         cfg.preferred_headset_id = Some("usb-headset-01".into());
+        cfg.check_updates_on_startup = false;
         cfg.language = "en".into();
         cfg.theme = "cyber".into();
         cfg.openrgb_port = 7000;
@@ -697,6 +701,7 @@ mod tests {
             loaded.preferred_headset_id.as_deref(),
             Some("usb-headset-01")
         );
+        assert!(!loaded.check_updates_on_startup);
         assert_eq!(loaded.language, "en");
         assert_eq!(loaded.theme, "cyber");
         assert_eq!(loaded.openrgb_port, 7000);
@@ -728,6 +733,7 @@ mod tests {
         assert_eq!(cfg.config_version, 2);
         assert_eq!(cfg.last_nonzero_brightness, 100);
         assert_eq!(cfg.preferred_headset_id, None);
+        assert!(cfg.check_updates_on_startup);
         assert!(!path.exists());
     }
 
@@ -826,6 +832,7 @@ mod tests {
         assert_eq!(cfg.last_nonzero_brightness, 100);
         assert_eq!(cfg.preferred_headset_id, None);
         assert!(cfg.show_taskbar_widget);
+        assert!(cfg.check_updates_on_startup);
         assert_eq!(cfg.language, "uk");
         assert_eq!(cfg.theme, "fusion");
         assert_eq!(cfg.profiles.len(), 3);

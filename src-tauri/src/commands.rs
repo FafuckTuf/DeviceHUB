@@ -1503,6 +1503,7 @@ pub async fn update_app_preferences(
     language: Option<String>,
     theme: Option<String>,
     preferred_headset_id: Option<String>,
+    check_updates_on_startup: Option<bool>,
 ) -> Result<(), String> {
     let (cfg_snapshot, language_changed) = {
         let mut cfg = lock_unpoisoned(&state.config);
@@ -1532,6 +1533,9 @@ pub async fn update_app_preferences(
             } else {
                 Some(trimmed.to_string())
             };
+        }
+        if let Some(v) = check_updates_on_startup {
+            cfg.check_updates_on_startup = v;
         }
         (cfg.clone(), lang_changed)
     };
