@@ -1,6 +1,7 @@
 pub mod backends;
 pub mod commands;
 pub mod config;
+pub mod drivers;
 pub mod logging;
 pub mod traits;
 pub mod tray_badge;
@@ -731,6 +732,9 @@ pub fn run() {
                                             .map(|prev| !mouse_battery_eq(prev, &next))
                                             .unwrap_or(true);
                                         if changed {
+                                            let prev_pct = last_mouse_info
+                                                .as_ref()
+                                                .and_then(|prev| prev.percent);
                                             let summary = {
                                                 let st = app_mouse.state::<AppState>();
                                                 let mut bg = lock_unpoisoned(&st.battery_summary);
@@ -749,6 +753,14 @@ pub fn run() {
                                                 &summary.headset,
                                                 &summary.mouse,
                                             );
+                                            if let Some(pct) = next.percent {
+                                                if prev_pct != Some(pct) {
+                                                    commands::sync_mouse_battery_led_if_enabled(
+                                                        &app_mouse.state::<AppState>(),
+                                                        pct,
+                                                    );
+                                                }
+                                            }
                                             last_mouse_info = Some(next);
                                         }
                                     }
@@ -910,6 +922,8 @@ pub fn run() {
             commands::get_windows_mouse_settings,
             commands::apply_windows_mouse_settings,
             commands::scan_connected_peripherals,
+            commands::scan_native_rgb_devices,
+            commands::apply_native_rgb,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DeviceHUB");

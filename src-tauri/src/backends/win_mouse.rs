@@ -173,6 +173,9 @@ fn classify_peripheral(
                 if bloody::is_bloody_vid(vid) {
                     return Some(("mouse", "native_mouse", "A4Tech Bloody backlight control"));
                 }
+                if crate::drivers::DriverRegistry::is_known_native_rgb_vid_pid(vid, pid) {
+                    return Some(("mouse", "native_rgb", "Native USB HID RGB driver"));
+                }
                 if OPENRGB_MOUSE_VIDS.contains(&vid) {
                     return Some((
                         "mouse",
@@ -187,6 +190,9 @@ fn classify_peripheral(
                 ));
             }
             HID_USAGE_KEYBOARD => {
+                if crate::drivers::DriverRegistry::is_known_native_rgb_vid_pid(vid, pid) {
+                    return Some(("keyboard", "native_rgb", "Native USB HID RGB driver"));
+                }
                 if OPENRGB_KEYBOARD_VIDS.contains(&vid) {
                     return Some(("keyboard", "openrgb_ready", "OpenRGB-ready keyboard"));
                 }
@@ -528,6 +534,30 @@ mod tests {
         );
         assert_eq!(
             classify_peripheral(0x046D, 0xC08B, 0, 0x01, 0x02, "G502 HERO").map(|(c, s, _)| (c, s)),
+            Some(("mouse", "native_rgb"))
+        );
+        assert_eq!(
+            classify_peripheral(0x1532, 0x008A, 0, 0x01, 0x02, "Razer Viper Mini")
+                .map(|(c, s, _)| (c, s)),
+            Some(("mouse", "native_rgb"))
+        );
+        assert_eq!(
+            classify_peripheral(0x1038, 0x184C, 0, 0x01, 0x02, "Rival 3").map(|(c, s, _)| (c, s)),
+            Some(("mouse", "native_rgb"))
+        );
+        assert_eq!(
+            classify_peripheral(0x0951, 0x1727, 0, 0x01, 0x02, "Pulsefire Haste")
+                .map(|(c, s, _)| (c, s)),
+            Some(("mouse", "native_rgb"))
+        );
+        assert_eq!(
+            classify_peripheral(0x04D9, 0xFC30, 0, 0x01, 0x02, "M711 Cobra")
+                .map(|(c, s, _)| (c, s)),
+            Some(("mouse", "native_rgb"))
+        );
+        assert_eq!(
+            classify_peripheral(0x046D, 0xFFFF, 0, 0x01, 0x02, "Unknown Logitech Mouse")
+                .map(|(c, s, _)| (c, s)),
             Some(("mouse", "openrgb_ready"))
         );
         assert_eq!(

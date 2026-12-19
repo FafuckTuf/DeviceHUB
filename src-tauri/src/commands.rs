@@ -22,6 +22,7 @@ use crate::backends::system::{
 };
 use crate::backends::win_mouse::{self, ConnectedPeripheral, WindowsMouseSettings};
 use crate::config::{AppConfig, ColorPreset, ConfigSaver, KeyboardConfig, TufPowerFlags};
+use crate::drivers::{DriverRegistry, NativeRgbDevice, NativeRgbRequest};
 use crate::traits::{Language, PollingRate, RgbColor, RgbController, RgbEffect, RgbSpeed, Theme};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -903,13 +904,56 @@ pub async fn apply_mouse_dpi(
     Ok(applied)
 }
 
+/// Resolves the effective hardware lighting command for an Attack Shark mouse.
+/// When the user selects `"battery"` sync mode, maps the live mouse battery percentage
+/// (falling back to the system battery percentage when unavailable) to the color gradient
+/// and uses `"breathing"` at critical charge (`<= 20%`).
+pub fn resolve_mouse_hardware_lighting(
+    cfg: &MouseLightingConfig,
+    mouse_battery_pct: Option<u8>,
+    system_battery_pct: u8,
+) -> MouseLightingConfig {
+    if cfg.mode.eq_ignore_ascii_case("battery") {
+        let pct = mouse_battery_pct.unwrap_or(system_battery_pct).min(100);
+        let mut resolved = cfg.clone();
+        resolved.color = battery_percent_to_color(pct);
+        resolved.mode = if pct <= 20 { "breathing" } else { "steady" }.to_string();
+        resolved
+    } else {
+        cfg.clone()
+    }
+}
+
+/// Updates the Attack Shark mouse LED color/mode when battery sync mode is active.
+pub fn sync_mouse_battery_led_if_enabled(state: &AppState, mouse_pct: u8) {
+    let lighting = {
+        let cfg = lock_unpoisoned(&state.config);
+        if !cfg.mouse.lighting.mode.eq_ignore_ascii_case("battery") {
+            return;
+        }
+        cfg.mouse.lighting.clone()
+    };
+    let hw_cfg = resolve_mouse_hardware_lighting(&lighting, Some(mouse_pct), mouse_pct);
+    if let Err(e) = AttackSharkController::new().apply_lighting(&hw_cfg) {
+        log::debug!("Failed to sync Attack Shark battery LED ({mouse_pct}%): {e}");
+    }
+}
+
 #[tauri::command]
 pub async fn apply_mouse_lighting(
     state: State<'_, AppState>,
     config: MouseLightingConfig,
 ) -> Result<(), String> {
-    let hw_cfg = config.clone();
+    let mouse_battery_pct = lock_unpoisoned(&state.battery_summary).mouse.percent;
+    let hw_input = config.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let system_pct =
+            if hw_input.mode.eq_ignore_ascii_case("battery") && mouse_battery_pct.is_none() {
+                get_laptop_battery_status().0
+            } else {
+                0
+            };
+        let hw_cfg = resolve_mouse_hardware_lighting(&hw_input, mouse_battery_pct, system_pct);
         AttackSharkController::new().apply_lighting(&hw_cfg)
     })
     .await
@@ -1319,6 +1363,18 @@ pub async fn sync_all_rgb(
                 None
             };
 
+            let native_mode = match effect {
+                RgbEffect::Breathing => "breathing",
+                RgbEffect::ColorCycle => "cycle",
+                _ => "static",
+            };
+            let native_color = if effect == RgbEffect::BatteryLevel {
+                batt_color
+            } else {
+                color
+            };
+            details.extend(DriverRegistry::new().sync_all(native_color, native_mode));
+
             let openrgb_count = if effect == RgbEffect::BatteryLevel {
                 match OpenRgbClient::sync_all_color(&host, port, batt_color) {
                     Ok(n) => {
@@ -1580,6 +1636,36 @@ pub async fn apply_windows_mouse_settings(
     .map_err(|e| e.to_string())?
 }
 
+/// Scans connected peripherals supported by the modular native RGB driver registry.
+#[tauri::command]
+pub async fn scan_native_rgb_devices() -> Result<Vec<NativeRgbDevice>, String> {
+    tauri::async_runtime::spawn_blocking(|| DriverRegistry::new().scan_all())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Applies RGB lighting to a single device via the modular native RGB driver registry.
+#[tauri::command]
+pub async fn apply_native_rgb(
+    device_id: String,
+    mode: String,
+    r: u8,
+    g: u8,
+    b: u8,
+    brightness: u8,
+    speed: u8,
+) -> Result<(), String> {
+    let req = NativeRgbRequest {
+        mode,
+        color: RgbColor::new(r, g, b),
+        brightness: brightness.min(100),
+        speed: speed.clamp(1, 5),
+    };
+    tauri::async_runtime::spawn_blocking(move || DriverRegistry::new().apply(&device_id, &req))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Scans connected ACPI and USB HID peripherals with support tier metadata.
 #[tauri::command]
 pub async fn scan_connected_peripherals() -> Result<Vec<ConnectedPeripheral>, String> {
@@ -1761,5 +1847,47 @@ mod tests {
             ..Default::default()
         };
         assert!(validate_preset(overwrite, &full).is_ok());
+    }
+
+    #[test]
+    fn resolve_mouse_hardware_lighting_maps_battery_mode_to_color_and_breathing() {
+        let base = MouseLightingConfig {
+            mode: "battery".into(),
+            color: RgbColor::new(10, 20, 30),
+            ..Default::default()
+        };
+
+        let full = resolve_mouse_hardware_lighting(&base, Some(100), 10);
+        assert_eq!(full.mode, "steady");
+        assert_eq!(full.color, battery_percent_to_color(100));
+
+        let mid = resolve_mouse_hardware_lighting(&base, Some(65), 10);
+        assert_eq!(mid.mode, "steady");
+        assert_eq!(mid.color, battery_percent_to_color(65));
+
+        let low = resolve_mouse_hardware_lighting(&base, Some(15), 90);
+        assert_eq!(low.mode, "breathing");
+        assert_eq!(low.color, battery_percent_to_color(15));
+
+        let fallback_low = resolve_mouse_hardware_lighting(&base, None, 12);
+        assert_eq!(fallback_low.mode, "breathing");
+        assert_eq!(fallback_low.color, battery_percent_to_color(12));
+
+        let fallback_high = resolve_mouse_hardware_lighting(&base, None, 80);
+        assert_eq!(fallback_high.mode, "steady");
+        assert_eq!(fallback_high.color, battery_percent_to_color(80));
+
+        let clamped = resolve_mouse_hardware_lighting(&base, Some(150), 10);
+        assert_eq!(clamped.mode, "steady");
+        assert_eq!(clamped.color, battery_percent_to_color(100));
+
+        let non_battery = MouseLightingConfig {
+            mode: "rainbow".into(),
+            color: RgbColor::new(11, 22, 33),
+            ..Default::default()
+        };
+        let passthrough = resolve_mouse_hardware_lighting(&non_battery, Some(10), 10);
+        assert_eq!(passthrough.mode, "rainbow");
+        assert_eq!(passthrough.color, RgbColor::new(11, 22, 33));
     }
 }
