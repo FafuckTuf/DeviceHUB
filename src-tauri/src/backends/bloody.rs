@@ -19,7 +19,8 @@ pub struct BloodyStatus {
 
 fn known_model_name(pid: u16) -> Option<&'static str> {
     match pid {
-        0x7E36 => Some("Bloody A7 / A70"),
+        0x7E36 => Some("Bloody A7"),
+        0x1BDD => Some("Bloody A70"),
         0x1003 => Some("Bloody A9 / A90"),
         0x7F1B => Some("Bloody RT5"),
         0xFEE3 => Some("Bloody J95S"),
@@ -80,9 +81,10 @@ impl BloodyController {
 
         // Prioritize vendor-defined usage pages (>= 0xFF00) on interface 2
         candidates.sort_by_key(|d| {
+            let pid_score = if known_model_name(d.product_id()).is_some() { 0 } else { 1 };
             let usage_score = if d.usage_page() >= 0xFF00 { 0 } else { 1 };
             let iface_score = if d.interface_number() == 2 { 0 } else { 1 };
-            (usage_score, iface_score)
+            (pid_score, usage_score, iface_score)
         });
 
         let first = candidates[0];
@@ -138,9 +140,10 @@ impl BloodyController {
         }
 
         candidates.sort_by_key(|d| {
+            let pid_score = if known_model_name(d.product_id()).is_some() { 0 } else { 1 };
             let usage_score = if d.usage_page() >= 0xFF00 { 0 } else { 1 };
             let iface_score = if d.interface_number() == 2 { 0 } else { 1 };
-            (usage_score, iface_score)
+            (pid_score, usage_score, iface_score)
         });
 
         let mut payload = [0u8; REPORT_LEN];
