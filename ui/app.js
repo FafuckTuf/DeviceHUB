@@ -517,21 +517,31 @@ function renderPresets() {
     const bg = isDual ? `linear-gradient(135deg, ${hex1}, ${hex2})` : hex1;
     const chip = document.createElement("div");
     chip.className = "preset-chip";
-    chip.innerHTML = `
-      <span class="preset-dot" style="background:${bg}"></span>
-      <span>${p.name}</span>
-      <button class="preset-del" title="Видалити">×</button>
-    `;
-    chip.addEventListener("click", (e) => {
-      if (e.target.classList.contains("preset-del")) return;
+    const dot = document.createElement("span");
+    dot.className = "preset-dot";
+    dot.style.background = bg;
+    const label = document.createElement("span");
+    label.textContent = p.name;
+    const delBtn = document.createElement("button");
+    delBtn.className = "preset-del";
+    delBtn.title = "Видалити";
+    delBtn.textContent = "×";
+    chip.append(dot, label, delBtn);
+
+    chip.addEventListener("click", async (e) => {
+      if (e.target === delBtn) return;
       state.kb.color = p.color;
       state.kb.color2 = p.color2 || p.color;
       state.kb.effect = p.effect;
+      if (state.kb.brightness === 0) {
+        state.kb.brightness = 100;
+        await invoke("set_tuf_brightness", { level: 100 }).catch(() => {});
+      }
       setActiveInGroup("kbEffectGroup", p.effect);
       applyKeyboardRgb();
       showToast(`Пресет «${p.name}» активовано`);
     });
-    chip.querySelector(".preset-del").addEventListener("click", async () => {
+    delBtn.addEventListener("click", async () => {
       try {
         state.presets = await invoke("delete_preset", { name: p.name });
         renderPresets();
@@ -805,32 +815,59 @@ async function loadAudioDevices() {
     devices.forEach((dev) => {
       const item = document.createElement("div");
       item.className = `audio-item ${dev.is_headset_match ? "headset" : ""}`;
-      item.innerHTML = `
-        <div class="audio-head">
-          <span>${dev.is_headset_match ? "🎧 " : ""}${dev.name}</span>
-          ${dev.is_default ? '<span class="zone-pill">DEFAULT</span>' : ""}
-        </div>
-        <div class="audio-controls">
-          <button class="f-btn ghost" data-role="mute">${dev.muted ? "🔇" : "🔊"}</button>
-          <input type="range" min="0" max="100" value="${dev.volume_percent}" data-role="vol" />
-          <span style="width:36px;text-align:right;font-size:12px" data-role="lbl">${dev.volume_percent}%</span>
-        </div>
-      `;
-      const volSlider = item.querySelector('[data-role="vol"]');
-      const lbl = item.querySelector('[data-role="lbl"]');
-      const muteBtn = item.querySelector('[data-role="mute"]');
 
-      volSlider.addEventListener("input", async () => {
+      const head = document.createElement("div");
+      head.className = "audio-head";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = `${dev.is_headset_match ? "🎧 " : ""}${dev.name}`;
+      head.appendChild(nameSpan);
+      if (dev.is_default) {
+        const defPill = document.createElement("span");
+        defPill.className = "zone-pill";
+        defPill.textContent = "DEFAULT";
+        head.appendChild(defPill);
+      }
+
+      const controls = document.createElement("div");
+      controls.className = "audio-controls";
+      const muteBtn = document.createElement("button");
+      muteBtn.className = "f-btn ghost";
+      muteBtn.textContent = dev.muted ? "🔇" : "🔊";
+      const volSlider = document.createElement("input");
+      volSlider.type = "range";
+      volSlider.min = "0";
+      volSlider.max = "100";
+      volSlider.value = String(dev.volume_percent);
+      const lbl = document.createElement("span");
+      lbl.style.cssText = "width:36px;text-align:right;font-size:12px";
+      lbl.textContent = `${dev.volume_percent}%`;
+      controls.append(muteBtn, volSlider, lbl);
+      item.append(head, controls);
+
+      let volTimer = null;
+      volSlider.addEventListener("input", () => {
         const v = Number(volSlider.value);
         lbl.textContent = `${v}%`;
-        await invoke("set_audio_volume", { deviceId: dev.id, volumePercent: v });
+        clearTimeout(volTimer);
+        volTimer = setTimeout(async () => {
+          try {
+            await invoke("set_audio_volume", { deviceId: dev.id, volumePercent: v });
+          } catch (err) {
+            showToast(`Помилка гучності: ${err}`);
+          }
+        }, 35);
       });
 
       let muted = dev.muted;
       muteBtn.addEventListener("click", async () => {
-        muted = !muted;
-        muteBtn.textContent = muted ? "🔇" : "🔊";
-        await invoke("set_audio_mute", { deviceId: dev.id, muted });
+        const nextMuted = !muted;
+        try {
+          await invoke("set_audio_mute", { deviceId: dev.id, muted: nextMuted });
+          muted = nextMuted;
+          muteBtn.textContent = muted ? "🔇" : "🔊";
+        } catch (err) {
+          showToast(`Помилка mute: ${err}`);
+        }
       });
 
       (dev.kind === "output" ? outList : inList).appendChild(item);
@@ -883,9 +920,13 @@ function renderHeadsetBattery(info) {
     const dev = info.device_name || "Гарнітура";
     badge.textContent = `🔋 ${info.percent}%`;
     sub.textContent = `🔋 ${info.percent}% · Bluetooth`;
-    status.innerHTML = `<strong>${dev}</strong> — заряд: <strong style="color:${
-      info.percent <= 20 ? "var(--danger)" : "var(--ok)"
-    }">${info.percent}%</strong> (оновлюється автоматично кожні 30 с)`;
+    status.textContent = "";
+    const devStrong = document.createElement("strong");
+    devStrong.textContent = dev;
+    const pctStrong = document.createElement("strong");
+    pctStrong.style.color = info.percent <= 20 ? "var(--danger)" : "var(--ok)";
+    pctStrong.textContent = `${info.percent}%`;
+    status.append(devStrong, " — заряд: ", pctStrong, " (оновлюється автоматично кожні 25 с)");
   } else {
     badge.textContent = "🔋 Немає даних";
     sub.textContent = "WASAPI Audio";
@@ -934,23 +975,38 @@ async function scanOpenRgb() {
   const list = $("openrgbList");
   list.innerHTML = "";
   if (!status.connected || status.devices.length === 0) {
-    list.innerHTML = `<p class="muted-text">${status.message}</p>`;
+    const p = document.createElement("p");
+    p.className = "muted-text";
+    p.textContent = status.message;
+    list.appendChild(p);
     return;
   }
 
   status.devices.forEach((dev) => {
     const row = document.createElement("div");
     row.className = "openrgb-item";
-    row.innerHTML = `
-      <div class="audio-head">
-        <span>${dev.name} <span class="muted-text">(${dev.device_type})</span></span>
-        <div class="inline-form">
-          <button class="f-btn ghost" data-role="solid">Колір 1</button>
-          <button class="f-btn primary" data-role="split">Split 1 + 2</button>
-        </div>
-      </div>
-    `;
-    row.querySelector('[data-role="solid"]').addEventListener("click", async () => {
+    const head = document.createElement("div");
+    head.className = "audio-head";
+    const title = document.createElement("span");
+    title.textContent = `${dev.name} `;
+    const typeSpan = document.createElement("span");
+    typeSpan.className = "muted-text";
+    typeSpan.textContent = `(${dev.device_type})`;
+    title.appendChild(typeSpan);
+
+    const actions = document.createElement("div");
+    actions.className = "inline-form";
+    const solidBtn = document.createElement("button");
+    solidBtn.className = "f-btn ghost";
+    solidBtn.textContent = "Колір 1";
+    const splitBtn = document.createElement("button");
+    splitBtn.className = "f-btn primary";
+    splitBtn.textContent = "Split 1 + 2";
+    actions.append(solidBtn, splitBtn);
+    head.append(title, actions);
+    row.appendChild(head);
+
+    solidBtn.addEventListener("click", async () => {
       try {
         await invoke("set_openrgb_color", {
           host, port, deviceIndex: dev.index, ledCount: dev.led_count, color: state.kb.color,
@@ -960,7 +1016,7 @@ async function scanOpenRgb() {
         showToast(`OpenRGB помилка: ${err}`);
       }
     });
-    row.querySelector('[data-role="split"]').addEventListener("click", async () => {
+    splitBtn.addEventListener("click", async () => {
       try {
         await invoke("set_openrgb_split_color", {
           host, port, deviceIndex: dev.index, ledCount: dev.led_count,

@@ -129,3 +129,23 @@ pub trait RgbController: Send + Sync {
     fn is_connected(&self) -> bool;
     fn apply_static_color(&self, color: RgbColor) -> Result<(), String>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rgb_hex_roundtrip() {
+        let c = RgbColor::from_hex("#FF6400").unwrap();
+        assert_eq!(c, RgbColor::new(255, 100, 0));
+        assert_eq!(c.to_hex(), "#FF6400");
+        assert!(RgbColor::from_hex("bad").is_none());
+    }
+
+    #[test]
+    fn rgb_lerp_and_scale() {
+        let mid = RgbColor::lerp(RgbColor::new(0, 0, 0), RgbColor::new(200, 100, 50), 0.5);
+        assert_eq!(mid, RgbColor::new(100, 50, 25));
+        assert_eq!(RgbColor::new(200, 100, 50).scale(0.5), RgbColor::new(100, 50, 25));
+    }
+}

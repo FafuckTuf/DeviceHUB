@@ -4,12 +4,14 @@ pub mod config;
 pub mod traits;
 pub mod tray_badge;
 
-use crate::backends::attack_shark::{AttackSharkController, MouseBatteryInfo};
+use crate::backends::attack_shark::AttackSharkController;
 use crate::backends::audio::AudioController;
 use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
-use crate::commands::{apply_keyboard_config, AppState, BatterySummary, DualEffectEngine};
+use crate::commands::{
+    apply_keyboard_config, lock_unpoisoned, AppState, BatterySummary, DualEffectEngine,
+};
 use crate::config::AppConfig;
 use crate::tray_badge::render_battery_tray_icon;
 use std::sync::{Arc, Mutex};
@@ -67,29 +69,24 @@ fn set_tray_brightness(app: &tauri::AppHandle, pct: u8) {
 }
 
 fn toggle_tray_battery_icons(app: &tauri::AppHandle) {
-    let next = {
+    let (next, batt, cfg_snapshot) = {
         let st = app.state::<AppState>();
-        let mut cfg = st.config.lock().unwrap();
+        let mut cfg = lock_unpoisoned(&st.config);
         cfg.show_taskbar_widget = !cfg.show_taskbar_widget;
-        let _ = cfg.save();
-        cfg.show_taskbar_widget
+        let batt = lock_unpoisoned(&st.battery).clone();
+        (cfg.show_taskbar_widget, batt, cfg.clone())
     };
-    if let Some(t) = app.tray_by_id("headset-batt-tray") {
-        let _ = t.set_visible(next);
-    }
-    if let Some(t) = app.tray_by_id("mouse-batt-tray") {
-        let _ = t.set_visible(next);
-    }
+    let _ = cfg_snapshot.save();
+    update_tray_displays(app, &batt.headset, &batt.mouse);
     let _ = app.emit("widget-visibility-changed", next);
 }
 
-fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &MouseBatteryInfo) {
-    let show_tray_icons = app
-        .state::<AppState>()
-        .config
-        .lock()
-        .unwrap()
-        .show_taskbar_widget;
+pub fn update_tray_displays(
+    app: &tauri::AppHandle,
+    h: &HeadsetBatteryInfo,
+    m: &crate::backends::attack_shark::MouseBatteryInfo,
+) {
+    let show_tray_icons = lock_unpoisoned(&app.state::<AppState>().config).show_taskbar_widget;
 
     if let Some(tray) = app.tray_by_id("main-tray") {
         let mut parts = vec!["ASUSlightHub".to_string()];
@@ -146,15 +143,13 @@ pub fn run() {
         let _ = apply_keyboard_config(&dual_engine, &loaded_cfg.keyboard);
     }
 
-    let headset_battery = Arc::new(Mutex::new(HeadsetBatteryInfo::default()));
-    let mouse_battery = Arc::new(Mutex::new(MouseBatteryInfo::default()));
+    let battery = Arc::new(Mutex::new(BatterySummary::default()));
 
     tauri::Builder::default()
         .manage(AppState {
             config: Mutex::new(loaded_cfg),
             dual_engine,
-            headset_battery: Arc::clone(&headset_battery),
-            mouse_battery: Arc::clone(&mouse_battery),
+            battery: Arc::clone(&battery),
         })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -276,34 +271,32 @@ pub fn run() {
             let _ = m_tray.set_visible(false);
             let _ = show_tray_icons_initially;
 
-            // Thread 1: Continuous Attack Shark X11 HID interrupt-IN battery listener
+            // Thread 1: Continuous Attack Shark HID interrupt-IN battery listener
             let app_mouse = app.handle().clone();
             thread::spawn(move || {
                 let mut buf = [0u8; 16];
                 loop {
                     let devices = AttackSharkController::open_all_vendor_collections();
                     if devices.is_empty() {
-                        let (h_info, m_info) = {
+                        let summary = {
                             let st = app_mouse.state::<AppState>();
-                            let mut mg = st.mouse_battery.lock().unwrap();
-                            mg.connected = false;
-                            mg.percent = None;
-                            mg.state = None;
-                            let res = (st.headset_battery.lock().unwrap().clone(), mg.clone()); res
+                            let mut bg = lock_unpoisoned(&st.battery);
+                            bg.mouse.connected = false;
+                            bg.mouse.percent = None;
+                            bg.mouse.state = None;
+                            bg.clone()
                         };
-                        update_tray_displays(&app_mouse, &h_info, &m_info);
+                        let _ = app_mouse.emit("battery-summary-changed", &summary);
+                        update_tray_displays(&app_mouse, &summary.headset, &summary.mouse);
                         thread::sleep(Duration::from_secs(4));
                         continue;
                     }
 
-                    // Mark connected
                     {
                         let st = app_mouse.state::<AppState>();
-                        let mut mg = st.mouse_battery.lock().unwrap();
-                        mg.connected = true;
+                        lock_unpoisoned(&st.battery).mouse.connected = true;
                     }
 
-                    // Listen continuously for ~15s before refreshing device handles
                     for _ in 0..100 {
                         let mut updated = false;
                         for dev in &devices {
@@ -311,29 +304,25 @@ pub fn run() {
                                 if let Some((pct, state_str)) =
                                     AttackSharkController::parse_battery_event(&buf[..n])
                                 {
-                                    let (h_info, m_info) = {
+                                    let summary = {
                                         let st = app_mouse.state::<AppState>();
-                                        let mut mg = st.mouse_battery.lock().unwrap();
-                                        mg.connected = true;
-                                        mg.percent = Some(pct);
-                                        mg.state = Some(state_str);
-                                        let res = (st.headset_battery.lock().unwrap().clone(), mg.clone()); res
-                                    };
-                                    let summary = BatterySummary {
-                                        headset: h_info.clone(),
-                                        mouse: m_info.clone(),
+                                        let mut bg = lock_unpoisoned(&st.battery);
+                                        bg.mouse.connected = true;
+                                        bg.mouse.percent = Some(pct);
+                                        bg.mouse.state = Some(state_str);
+                                        bg.clone()
                                     };
                                     let _ = app_mouse.emit("battery-summary-changed", &summary);
-                                    update_tray_displays(&app_mouse, &h_info, &m_info);
+                                    update_tray_displays(
+                                        &app_mouse,
+                                        &summary.headset,
+                                        &summary.mouse,
+                                    );
                                     updated = true;
                                 }
                             }
                         }
-                        if updated {
-                            thread::sleep(Duration::from_millis(250));
-                        } else {
-                            thread::sleep(Duration::from_millis(150));
-                        }
+                        thread::sleep(Duration::from_millis(if updated { 250 } else { 150 }));
                     }
                 }
             });
@@ -350,25 +339,24 @@ pub fn run() {
                     });
                     let h_info = read_headset_battery(active_headset.as_deref());
 
-                    let (notify_enabled, threshold, m_info) = {
+                    let (notify_enabled, threshold, summary) = {
                         let st = app_headset.state::<AppState>();
-                        *st.headset_battery.lock().unwrap() = h_info.clone();
-                        let m_clone = st.mouse_battery.lock().unwrap().clone();
-                        let cfg = st.config.lock().unwrap();
+                        let summary = {
+                            let mut bg = lock_unpoisoned(&st.battery);
+                            bg.headset = h_info.clone();
+                            bg.clone()
+                        };
+                        let cfg = lock_unpoisoned(&st.config);
                         (
                             cfg.headset_low_battery_notify,
                             cfg.headset_low_battery_threshold,
-                            m_clone,
+                            summary,
                         )
                     };
 
-                    let summary = BatterySummary {
-                        headset: h_info.clone(),
-                        mouse: m_info.clone(),
-                    };
                     let _ = app_headset.emit("headset-battery-changed", &h_info);
                     let _ = app_headset.emit("battery-summary-changed", &summary);
-                    update_tray_displays(&app_headset, &h_info, &m_info);
+                    update_tray_displays(&app_headset, &summary.headset, &summary.mouse);
 
                     if let Some(pct) = h_info.percent {
                         if notify_enabled && pct <= threshold && !alerted_low {

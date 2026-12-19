@@ -1,6 +1,8 @@
 use crate::traits::RgbColor;
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::process::Command;
+use std::sync::OnceLock;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -13,9 +15,11 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APP_VALUE: &str = "ASUSlightHub";
 
-pub const APP_VERSION: &str = "0.4.0";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const GITHUB_RELEASES_API: &str =
     "https://api.github.com/repos/FafuckTuf/ASUSlightHub/releases/latest";
+
+static CACHED_MODEL: OnceLock<DeviceModelInfo> = OnceLock::new();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceModelInfo {
@@ -34,74 +38,115 @@ pub struct UpdateCheckResult {
     pub message: String,
 }
 
-/// Reads the real PC / laptop model name dynamically from Windows BIOS Registry
-/// (`HKLM\HARDWARE\DESCRIPTION\System\BIOS`) so non-TUF or other ASUS models display accurately.
+/// Compares semantic versions (`major.minor.patch`) — returns `true` only if `latest > current`.
+pub fn is_newer_version(latest: &str, current: &str) -> bool {
+    let parse = |s: &str| -> (u32, u32, u32) {
+        let mut it = s
+            .trim()
+            .trim_start_matches('v')
+            .split('.')
+            .map(|p| p.parse::<u32>().unwrap_or(0));
+        (
+            it.next().unwrap_or(0),
+            it.next().unwrap_or(0),
+            it.next().unwrap_or(0),
+        )
+    };
+    parse(latest) > parse(current)
+}
+
+/// Validates that a GitHub URL contains no shell metacharacters or whitespace.
+pub fn is_safe_github_url(url: &str) -> bool {
+    if !url.starts_with("https://github.com/FafuckTuf/ASUSlightHub") {
+        return false;
+    }
+    !url.chars().any(|c| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '&' | '|' | '^' | '%' | '<' | '>' | '"' | '\'' | '`' | '$' | ';' | '(' | ')'
+            )
+    })
+}
+
+/// Reads the real PC / laptop model name once from Windows BIOS Registry and caches it via `OnceLock`.
 pub fn detect_system_model() -> DeviceModelInfo {
-    #[cfg(windows)]
-    {
-        let query_val = |value_name: &str| -> Option<String> {
-            let out = Command::new("reg")
-                .args([
-                    "query",
-                    r"HKLM\HARDWARE\DESCRIPTION\System\BIOS",
-                    "/v",
-                    value_name,
-                ])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output()
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            let text = String::from_utf8_lossy(&out.stdout);
-            for line in text.lines() {
-                if let Some(pos) = line.find("REG_SZ") {
-                    let val = line[pos + 6..].trim().to_string();
-                    if !val.is_empty() && val != "System Product Name" && val != "To Be Filled By O.E.M." {
-                        return Some(val);
+    CACHED_MODEL
+        .get_or_init(|| {
+            #[cfg(windows)]
+            {
+                let query_val = |value_name: &str| -> Option<String> {
+                    let out = Command::new("reg")
+                        .args([
+                            "query",
+                            r"HKLM\HARDWARE\DESCRIPTION\System\BIOS",
+                            "/v",
+                            value_name,
+                        ])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .output()
+                        .ok()?;
+                    if !out.status.success() {
+                        return None;
                     }
+                    let text = String::from_utf8_lossy(&out.stdout);
+                    for line in text.lines() {
+                        if let Some(pos) = line.find("REG_SZ") {
+                            let val = line[pos + 6..].trim().to_string();
+                            if !val.is_empty()
+                                && val != "System Product Name"
+                                && val != "To Be Filled By O.E.M."
+                            {
+                                return Some(val);
+                            }
+                        }
+                    }
+                    None
+                };
+
+                let raw_product = query_val("SystemProductName")
+                    .or_else(|| query_val("BaseBoardProduct"))
+                    .unwrap_or_else(|| "PC Keyboard".into());
+
+                let parts: Vec<&str> = raw_product.split_whitespace().collect();
+                let (display_name, model_code) = if let Some(last) = parts.last() {
+                    if last.contains('_') && parts.len() > 1 {
+                        let code = last.split('_').next().unwrap_or(last).to_string();
+                        let name = parts[..parts.len() - 1].join(" ");
+                        (name, code)
+                    } else {
+                        (raw_product.clone(), String::new())
+                    }
+                } else {
+                    (raw_product.clone(), String::new())
+                };
+
+                let short_name = if display_name.chars().count() > 18 {
+                    display_name
+                        .chars()
+                        .take(18)
+                        .collect::<String>()
+                        .trim()
+                        .to_string()
+                } else {
+                    display_name.clone()
+                };
+
+                DeviceModelInfo {
+                    display_name,
+                    short_name,
+                    model_code,
                 }
             }
-            None
-        };
 
-        let raw_product = query_val("SystemProductName")
-            .or_else(|| query_val("BaseBoardProduct"))
-            .unwrap_or_else(|| "PC Keyboard".into());
-
-        // Split e.g. "ASUS TUF Gaming F17 FX706HEB_FX706HEB" into clean display name + model code
-        let parts: Vec<&str> = raw_product.split_whitespace().collect();
-        let (display_name, model_code) = if let Some(last) = parts.last() {
-            if last.contains('_') && parts.len() > 1 {
-                let code = last.split('_').next().unwrap_or(last).to_string();
-                let name = parts[..parts.len() - 1].join(" ");
-                (name, code)
-            } else {
-                (raw_product.clone(), String::new())
+            #[cfg(not(windows))]
+            DeviceModelInfo {
+                display_name: "Keyboard".into(),
+                short_name: "Keyboard".into(),
+                model_code: String::new(),
             }
-        } else {
-            (raw_product.clone(), String::new())
-        };
-
-        let short_name = if display_name.chars().count() > 18 {
-            display_name.chars().take(18).collect::<String>().trim().to_string()
-        } else {
-            display_name.clone()
-        };
-
-        return DeviceModelInfo {
-            display_name,
-            short_name,
-            model_code,
-        };
-    }
-
-    #[cfg(not(windows))]
-    DeviceModelInfo {
-        display_name: "Keyboard".into(),
-        short_name: "Keyboard".into(),
-        model_code: String::new(),
-    }
+        })
+        .clone()
 }
 
 /// Checks if ASUSlightHub is registered in Windows startup (`HKCU\...\Run`).
@@ -187,8 +232,8 @@ Write-Output "$($r.tag_name)|$($r.html_url)|$dl"
                     let dl_url = parts
                         .get(2)
                         .map(|s| s.trim().to_string())
-                        .filter(|s| s.starts_with("https://github.com/"));
-                    let update_available = latest != APP_VERSION && !latest.is_empty();
+                        .filter(|s| is_safe_github_url(s));
+                    let update_available = is_newer_version(&latest, APP_VERSION);
                     let msg = if update_available {
                         format!("Доступне OTA-оновлення v{latest}")
                     } else {
@@ -198,7 +243,11 @@ Write-Output "$($r.tag_name)|$($r.html_url)|$dl"
                         current_version: APP_VERSION.into(),
                         latest_version: Some(latest),
                         update_available,
-                        release_url: rel_url,
+                        release_url: if is_safe_github_url(&rel_url) {
+                            rel_url
+                        } else {
+                            default_url
+                        },
                         download_url: dl_url,
                         message: msg,
                     };
@@ -217,10 +266,12 @@ Write-Output "$($r.tag_name)|$($r.html_url)|$dl"
     }
 }
 
-/// Full in-app OTA updater: downloads the new `.exe` directly, verifies PE header ("MZ"),
-/// spawns a hidden self-swap helper that replaces the running binary and relaunches automatically.
+/// Full in-app OTA updater: downloads the new `.exe` into a PID-unique file in `%APPDATA%\ASUSlightHub`,
+/// verifies size & PE magic ("MZ") without loading the file into RAM, and schedules atomic self-swap.
 pub fn download_and_schedule_ota(download_url: &str) -> Result<(), String> {
-    if !download_url.starts_with("https://github.com/FafuckTuf/ASUSlightHub/releases/download/") {
+    if !is_safe_github_url(download_url)
+        || !download_url.starts_with("https://github.com/FafuckTuf/ASUSlightHub/releases/download/")
+    {
         return Err("Invalid OTA download URL".into());
     }
 
@@ -229,19 +280,17 @@ pub fn download_and_schedule_ota(download_url: &str) -> Result<(), String> {
         let current_exe = std::env::current_exe()
             .map_err(|e| format!("Failed to locate current exe: {e}"))?;
         let current_pid = std::process::id();
-        let temp_exe = std::env::temp_dir().join("ASUSlightHub_ota_new.exe");
+        let mut ota_dir = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
+        ota_dir.push("ASUSlightHub");
+        let _ = std::fs::create_dir_all(&ota_dir);
+        let temp_exe = ota_dir.join(format!("ASUSlightHub_ota_{current_pid}.exe"));
 
-        let dl_escaped = download_url.replace('\'', "''");
-        let temp_escaped = temp_exe.to_string_lossy().replace('\'', "''");
-
-        // 1. Download new binary directly in background
-        let dl_script = format!(
-            r#"
+        // 1. Download new binary using env vars (no string interpolation in PowerShell)
+        let dl_script = r#"
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-Invoke-WebRequest -Uri '{dl_escaped}' -OutFile '{temp_escaped}' -UseBasicParsing -TimeoutSec 60
-"#
-        );
+Invoke-WebRequest -Uri $env:LH_OTA_URL -OutFile $env:LH_OTA_TMP -UseBasicParsing -TimeoutSec 60
+"#;
         let out = Command::new("powershell")
             .args([
                 "-NoProfile",
@@ -249,8 +298,10 @@ Invoke-WebRequest -Uri '{dl_escaped}' -OutFile '{temp_escaped}' -UseBasicParsing
                 "-WindowStyle",
                 "Hidden",
                 "-Command",
-                &dl_script,
+                dl_script,
             ])
+            .env("LH_OTA_URL", download_url)
+            .env("LH_OTA_TMP", &temp_exe)
             .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| format!("OTA download failed: {e}"))?;
@@ -262,34 +313,36 @@ Invoke-WebRequest -Uri '{dl_escaped}' -OutFile '{temp_escaped}' -UseBasicParsing
             ));
         }
 
-        // 2. Verify downloaded file is a real Windows executable (> 1 MB and starts with "MZ")
+        // 2. Verify downloaded file size & PE "MZ" header reading only 2 bytes
         let meta = std::fs::metadata(&temp_exe).map_err(|e| format!("OTA file missing: {e}"))?;
         if meta.len() < 1_000_000 {
             let _ = std::fs::remove_file(&temp_exe);
             return Err("Downloaded OTA binary is unexpectedly small".into());
         }
-        let header = std::fs::read(&temp_exe)
-            .map_err(|e| format!("Failed to verify OTA file: {e}"))?;
-        if header.len() < 2 || &header[0..2] != b"MZ" {
+        let mut magic = [0u8; 2];
+        let mut file =
+            std::fs::File::open(&temp_exe).map_err(|e| format!("Failed to verify OTA file: {e}"))?;
+        file.read_exact(&mut magic)
+            .map_err(|e| format!("Failed to read OTA header: {e}"))?;
+        drop(file);
+        if &magic != b"MZ" {
             let _ = std::fs::remove_file(&temp_exe);
             return Err("Downloaded OTA file is not a valid Windows executable".into());
         }
 
-        // 3. Spawn detached hidden swapper: wait for PID exit -> replace exe -> relaunch
-        let target_escaped = current_exe.to_string_lossy().replace('\'', "''");
-        let swap_script = format!(
-            r#"
+        // 3. Spawn detached hidden swapper passing paths strictly via env vars
+        let swap_script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
-for ($i = 0; $i -lt 40; $i++) {{
-  if (-not (Get-Process -Id {current_pid} -ErrorAction SilentlyContinue)) {{ break }}
+$pidToWait = [int]$env:LH_OTA_PID
+for ($i = 0; $i -lt 40; $i++) {
+  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }
   Start-Sleep -Milliseconds 250
-}}
+}
 Start-Sleep -Milliseconds 300
-Copy-Item -Path '{temp_escaped}' -Destination '{target_escaped}' -Force
-Remove-Item -Path '{temp_escaped}' -Force
-Start-Process -FilePath '{target_escaped}'
-"#
-        );
+Copy-Item -LiteralPath $env:LH_OTA_TMP -Destination $env:LH_OTA_DST -Force
+Remove-Item -LiteralPath $env:LH_OTA_TMP -Force
+Start-Process -FilePath $env:LH_OTA_DST
+"#;
 
         Command::new("powershell")
             .args([
@@ -298,8 +351,11 @@ Start-Process -FilePath '{target_escaped}'
                 "-WindowStyle",
                 "Hidden",
                 "-Command",
-                &swap_script,
+                swap_script,
             ])
+            .env("LH_OTA_PID", current_pid.to_string())
+            .env("LH_OTA_TMP", &temp_exe)
+            .env("LH_OTA_DST", &current_exe)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to start OTA installer: {e}"))?;
@@ -318,6 +374,7 @@ pub fn get_laptop_battery_status() -> (u8, bool) {
     #[cfg(windows)]
     {
         let mut status = SYSTEM_POWER_STATUS::default();
+        // SAFETY: `&mut status` is a valid, properly aligned pointer to `SYSTEM_POWER_STATUS`.
         if unsafe { GetSystemPowerStatus(&mut status) }.is_ok() {
             let pct = if status.BatteryLifePercent <= 100 {
                 status.BatteryLifePercent
@@ -350,18 +407,53 @@ pub fn battery_percent_to_color(percent: u8) -> RgbColor {
     }
 }
 
-/// Opens a URL in the default browser safely.
+/// Opens a strictly validated GitHub URL in the default browser without `cmd /C` shell injection.
 pub fn open_url_in_browser(url: &str) -> Result<(), String> {
-    if !url.starts_with("https://github.com/") {
-        return Err("Only GitHub URLs are allowed".into());
+    if !is_safe_github_url(url) {
+        return Err("Only safe ASUSlightHub GitHub URLs are allowed".into());
     }
     #[cfg(windows)]
     {
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                "Start-Process -FilePath $env:LH_OPEN_URL",
+            ])
+            .env("LH_OPEN_URL", url)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_comparison_works() {
+        assert!(is_newer_version("0.4.1", "0.4.0"));
+        assert!(is_newer_version("v1.0.0", "0.9.9"));
+        assert!(!is_newer_version("0.4.0", "0.4.0"));
+        assert!(!is_newer_version("0.3.9", "0.4.0"));
+    }
+
+    #[test]
+    fn github_url_validator_blocks_injection() {
+        assert!(is_safe_github_url("https://github.com/FafuckTuf/ASUSlightHub/releases"));
+        assert!(!is_safe_github_url("https://github.com/FafuckTuf/ASUSlightHub&calc.exe"));
+        assert!(!is_safe_github_url("https://evil.com/FafuckTuf/ASUSlightHub"));
+        assert!(!is_safe_github_url("https://github.com/FafuckTuf/ASUSlightHub | whoami"));
+    }
+
+    #[test]
+    fn battery_color_gradient_bounds() {
+        assert_eq!(battery_percent_to_color(10), RgbColor::new(255, 20, 32));
+        assert_eq!(battery_percent_to_color(100), RgbColor::new(0, 255, 110));
+    }
 }

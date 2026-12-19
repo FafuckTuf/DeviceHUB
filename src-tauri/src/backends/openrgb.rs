@@ -67,10 +67,13 @@ impl OpenRgbClient {
         if &header[0..4] != MAGIC {
             return Err("Invalid OpenRGB packet magic".into());
         }
-        let dev_idx = u32::from_le_bytes(header[4..8].try_into().unwrap());
-        let pkt_id = u32::from_le_bytes(header[8..12].try_into().unwrap());
-        let size = u32::from_le_bytes(header[12..16].try_into().unwrap()) as usize;
-        let mut body = vec![0u8; size.min(1_048_576)];
+        let dev_idx = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+        let pkt_id = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
+        let size = u32::from_le_bytes([header[12], header[13], header[14], header[15]]) as usize;
+        if size > 1_048_576 {
+            return Err(format!("OpenRGB packet too large ({size} bytes)"));
+        }
+        let mut body = vec![0u8; size];
         if !body.is_empty() {
             stream.read_exact(&mut body).map_err(|e| e.to_string())?;
         }
@@ -165,7 +168,9 @@ impl OpenRgbClient {
         }
 
         let count = match Self::recv_packet(&mut stream) {
-            Ok((_, _, body)) if body.len() >= 4 => u32::from_le_bytes(body[0..4].try_into().unwrap()),
+            Ok((_, _, body)) if body.len() >= 4 => {
+                u32::from_le_bytes([body[0], body[1], body[2], body[3]])
+            }
             _ => 0,
         };
 

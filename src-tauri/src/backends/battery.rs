@@ -16,44 +16,45 @@ pub struct HeadsetBatteryInfo {
 }
 
 /// Queries Windows PnP `DEVPKEY_Bluetooth_Battery` (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`)
-/// across Bluetooth Hands-Free AG (`Class = System`, `BTHENUM\{0000111E-...}`) and BLE devices.
-/// Prioritizes the currently connected / active audio headset (e.g. `realme Buds T310`, `Onikuma GT808`, etc.).
+/// across Bluetooth Hands-Free AG (`Class = System`, `BTHENUM\{0000111E-...}`).
 pub fn read_headset_battery(preferred_audio_name: Option<&str>) -> HeadsetBatteryInfo {
     #[cfg(windows)]
     {
-        let pref = preferred_audio_name
-            .unwrap_or("")
-            .replace('\'', "''");
-
-        let script = format!(
-            r#"
+        let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
-$pref = '{pref}'.ToLower()
+$pref = ($env:LH_PREF_AUDIO + '').ToLower()
 $candidates = @()
-$devs = Get-PnpDevice -Class System -PresentOnly | Where-Object {{ $_.InstanceId -like 'BTHENUM\{{0000111E-*' -and $_.Status -eq 'OK' }}
-foreach ($d in $devs) {{
-  $p = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{{104EA319-6EE2-4701-BD47-8DDBF425BBE5}} 2'
-  if ($p -and $null -ne $p.Data) {{
+$devs = Get-PnpDevice -Class System -PresentOnly | Where-Object { $_.InstanceId -like 'BTHENUM\{0000111E-*' -and $_.Status -eq 'OK' }
+foreach ($d in $devs) {
+  $p = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2'
+  if ($p -and $null -ne $p.Data) {
     $val = [int]$p.Data
-    if ($val -ge 0 -and $val -le 100) {{
-      $conn = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{{83DA6326-97A6-4088-9453-A1923F573B29}} 15'
+    if ($val -ge 0 -and $val -le 100) {
+      $conn = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{83DA6326-97A6-4088-9453-A1923F573B29} 15'
       $isConn = ($conn -and $conn.Data -eq $true)
       $clean = ($d.FriendlyName -replace '\s*Hands-Free\s*AG\s*$', '').Trim()
       $matchPref = ($pref.Length -gt 2 -and ($pref.Contains($clean.ToLower()) -or $clean.ToLower().Contains($pref)))
       $score = 0
-      if ($matchPref) {{ $score += 100 }}
-      if ($isConn) {{ $score += 50 }}
-      $candidates += [PSCustomObject]@{{ score = $score; name = $clean; percent = $val }}
-    }}
-  }}
-}}
+      if ($matchPref) { $score += 100 }
+      if ($isConn) { $score += 50 }
+      $candidates += [PSCustomObject]@{ score = $score; name = $clean; percent = $val }
+    }
+  }
+}
 $best = $candidates | Sort-Object -Property score -Descending | Select-Object -First 1
-if ($best) {{ Write-Output "$($best.percent)|$($best.name)" }}
-"#
-        );
+if ($best) { Write-Output "$($best.percent)|$($best.name)" }
+"#;
 
         let output = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .env("LH_PREF_AUDIO", preferred_audio_name.unwrap_or(""))
             .creation_flags(CREATE_NO_WINDOW)
             .output();
 
@@ -80,28 +81,35 @@ if ($best) {{ Write-Output "$($best.percent)|$($best.name)" }}
     }
 }
 
-/// Fires a native Windows Toast notification without flashing any console window.
+/// Fires a native Windows Toast notification safely (passes title/body via env vars + XML escaping
+/// so device names containing `$()`, `&`, `"`, `<`, `>` can never inject PowerShell or break XML).
 pub fn send_windows_notification(title: &str, body: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let esc_title = title.replace('\'', "''").replace('<', "").replace('>', "");
-        let esc_body = body.replace('\'', "''").replace('<', "").replace('>', "");
-
-        let script = format!(
-            r#"
+        let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$t = [System.Security.SecurityElement]::Escape($env:LH_TOAST_TITLE)
+$b = [System.Security.SecurityElement]::Escape($env:LH_TOAST_BODY)
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>{esc_title}</text><text>{esc_body}</text></binding></visual></toast>")
+$xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>")
 $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
 $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('ASUSlightHub')
 $notifier.Show($toast)
-"#
-        );
+"#;
 
         Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .env("LH_TOAST_TITLE", title)
+            .env("LH_TOAST_BODY", body)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to trigger notification: {e}"))?;

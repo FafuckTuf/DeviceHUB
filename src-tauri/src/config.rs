@@ -83,6 +83,8 @@ pub struct ColorPreset {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
+    #[serde(default = "default_config_version")]
+    pub config_version: u32,
     pub keyboard: KeyboardConfig,
     #[serde(default = "default_profiles")]
     pub profiles: Vec<KeyboardConfig>,
@@ -121,6 +123,10 @@ fn default_lang() -> String {
     "uk".into()
 }
 
+fn default_config_version() -> u32 {
+    1
+}
+
 fn default_theme() -> String {
     "fusion".into()
 }
@@ -151,6 +157,7 @@ fn default_profiles() -> Vec<KeyboardConfig> {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            config_version: 2,
             keyboard: KeyboardConfig::default(),
             profiles: default_profiles(),
             active_profile: 0,
@@ -250,22 +257,25 @@ impl AppConfig {
         let path = Self::config_path();
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(mut cfg) = serde_json::from_str::<Self>(&raw) {
-                // Migrate legacy 0..=3 brightness values to 0..=100%
-                if cfg.keyboard.brightness <= 3 && cfg.keyboard.brightness > 0 {
-                    cfg.keyboard.brightness = match cfg.keyboard.brightness {
-                        1 => 33,
-                        2 => 66,
-                        _ => 100,
-                    };
-                }
-                for p in &mut cfg.profiles {
-                    if p.brightness <= 3 && p.brightness > 0 {
-                        p.brightness = match p.brightness {
+                // Only migrate legacy 0..=3 brightness values when upgrading from v1 config
+                if cfg.config_version < 2 {
+                    if cfg.keyboard.brightness <= 3 && cfg.keyboard.brightness > 0 {
+                        cfg.keyboard.brightness = match cfg.keyboard.brightness {
                             1 => 33,
                             2 => 66,
                             _ => 100,
                         };
                     }
+                    for p in &mut cfg.profiles {
+                        if p.brightness <= 3 && p.brightness > 0 {
+                            p.brightness = match p.brightness {
+                                1 => 33,
+                                2 => 66,
+                                _ => 100,
+                            };
+                        }
+                    }
+                    cfg.config_version = 2;
                 }
                 if cfg.profiles.len() < 3 {
                     cfg.profiles = default_profiles();
@@ -276,9 +286,17 @@ impl AppConfig {
         Self::default()
     }
 
+    /// Atomic save via temporary file + rename so crashes never corrupt `config.json`.
     pub fn save(&self) -> Result<(), String> {
         let path = Self::config_path();
+        let tmp = path.with_extension("json.tmp");
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        fs::write(&path, json).map_err(|e| format!("Failed to write config: {e}"))
+        fs::write(&tmp, json).map_err(|e| format!("Failed to write temp config: {e}"))?;
+        if let Err(e) = fs::rename(&tmp, &path) {
+            // Fallback on Windows if target exists and rename fails
+            let _ = fs::copy(&tmp, &path).map_err(|_| format!("Failed to save config: {e}"))?;
+            let _ = fs::remove_file(&tmp);
+        }
+        Ok(())
     }
 }

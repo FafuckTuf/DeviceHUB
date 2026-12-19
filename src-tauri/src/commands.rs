@@ -17,10 +17,15 @@ use crate::backends::system::{
 use crate::config::{AppConfig, ColorPreset, KeyboardConfig, TufPowerFlags};
 use crate::traits::{RgbColor, RgbController, RgbEffect, RgbSpeed};
 use serde::Serialize;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
+
+/// Non-panicking mutex lock helper (recovers inner data rather than aborting under `panic = "abort"`).
+pub fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Converts smooth 0..=100% brightness into (hardware_level 0..=3, color_scale 0.0..=1.0).
 pub fn compute_hybrid_brightness(percent: u8) -> (u8, f32) {
@@ -80,10 +85,10 @@ impl DualEffectEngine {
             loop {
                 let (lock, cvar) = &*worker;
                 let snap = {
-                    let mut guard = lock.lock().unwrap();
+                    let mut guard = lock_unpoisoned(lock);
                     while !guard.active {
                         last_sent = None;
-                        guard = cvar.wait(guard).unwrap();
+                        guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
                     }
                     guard.clone()
                 };
@@ -159,7 +164,7 @@ impl DualEffectEngine {
 
     pub fn stop(&self) {
         let (lock, cvar) = &*self.shared;
-        let mut guard = lock.lock().unwrap();
+        let mut guard = lock_unpoisoned(lock);
         guard.active = false;
         cvar.notify_all();
     }
@@ -173,7 +178,7 @@ impl DualEffectEngine {
         brightness_pct: u8,
     ) {
         let (lock, cvar) = &*self.shared;
-        let mut guard = lock.lock().unwrap();
+        let mut guard = lock_unpoisoned(lock);
         guard.active = true;
         guard.effect = effect;
         guard.color1 = color1;
@@ -187,11 +192,11 @@ impl DualEffectEngine {
 pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub dual_engine: DualEffectEngine,
-    pub headset_battery: Arc<Mutex<HeadsetBatteryInfo>>,
-    pub mouse_battery: Arc<Mutex<MouseBatteryInfo>>,
+    /// Single combined battery state prevents ABBA deadlocks and torn snapshots.
+    pub battery: Arc<Mutex<BatterySummary>>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct BatterySummary {
     pub headset: HeadsetBatteryInfo,
     pub mouse: MouseBatteryInfo,
@@ -245,9 +250,8 @@ pub fn apply_keyboard_config(engine: &DualEffectEngine, kb: &KeyboardConfig) -> 
 /// Non-blocking async overview (runs hardware checks off the UI thread so UI never freezes).
 #[tauri::command]
 pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview, String> {
-    let cfg = state.config.lock().unwrap().clone();
-    let headset_battery = state.headset_battery.lock().unwrap().clone();
-    let mouse_battery = state.mouse_battery.lock().unwrap().clone();
+    let cfg = lock_unpoisoned(&state.config).clone();
+    let batt = lock_unpoisoned(&state.battery).clone();
 
     let (tuf_connected, bloody_connected, headset_name, autostart_enabled, system_model) =
         tauri::async_runtime::spawn_blocking(move || {
@@ -265,7 +269,7 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
         .await
         .map_err(|e| e.to_string())?;
 
-    let mouse_connected = mouse_battery.connected;
+    let mouse_connected = batt.mouse.connected;
     Ok(HardwareOverview {
         app_version: APP_VERSION.into(),
         system_model,
@@ -274,8 +278,8 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
         mouse_connected,
         bloody_connected,
         headset_name,
-        headset_battery,
-        mouse_battery,
+        headset_battery: batt.headset,
+        mouse_battery: batt.mouse,
         config: cfg,
     })
 }
@@ -372,8 +376,8 @@ pub fn delete_preset(state: State<AppState>, name: String) -> Result<Vec<ColorPr
 
 #[tauri::command]
 pub async fn get_mouse_status(state: State<'_, AppState>) -> Result<MouseStatus, String> {
-    let cached_batt = state.mouse_battery.lock().unwrap().clone();
-    let saved = state.config.lock().unwrap().mouse.clone();
+    let cached_batt = lock_unpoisoned(&state.battery).mouse.clone();
+    let saved = lock_unpoisoned(&state.config).mouse.clone();
 
     let (connected, conn_mode) = tauri::async_runtime::spawn_blocking(move || {
         let ctrl = AttackSharkController::new();
@@ -737,16 +741,13 @@ pub async fn get_headset_battery(state: State<'_, AppState>) -> Result<HeadsetBa
     .await
     .map_err(|e| e.to_string())?;
 
-    *state.headset_battery.lock().unwrap() = fresh.clone();
+    lock_unpoisoned(&state.battery).headset = fresh.clone();
     Ok(fresh)
 }
 
 #[tauri::command]
 pub fn get_battery_summary(state: State<AppState>) -> BatterySummary {
-    BatterySummary {
-        headset: state.headset_battery.lock().unwrap().clone(),
-        mouse: state.mouse_battery.lock().unwrap().clone(),
-    }
+    lock_unpoisoned(&state.battery).clone()
 }
 
 #[tauri::command]
@@ -755,17 +756,13 @@ pub fn set_taskbar_widget_visible(
     state: State<AppState>,
     visible: bool,
 ) -> Result<(), String> {
-    {
-        let mut cfg = state.config.lock().unwrap();
+    let (cfg_snapshot, batt) = {
+        let mut cfg = lock_unpoisoned(&state.config);
         cfg.show_taskbar_widget = visible;
-        let _ = cfg.save();
-    }
-    if let Some(t) = app.tray_by_id("headset-batt-tray") {
-        let _ = t.set_visible(visible);
-    }
-    if let Some(t) = app.tray_by_id("mouse-batt-tray") {
-        let _ = t.set_visible(visible);
-    }
+        (cfg.clone(), lock_unpoisoned(&state.battery).clone())
+    };
+    let _ = cfg_snapshot.save();
+    crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
     Ok(())
 }
 
@@ -800,8 +797,8 @@ pub fn update_app_preferences(
     language: Option<String>,
     theme: Option<String>,
 ) -> Result<(), String> {
-    let widget_vis = {
-        let mut cfg = state.config.lock().unwrap();
+    let (cfg_snapshot, batt) = {
+        let mut cfg = lock_unpoisoned(&state.config);
         cfg.minimize_to_tray = minimize_to_tray;
         cfg.restore_on_startup = restore_on_startup;
         cfg.hide_disconnected = hide_disconnected;
@@ -816,14 +813,26 @@ pub fn update_app_preferences(
         if let Some(th) = theme {
             cfg.theme = th;
         }
-        cfg.save()?;
-        cfg.show_taskbar_widget
+        (cfg.clone(), lock_unpoisoned(&state.battery).clone())
     };
-    if let Some(t) = app.tray_by_id("headset-batt-tray") {
-        let _ = t.set_visible(widget_vis);
-    }
-    if let Some(t) = app.tray_by_id("mouse-batt-tray") {
-        let _ = t.set_visible(widget_vis);
-    }
+    cfg_snapshot.save()?;
+    crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hybrid_brightness_boundaries() {
+        assert_eq!(compute_hybrid_brightness(0), (0, 0.0));
+        let (hw15, sc15) = compute_hybrid_brightness(15);
+        assert_eq!(hw15, 1);
+        assert!(sc15 > 0.4 && sc15 < 0.5);
+        let (hw50, sc50) = compute_hybrid_brightness(50);
+        assert_eq!(hw50, 2);
+        assert!(sc50 > 0.7 && sc50 < 0.8);
+        assert_eq!(compute_hybrid_brightness(100), (3, 1.0));
+    }
 }

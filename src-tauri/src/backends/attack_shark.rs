@@ -1,8 +1,12 @@
 use crate::traits::{RgbColor, RgbController};
 use hidapi::{HidApi, HidDevice};
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
+
+/// Serializes Attack Shark USB HID Feature Report transactions so concurrent writes never collide.
+static HID_LOCK: Mutex<()> = Mutex::new(());
 
 pub const VENDOR_ID: u16 = 0x1D57;
 pub const PID_DONGLE: u16 = 0xFA60;
@@ -339,6 +343,7 @@ impl AttackSharkController {
     /// (Windows splits MI_02 into COL01..COL04, and only one collection exposes Feature Reports 0x04..0xA0)
     /// and trying both the trimmed HID descriptor transfer size and full vendor frame size.
     fn send_feature_smart(payload: &[u8], trimmed_len: Option<usize>) -> Result<(), String> {
+        let _guard = HID_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let api = HidApi::new().map_err(|e| format!("HID API init failed: {e}"))?;
         let pids = [PID_DONGLE, PID_WIRED_1, PID_WIRED_2];
         let mut candidates: Vec<_> = api
@@ -741,19 +746,12 @@ impl AttackSharkController {
         out
     }
 
-    /// Writes custom button mappings (Report 0x08) using read-modify-write so untouched slots stay intact.
+    /// Writes custom button mappings (Report 0x08) using read-modify-write.
+    /// Returns an error if reading the existing bindings fails rather than wiping untouched slots with zeros.
     pub fn apply_buttons(&self, profile: u8, bindings: &[MouseButtonBinding]) -> Result<(), String> {
         let prof = profile.clamp(1, 5);
-        let mut buf = Self::open_feature_device()
-            .ok()
-            .and_then(|(dev, _)| Self::read_feature_with_grant(&dev, RID_BUTTONS, BUTTON_LEN, prof).ok())
-            .unwrap_or_else(| | {
-                let mut v = vec![0u8; BUTTON_LEN];
-                v[0] = RID_BUTTONS;
-                v[1] = BUTTON_LEN as u8;
-                v[2] = prof;
-                v
-            });
+        let (dev, _) = Self::open_feature_device()?;
+        let mut buf = Self::read_feature_with_grant(&dev, RID_BUTTONS, BUTTON_LEN, prof)?;
         buf[0] = RID_BUTTONS;
         buf[1] = BUTTON_LEN as u8;
         buf[2] = prof;
@@ -798,5 +796,32 @@ impl RgbController for AttackSharkController {
             ..Default::default()
         };
         self.apply_lighting(&cfg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dpi_roundtrip_common_values() {
+        for dpi in [400u16, 800, 1200, 1600, 2400, 3200, 5000, 8000, 10000, 16000, 20000] {
+            let (x, y, dbl) = dpi_to_bytes(dpi);
+            assert_eq!(bytes_to_dpi(x, y, dbl), dpi, "round-trip failed for {dpi}");
+        }
+    }
+
+    #[test]
+    fn checksum16_matches_sum() {
+        let data = [0x04, 0x38, 0x01, 0x10, 0x20, 0xFF];
+        assert_eq!(checksum16(&data, 3, 6), 0x10 + 0x20 + 0xFF);
+    }
+
+    #[test]
+    fn parse_battery_event_decodes_valid_frame() {
+        let frame = [0x03, 0x55, 0x40, 0x03, 87];
+        let parsed = AttackSharkController::parse_battery_event(&frame);
+        assert_eq!(parsed, Some((87, "charging".to_string())));
+        assert_eq!(AttackSharkController::parse_battery_event(&[0x01, 0x00]), None);
     }
 }
