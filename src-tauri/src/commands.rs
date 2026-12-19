@@ -220,6 +220,11 @@ pub struct SyncResult {
 
 pub fn apply_keyboard_config(engine: &DualEffectEngine, kb: &KeyboardConfig) -> Result<(), String> {
     let tuf = AsusTufController::new();
+    if !tuf.is_connected() {
+        // Gracefully no-op on non-ASUS PCs so profiles/color wheel still work for SYNC ALL & OpenRGB
+        engine.stop();
+        return Ok(());
+    }
     let (hw_level, scale) = compute_hybrid_brightness(kb.brightness);
     tuf.set_brightness(hw_level)?;
     if hw_level == 0 {
@@ -317,7 +322,9 @@ pub fn set_tuf_brightness(state: State<AppState>, level: u8) -> Result<(), Strin
 #[tauri::command]
 pub fn set_tuf_power_flags(state: State<AppState>, flags: TufPowerFlags) -> Result<(), String> {
     let tuf = AsusTufController::new();
-    tuf.set_power_flags(&flags)?;
+    if tuf.is_connected() {
+        tuf.set_power_flags(&flags)?;
+    }
     let mut cfg = state.config.lock().unwrap();
     cfg.keyboard.power = flags;
     let _ = cfg.save();
