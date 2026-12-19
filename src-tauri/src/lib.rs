@@ -132,12 +132,8 @@ pub fn update_tray_displays(
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    env_logger::init();
-
     let loaded_cfg = AppConfig::load();
-    let show_tray_icons_initially = loaded_cfg.show_taskbar_widget;
     let dual_engine = DualEffectEngine::start();
     if loaded_cfg.restore_on_startup {
         let _ = apply_keyboard_config(&dual_engine, &loaded_cfg.keyboard);
@@ -269,7 +265,6 @@ pub fn run() {
                 })
                 .build(app)?;
             let _ = m_tray.set_visible(false);
-            let _ = show_tray_icons_initially;
 
             // Thread 1: Continuous Attack Shark HID interrupt-IN battery listener
             let app_mouse = app.handle().clone();
