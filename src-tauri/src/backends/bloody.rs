@@ -152,9 +152,16 @@ impl BloodyController {
         let mut last_err = String::from("No HID collection accepted Bloody Feature Report 0x07");
         for info in candidates {
             if let Ok(dev) = info.open_device(&api) {
-                match dev.send_feature_report(&payload) {
-                    Ok(()) => return Ok(()),
-                    Err(e) => last_err = e.to_string(),
+                // Different Bloody models declare Feature Report 0x07 as 72, 65, or 64 bytes on Windows
+                for &len in &[72usize, 65usize, 64usize] {
+                    match dev.send_feature_report(&payload[..len]) {
+                        Ok(()) => return Ok(()),
+                        Err(e) => last_err = e.to_string(),
+                    }
+                }
+                // Fallback: some Bloody A-series firmwares accept Output Report write()
+                if dev.write(&payload[..65]).is_ok() || dev.write(&payload[..64]).is_ok() {
+                    return Ok(());
                 }
             }
         }

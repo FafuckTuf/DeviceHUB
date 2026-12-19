@@ -246,7 +246,7 @@ body {
 /* 3-COLUMN RGB FUSION STUDIO */
 .fusion-grid {
   display: grid;
-  grid-template-columns: 185px 1fr 245px;
+  grid-template-columns: 185px 1fr 268px;
   gap: 14px;
   height: 100%;
   min-height: 540px;
@@ -550,7 +550,7 @@ code {
 
 .rgb-inputs {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -561,24 +561,35 @@ code {
   background: #101217;
   border: 1px solid var(--border);
   border-radius: 5px;
-  padding: 4px 6px;
+  padding: 5px 7px;
   font-size: 10.5px;
   color: var(--muted);
+  min-width: 0;
 }
 
 .rgb-inputs input {
   width: 100%;
+  min-width: 0;
   background: transparent;
   border: none;
   color: var(--text);
   font-size: 12px;
   font-family: Consolas, monospace;
   outline: none;
+  padding: 0;
+  -moz-appearance: textfield;
+}
+
+.rgb-inputs input::-webkit-outer-spin-button,
+.rgb-inputs input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .hex-row {
   display: flex;
   gap: 6px;
+  width: 100%;
 }
 
 input[type="text"],
@@ -595,7 +606,12 @@ select {
 
 .hex-row input {
   flex: 1;
+  min-width: 0;
   font-family: Consolas, monospace;
+}
+
+.hex-row .f-btn {
+  flex-shrink: 0;
 }
 
 select option {

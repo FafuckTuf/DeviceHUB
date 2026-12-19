@@ -84,10 +84,17 @@ fn toggle_tray_battery_icons(app: &tauri::AppHandle) {
 }
 
 fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &MouseBatteryInfo) {
+    let show_tray_icons = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .unwrap()
+        .show_taskbar_widget;
+
     if let Some(tray) = app.tray_by_id("main-tray") {
         let mut parts = vec!["ASUSlightHub".to_string()];
         if let Some(mp) = m.percent {
-            parts.push(format!("🖱 X11: {mp}%"));
+            parts.push(format!("🖱 {mp}%"));
         }
         if let Some(hp) = h.percent {
             let hname = h.device_name.as_deref().unwrap_or("Гарнітура");
@@ -96,33 +103,35 @@ fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &Mous
         let _ = tray.set_tooltip(Some(&parts.join(" | ")));
     }
 
+    // Only show headset battery tray icon when a Bluetooth headset battery is actually detected
     if let Some(ht) = app.tray_by_id("headset-batt-tray") {
-        let _ = ht.set_icon(Some(render_battery_tray_icon(h.percent, false)));
-        let tip = match h.percent {
-            Some(p) => format!(
-                "🎧 {}: {p}%",
-                h.device_name.as_deref().unwrap_or("Гарнітура")
-            ),
-            None => "🎧 Гарнітура: немає даних заряду".into(),
-        };
-        let _ = ht.set_tooltip(Some(&tip));
+        let vis = show_tray_icons && h.percent.is_some();
+        let _ = ht.set_visible(vis);
+        if vis {
+            let _ = ht.set_icon(Some(render_battery_tray_icon(h.percent, false)));
+            let tip = format!(
+                "🎧 {}: {}%",
+                h.device_name.as_deref().unwrap_or("Гарнітура"),
+                h.percent.unwrap_or(0)
+            );
+            let _ = ht.set_tooltip(Some(&tip));
+        }
     }
 
+    // Only show mouse battery tray icon when a wireless battery-reporting mouse is connected
     if let Some(mt) = app.tray_by_id("mouse-batt-tray") {
-        let _ = mt.set_icon(Some(render_battery_tray_icon(m.percent, true)));
-        let tip = match m.percent {
-            Some(p) => {
-                let chg = if m.state.as_deref() == Some("charging") {
-                    " (заряджається)"
-                } else {
-                    ""
-                };
-                format!("🖱 Attack Shark X11: {p}%{chg}")
-            }
-            None if m.connected => "🖱 Attack Shark X11: очікування телеметрії заряду".into(),
-            None => "🖱 Attack Shark X11: відключена".into(),
-        };
-        let _ = mt.set_tooltip(Some(&tip));
+        let vis = show_tray_icons && m.connected && m.percent.is_some();
+        let _ = mt.set_visible(vis);
+        if vis {
+            let _ = mt.set_icon(Some(render_battery_tray_icon(m.percent, true)));
+            let chg = if m.state.as_deref() == Some("charging") {
+                " (заряджається)"
+            } else {
+                ""
+            };
+            let tip = format!("🖱 Мишка: {}%{chg}", m.percent.unwrap_or(0));
+            let _ = mt.set_tooltip(Some(&tip));
+        }
     }
 }
 
@@ -232,10 +241,10 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
-            // Native Windows Taskbar Tray Icon #2: Headset Battery %
+            // Native Windows Taskbar Tray Icon #2: Headset Battery % (hidden until battery detected)
             let h_tray = TrayIconBuilder::with_id("headset-batt-tray")
                 .icon(render_battery_tray_icon(None, false))
-                .tooltip("🎧 Гарнітура: пошук заряду...")
+                .tooltip("🎧 Гарнітура")
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
@@ -247,12 +256,12 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
-            let _ = h_tray.set_visible(show_tray_icons_initially);
+            let _ = h_tray.set_visible(false);
 
-            // Native Windows Taskbar Tray Icon #3: Mouse Battery %
+            // Native Windows Taskbar Tray Icon #3: Mouse Battery % (hidden until wireless mouse battery detected)
             let m_tray = TrayIconBuilder::with_id("mouse-batt-tray")
                 .icon(render_battery_tray_icon(None, true))
-                .tooltip("🖱 Attack Shark X11: пошук заряду...")
+                .tooltip("🖱 Мишка")
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
@@ -264,7 +273,8 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
-            let _ = m_tray.set_visible(show_tray_icons_initially);
+            let _ = m_tray.set_visible(false);
+            let _ = show_tray_icons_initially;
 
             // Thread 1: Continuous Attack Shark X11 HID interrupt-IN battery listener
             let app_mouse = app.handle().clone();
