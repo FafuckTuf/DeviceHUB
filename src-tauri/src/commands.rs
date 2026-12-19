@@ -3,7 +3,9 @@ use crate::backends::attack_shark::{
     quantize_dpi, AttackSharkController, MouseBatteryInfo, MouseButtonBinding, MouseDpiConfig,
     MouseLightingConfig, MouseStatus,
 };
-use crate::backends::audio::{active_headset_name, AudioController, AudioDeviceInfo, AudioPeakMeter};
+use crate::backends::audio::{
+    active_headset_name, AudioController, AudioDeviceInfo, AudioPeakMeter,
+};
 use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
@@ -117,7 +119,15 @@ pub fn compute_dual_color(
         "battery-level" | "BatteryLevel" | "Battery" => RgbEffect::BatteryLevel,
         _ => RgbEffect::Static,
     };
-    compute_dual_color_for_effect(effect, phase, primary, secondary, battery_pct, false, audio_peak)
+    compute_dual_color_for_effect(
+        effect,
+        phase,
+        primary,
+        secondary,
+        battery_pct,
+        false,
+        audio_peak,
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -379,7 +389,10 @@ pub struct SyncResult {
     pub details: Vec<String>,
 }
 
-pub fn apply_keyboard_config(dual_engine: &DualEffectEngine, kb: &KeyboardConfig) -> Result<(), String> {
+pub fn apply_keyboard_config(
+    dual_engine: &DualEffectEngine,
+    kb: &KeyboardConfig,
+) -> Result<(), String> {
     let tuf = AsusTufController::new();
     if !tuf.is_connected() {
         // Gracefully no-op on non-ASUS PCs so profiles/color wheel still work for SYNC ALL & OpenRGB
@@ -466,7 +479,10 @@ fn validate_and_quantize_dpi(mut config: MouseDpiConfig) -> Result<MouseDpiConfi
     Ok(config)
 }
 
-fn validate_preset(mut preset: ColorPreset, existing: &[ColorPreset]) -> Result<ColorPreset, String> {
+fn validate_preset(
+    mut preset: ColorPreset,
+    existing: &[ColorPreset],
+) -> Result<ColorPreset, String> {
     let name = preset.name.trim();
     if name.is_empty() {
         return Err("Preset name cannot be empty".into());
@@ -492,9 +508,7 @@ fn localized_low_battery_test_copy(language: &str, threshold: u8) -> (&'static s
         ),
         "ru" => (
             "ASUSlightHub — Низкий заряд гарнитуры",
-            format!(
-                "Тестовое уведомление: заряд гарнитуры ниже {threshold}%. Подключите зарядку!"
-            ),
+            format!("Тестовое уведомление: заряд гарнитуры ниже {threshold}%. Подключите зарядку!"),
         ),
         _ => (
             "ASUSlightHub — Низький заряд гарнітури",
@@ -758,7 +772,9 @@ pub async fn get_mouse_status(
             });
         }
 
-        log::warn!("Mouse live refresh failed or device disconnected; falling back to saved config");
+        log::warn!(
+            "Mouse live refresh failed or device disconnected; falling back to saved config"
+        );
     }
 
     let (connected, conn_mode, model) = tauri::async_runtime::spawn_blocking(move || {
@@ -944,17 +960,14 @@ pub async fn check_updates(state: State<'_, AppState>) -> Result<UpdateCheckResu
 }
 
 #[tauri::command]
-pub async fn install_ota_update(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn install_ota_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let last_check = lock_unpoisoned(&state.last_update_check)
         .clone()
         .ok_or_else(|| "Please check for updates before installing an OTA update".to_string())?;
 
-    let download_url = last_check
-        .download_url
-        .ok_or_else(|| "No verified OTA executable URL available for the latest release".to_string())?;
+    let download_url = last_check.download_url.ok_or_else(|| {
+        "No verified OTA executable URL available for the latest release".to_string()
+    })?;
     let sha256_url = last_check.sha256_url.ok_or_else(|| {
         "Refusing unverified OTA update: release does not provide a SHA-256 checksum asset"
             .to_string()
@@ -995,11 +1008,9 @@ pub async fn set_audio_volume(device_id: String, volume_percent: u8) -> Result<(
 
 #[tauri::command]
 pub async fn set_audio_mute(device_id: String, muted: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        AudioController::new().set_mute(&device_id, muted)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || AudioController::new().set_mute(&device_id, muted))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1188,7 +1199,13 @@ pub async fn sync_all_rgb(
                 }
             };
 
-            (tuf_res, mouse_ok, updated_mouse_lighting, openrgb_count, details)
+            (
+                tuf_res,
+                mouse_ok,
+                updated_mouse_lighting,
+                openrgb_count,
+                details,
+            )
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -1280,13 +1297,14 @@ pub async fn test_low_battery_notification(state: State<'_, AppState>) -> Result
     };
     tauri::async_runtime::spawn_blocking(move || {
         let (title, body) = localized_low_battery_test_copy(&language, threshold);
-        send_windows_notification(&title, &body)
+        send_windows_notification(title, &body)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn update_app_preferences(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1436,7 +1454,10 @@ mod tests {
         // Full battery stays steady green
         let full = compute_dual_color("battery-level", 0.0, p, s, 100, 0.0);
         assert_eq!(full, battery_percent_to_color(100));
-        assert_eq!(compute_dual_color("battery-level", 0.5, p, s, 100, 0.0), full);
+        assert_eq!(
+            compute_dual_color("battery-level", 0.5, p, s, 100, 0.0),
+            full
+        );
 
         // Charging below 100% gently pulses between 0.65 and 1.0
         let chg_min =

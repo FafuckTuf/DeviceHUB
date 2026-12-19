@@ -52,6 +52,12 @@ impl Drop for AcpiHandle {
 /// Native Win32 ACPI controller for ASUS TUF laptop keyboards (`\\.\ATKACPI`).
 pub struct AsusTufController;
 
+impl Default for AsusTufController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AsusTufController {
     pub fn new() -> Self {
         Self
@@ -92,7 +98,8 @@ impl AsusTufController {
         in_buf.extend_from_slice(&args_len.to_le_bytes());
         in_buf.extend_from_slice(args);
 
-        let in_len = u32::try_from(in_buf.len()).map_err(|_| "ACPI buffer too large".to_string())?;
+        let in_len =
+            u32::try_from(in_buf.len()).map_err(|_| "ACPI buffer too large".to_string())?;
         let mut out_buf = [0u8; 16];
         let mut bytes_returned: u32 = 0;
 
@@ -149,7 +156,12 @@ impl AsusTufController {
     }
 
     /// Sets TUF keyboard RGB effect, color, and animation speed.
-    pub fn set_rgb(&self, effect: RgbEffect, color: RgbColor, speed: RgbSpeed) -> Result<(), String> {
+    pub fn set_rgb(
+        &self,
+        effect: RgbEffect,
+        color: RgbColor,
+        speed: RgbSpeed,
+    ) -> Result<(), String> {
         let mut payload = [
             0xB4u8,
             effect.as_tuf_byte(),

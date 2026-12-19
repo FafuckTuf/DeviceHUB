@@ -146,6 +146,9 @@ mod tests {
     fn rgb_lerp_and_scale() {
         let mid = RgbColor::lerp(RgbColor::new(0, 0, 0), RgbColor::new(200, 100, 50), 0.5);
         assert_eq!(mid, RgbColor::new(100, 50, 25));
-        assert_eq!(RgbColor::new(200, 100, 50).scale(0.5), RgbColor::new(100, 50, 25));
+        assert_eq!(
+            RgbColor::new(200, 100, 50).scale(0.5),
+            RgbColor::new(100, 50, 25)
+        );
     }
 }

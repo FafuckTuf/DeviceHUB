@@ -426,7 +426,7 @@ impl AppConfig {
 }
 
 enum SaverMsg {
-    Schedule(AppConfig),
+    Schedule(Box<AppConfig>),
     Flush(mpsc::Sender<()>),
     Shutdown(mpsc::Sender<()>),
 }
@@ -444,7 +444,7 @@ fn saver_loop(path: PathBuf, rx: mpsc::Receiver<SaverMsg>) {
         if pending.is_none() {
             match rx.recv() {
                 Ok(SaverMsg::Schedule(cfg)) => {
-                    pending = Some(cfg);
+                    pending = Some(*cfg);
                 }
                 Ok(SaverMsg::Flush(ack)) => {
                     let _ = ack.send(());
@@ -458,7 +458,7 @@ fn saver_loop(path: PathBuf, rx: mpsc::Receiver<SaverMsg>) {
         } else {
             match rx.recv_timeout(SAVE_DEBOUNCE) {
                 Ok(SaverMsg::Schedule(cfg)) => {
-                    pending = Some(cfg);
+                    pending = Some(*cfg);
                 }
                 Ok(SaverMsg::Flush(ack)) => {
                     if let Some(cfg) = pending.take() {
@@ -520,7 +520,7 @@ impl ConfigSaver {
 
     pub fn schedule(&self, cfg: AppConfig) {
         let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-        if let Err(e) = tx.send(SaverMsg::Schedule(cfg)) {
+        if let Err(e) = tx.send(SaverMsg::Schedule(Box::new(cfg))) {
             log::warn!("ConfigSaver channel closed; dropping scheduled save: {e}");
         }
     }
@@ -578,7 +578,8 @@ mod tests {
         fn new(label: &str) -> Self {
             let seq = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
             let pid = std::process::id();
-            let path = std::env::temp_dir().join(format!("asuslighthub_cfg_test_{label}_{pid}_{seq}"));
+            let path =
+                std::env::temp_dir().join(format!("asuslighthub_cfg_test_{label}_{pid}_{seq}"));
             fs::create_dir_all(&path).expect("create temp test dir");
             Self { path }
         }
@@ -643,7 +644,9 @@ mod tests {
         // Overwrite existing file and ensure no leftover temp files remain
         let mut updated = loaded;
         updated.keyboard.brightness = 80;
-        updated.save_to(&path).expect("overwrite save_to should succeed");
+        updated
+            .save_to(&path)
+            .expect("overwrite save_to should succeed");
         assert_eq!(AppConfig::load_from(&path).keyboard.brightness, 80);
 
         let leftovers: Vec<_> = fs::read_dir(&dir.path)

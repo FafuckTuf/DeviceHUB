@@ -67,7 +67,9 @@ impl ComGuard {
         // untouched so an existing STA apartment on this thread is never corrupted.
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if hr == S_OK || hr == S_FALSE {
-            Ok(Self { should_uninit: true })
+            Ok(Self {
+                should_uninit: true,
+            })
         } else if hr == RPC_E_CHANGED_MODE {
             Ok(Self {
                 should_uninit: false,
@@ -147,7 +149,10 @@ fn detect_is_headset(form_factor: Option<u32>, name: &str) -> bool {
 /// 1. Explicit `preferred_id` match
 /// 2. Default render device if `is_headset`
 /// 3. First connected render device with `is_headset`
-fn select_active_headset(devices: &[AudioDeviceInfo], preferred_id: Option<&str>) -> Option<String> {
+fn select_active_headset(
+    devices: &[AudioDeviceInfo],
+    preferred_id: Option<&str>,
+) -> Option<String> {
     if let Some(pref) = preferred_id.filter(|s| !s.is_empty()) {
         if let Some(found) = devices.iter().find(|d| d.id == pref) {
             return Some(found.name.clone());
@@ -311,6 +316,12 @@ impl AudioPeakMeter {
 }
 
 pub struct AudioController;
+
+impl Default for AudioController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl AudioController {
     pub fn new() -> Self {
@@ -507,8 +518,8 @@ impl AudioController {
             if let Ok((_guard, enumerator)) = Self::get_enumerator() {
                 // SAFETY: `enumerator` is valid and COM is initialized via `_guard`.
                 if let Ok(dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) } {
-                    // SAFETY: `dev` is a valid COM `IMMDevice`.
                     if let Ok(meter) =
+                        // SAFETY: `dev` is a valid COM `IMMDevice`; activating `IAudioMeterInformation` with `None` params is valid.
                         unsafe { dev.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) }
                     {
                         // SAFETY: `meter` is a valid COM `IAudioMeterInformation`.

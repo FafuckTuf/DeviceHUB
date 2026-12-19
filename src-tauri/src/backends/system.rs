@@ -251,11 +251,7 @@ pub fn is_safe_release_download_url(raw: &str) -> bool {
         return false;
     };
 
-    !tag.is_empty()
-        && !file.is_empty()
-        && tag != "."
-        && file != "."
-        && segments.next().is_none()
+    !tag.is_empty() && !file.is_empty() && tag != "." && file != "." && segments.next().is_none()
 }
 
 fn hex_nibble(b: u8) -> Option<u8> {
@@ -891,7 +887,9 @@ mod tests {
 
     #[test]
     fn github_url_validator_enforces_strict_repo_bounds() {
-        assert!(is_safe_github_url("https://github.com/FafuckTuf/ASUSlightHub"));
+        assert!(is_safe_github_url(
+            "https://github.com/FafuckTuf/ASUSlightHub"
+        ));
         assert!(is_safe_github_url(
             "https://github.com/FafuckTuf/ASUSlightHub/releases/latest"
         ));
@@ -965,8 +963,7 @@ mod tests {
     #[test]
     fn verify_sha256_accepts_valid_and_rejects_tampered() {
         let payload = b"ASUSlightHub-test-binary";
-        let expected_lower =
-            format_hex_lower(Sha256::digest(payload).as_ref());
+        let expected_lower = format_hex_lower(Sha256::digest(payload).as_ref());
         let expected_upper = expected_lower.to_ascii_uppercase();
 
         assert!(verify_sha256(payload, &expected_lower).is_ok());

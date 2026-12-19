@@ -445,7 +445,12 @@ impl OpenRgbClient {
         let (mut stream, _proto) = Self::connect_and_handshake(host, port)?;
         let count = led_count.clamp(1, MAX_UPDATE_LEDS) as u16;
         let payload = build_update_leds_payload(count, count, color, color);
-        Self::send_packet(&mut stream, device_index, PKT_RGBCONTROLLER_UPDATELEDS, &payload)
+        Self::send_packet(
+            &mut stream,
+            device_index,
+            PKT_RGBCONTROLLER_UPDATELEDS,
+            &payload,
+        )
     }
 
     /// Applies two colors simultaneously on a multi-LED OpenRGB device, splitting along
@@ -463,7 +468,12 @@ impl OpenRgbClient {
         let count = led_count.clamp(2, MAX_UPDATE_LEDS) as u16;
         let split = compute_split_point(count as u32, zone_led_counts);
         let payload = build_update_leds_payload(count, split, color1, color2);
-        Self::send_packet(&mut stream, device_index, PKT_RGBCONTROLLER_UPDATELEDS, &payload)
+        Self::send_packet(
+            &mut stream,
+            device_index,
+            PKT_RGBCONTROLLER_UPDATELEDS,
+            &payload,
+        )
     }
 
     /// Applies two colors simultaneously on a multi-LED OpenRGB device.
@@ -491,7 +501,12 @@ impl OpenRgbClient {
         let count = effective_leds.clamp(2, MAX_UPDATE_LEDS) as u16;
         let split = compute_split_point(count as u32, &zones);
         let payload = build_update_leds_payload(count, split, color1, color2);
-        Self::send_packet(&mut stream, device_index, PKT_RGBCONTROLLER_UPDATELEDS, &payload)
+        Self::send_packet(
+            &mut stream,
+            device_index,
+            PKT_RGBCONTROLLER_UPDATELEDS,
+            &payload,
+        )
     }
 
     pub fn sync_all_color(host: &str, port: u16, color: RgbColor) -> Result<usize, String> {
@@ -582,12 +597,20 @@ mod tests {
         }
     }
 
+    type FixtureZone<'a> = (
+        &'a str,
+        i32,
+        u32,
+        Option<&'a [u8]>,
+        Vec<(&'a str, i32, u32, u32)>,
+    );
+
     fn build_controller_fixture(
         proto: u32,
         dev_type: u32,
         name: &str,
         vendor: &str,
-        zones: &[(&str, i32, u32, Option<&[u8]>, Vec<(&str, i32, u32, u32)>)],
+        zones: &[FixtureZone<'_>],
         explicit_num_leds: u16,
     ) -> Vec<u8> {
         let mut body = Vec::new();
@@ -691,7 +714,10 @@ mod tests {
             4, // LED Strip
             "Legacy Strip",
             "",
-            &[("Zone A", 1, 10, None, vec![]), ("Zone B", 1, 14, None, vec![])],
+            &[
+                ("Zone A", 1, 10, None, vec![]),
+                ("Zone B", 1, 14, None, vec![]),
+            ],
             0,
         );
 

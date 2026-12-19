@@ -240,11 +240,7 @@ fn toggle_tray_battery_icons(app: &tauri::AppHandle) {
     }
 }
 
-pub fn update_tray_displays(
-    app: &tauri::AppHandle,
-    h: &HeadsetBatteryInfo,
-    m: &MouseBatteryInfo,
-) {
+pub fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &MouseBatteryInfo) {
     let (show_tray_icons, lang) = {
         let st = app.state::<AppState>();
         let cfg = lock_unpoisoned(&st.config);

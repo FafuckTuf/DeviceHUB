@@ -3,17 +3,39 @@ use tauri::image::Image;
 /// Crisp 5x7 pixel font for digits 0-9 and '-'.
 fn glyph_5x7(ch: char) -> [u8; 7] {
     match ch {
-        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        '3' => [0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110],
-        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        '6' => [0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110],
-        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
-        '-' => [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
+        '0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        '1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        '2' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+        ],
+        '3' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110,
+        ],
+        '4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        '5' => [
+            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+        ],
+        '6' => [
+            0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        '7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        '8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        '9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100,
+        ],
+        '-' => [
+            0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000,
+        ],
         _ => [0; 7],
     }
 }
@@ -35,15 +57,7 @@ fn set_px(rgba: &mut [u8], size: usize, x: i32, y: i32, color: [u8; 4]) {
     rgba[idx..idx + 4].copy_from_slice(&color);
 }
 
-fn draw_char(
-    rgba: &mut [u8],
-    size: usize,
-    ch: char,
-    ox: i32,
-    oy: i32,
-    scale: i32,
-    color: [u8; 4],
-) {
+fn draw_char(rgba: &mut [u8], size: usize, ch: char, ox: i32, oy: i32, scale: i32, color: [u8; 4]) {
     let g = glyph_5x7(ch);
     for (row, &bits) in g.iter().enumerate() {
         for col in 0..5 {
@@ -53,7 +67,7 @@ fn draw_char(
                         set_px(
                             rgba,
                             size,
-                            ox + (col as i32) * scale + dx,
+                            ox + col * scale + dx,
                             oy + (row as i32) * scale + dy,
                             color,
                         );
@@ -77,8 +91,7 @@ fn draw_device_badge(rgba: &mut [u8], size: usize, is_mouse: bool, accent: [u8; 
     for yy in pill_y0..=pill_y1 {
         for xx in pill_x0..=pill_x1 {
             // Softly round the outer corners.
-            let is_corner =
-                (yy == pill_y0 || yy == pill_y1) && (xx == pill_x0 || xx == pill_x1);
+            let is_corner = (yy == pill_y0 || yy == pill_y1) && (xx == pill_x0 || xx == pill_x1);
             if !is_corner {
                 set_px(rgba, size, xx, yy, pill_bg);
             }
@@ -90,7 +103,7 @@ fn draw_device_badge(rgba: &mut [u8], size: usize, is_mouse: bool, accent: [u8; 
     for (row, &bits) in glyph.iter().enumerate() {
         for col in 0..5 {
             if (bits >> (4 - col)) & 1 != 0 {
-                set_px(rgba, size, ox + col as i32, oy + row as i32, accent);
+                set_px(rgba, size, ox + col, oy + row as i32, accent);
             }
         }
     }
@@ -192,7 +205,7 @@ mod tests {
                 assert_eq!(img.height(), 32);
                 assert_eq!(img.rgba().len(), 32 * 32 * 4);
                 assert!(
-                    img.rgba().chunks_exact(4).any(|px| px[3] > 0),
+                    img.rgba().as_chunks::<4>().0.iter().any(|px| px[3] > 0),
                     "expected visible pixels for {pct:?} mouse={is_mouse}"
                 );
             }

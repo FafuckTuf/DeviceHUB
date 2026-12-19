@@ -132,6 +132,12 @@ pub fn build_backlight_write_report(level: u8) -> [u8; REPORT_LEN] {
 /// Communicates using 72-byte Feature Report `0x07` (`BACKLIGHT_OPCODE = 0x11`).
 pub struct BloodyController;
 
+impl Default for BloodyController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl BloodyController {
     pub fn new() -> Self {
         Self
@@ -169,7 +175,10 @@ impl BloodyController {
             if let Err(e) = cache.api.refresh_devices() {
                 log::debug!("Bloody HID refresh_devices failed: {e}");
             }
-            Ok(cache.api.device_list().any(|d| is_bloody_vid(d.vendor_id())))
+            Ok(cache
+                .api
+                .device_list()
+                .any(|d| is_bloody_vid(d.vendor_id())))
         })
         .unwrap_or(false)
     }
@@ -189,8 +198,10 @@ impl BloodyController {
             let first = candidates[0];
             let pid = first.product_id();
             let model = format_model_name(pid, first.product_string());
-            let candidate_paths: Vec<CString> =
-                candidates.into_iter().map(|d| d.path().to_owned()).collect();
+            let candidate_paths: Vec<CString> = candidates
+                .into_iter()
+                .map(|d| d.path().to_owned())
+                .collect();
 
             let req = build_backlight_read_report();
             let mut brightness = None;
@@ -200,7 +211,9 @@ impl BloodyController {
                     brightness = Self::try_read_brightness(&dev, &req);
                 }
                 if brightness.is_none() {
-                    log::debug!("Cached Bloody feature path did not return brightness; re-scanning");
+                    log::debug!(
+                        "Cached Bloody feature path did not return brightness; re-scanning"
+                    );
                     cache.preferred_feature_path = None;
                 }
             }
@@ -231,7 +244,8 @@ impl BloodyController {
     pub fn set_brightness(&self, level: u8) -> Result<(), String> {
         let payload = build_backlight_write_report(level);
         with_hid_cache(|cache| {
-            let mut last_err = String::from("No HID collection accepted Bloody Feature Report 0x07");
+            let mut last_err =
+                String::from("No HID collection accepted Bloody Feature Report 0x07");
 
             if let Some(path) = cache.preferred_feature_path.clone() {
                 match cache.api.open_path(&path) {
@@ -324,9 +338,18 @@ mod tests {
         assert_eq!(known_model_name(0xF633), Some("Bloody AL9 / AL90"));
         assert_eq!(known_model_name(0xFFFF), None);
 
-        assert_eq!(format_model_name(0x7E36, Some("Generic USB")), "Bloody A7 / A70");
-        assert_eq!(format_model_name(0x9999, Some("  Bloody A80  ")), "Bloody A80");
-        assert_eq!(format_model_name(0x9999, Some("   ")), "A4Tech Bloody (0x9999)");
+        assert_eq!(
+            format_model_name(0x7E36, Some("Generic USB")),
+            "Bloody A7 / A70"
+        );
+        assert_eq!(
+            format_model_name(0x9999, Some("  Bloody A80  ")),
+            "Bloody A80"
+        );
+        assert_eq!(
+            format_model_name(0x9999, Some("   ")),
+            "A4Tech Bloody (0x9999)"
+        );
         assert_eq!(format_model_name(0x9999, None), "A4Tech Bloody (0x9999)");
     }
 

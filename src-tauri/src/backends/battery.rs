@@ -64,8 +64,10 @@ impl Drop for DevInfoGuard {
 #[cfg(windows)]
 fn decode_utf16le_trimmed(bytes: &[u8]) -> Option<String> {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
         .take_while(|&u| u != 0)
         .collect();
     if units.is_empty() {
@@ -326,9 +328,12 @@ pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<Hea
                 continue;
             };
 
-            let raw_name = get_device_string_property(guard.0, &dev_data, &DEVPKEY_Device_FriendlyName)
-                .or_else(|| get_device_string_property(guard.0, &dev_data, &DEVPKEY_Device_DeviceDesc))
-                .unwrap_or_else(|| "Bluetooth Headset".to_string());
+            let raw_name =
+                get_device_string_property(guard.0, &dev_data, &DEVPKEY_Device_FriendlyName)
+                    .or_else(|| {
+                        get_device_string_property(guard.0, &dev_data, &DEVPKEY_Device_DeviceDesc)
+                    })
+                    .unwrap_or_else(|| "Bluetooth Headset".to_string());
             let clean_name = clean_bt_device_name(&raw_name);
             let display_name = if clean_name.is_empty() {
                 "Bluetooth Headset".to_string()
@@ -433,15 +438,27 @@ mod tests {
 
     #[test]
     fn cleans_hands_free_suffixes() {
-        assert_eq!(clean_bt_device_name("Onikuma GT808 Hands-Free AG"), "Onikuma GT808");
-        assert_eq!(clean_bt_device_name("WH-1000XM4 Hands-Free AG Audio"), "WH-1000XM4");
-        assert_eq!(clean_bt_device_name("AirPods Pro Hands-Free"), "AirPods Pro");
+        assert_eq!(
+            clean_bt_device_name("Onikuma GT808 Hands-Free AG"),
+            "Onikuma GT808"
+        );
+        assert_eq!(
+            clean_bt_device_name("WH-1000XM4 Hands-Free AG Audio"),
+            "WH-1000XM4"
+        );
+        assert_eq!(
+            clean_bt_device_name("AirPods Pro Hands-Free"),
+            "AirPods Pro"
+        );
         assert_eq!(clean_bt_device_name("Soundcore Q30"), "Soundcore Q30");
     }
 
     #[test]
     fn scores_name_matches_by_substring_and_tokens() {
-        assert_eq!(score_name_match("Onikuma GT808", Some("Headset (Onikuma GT808)")), 100);
+        assert_eq!(
+            score_name_match("Onikuma GT808", Some("Headset (Onikuma GT808)")),
+            100
+        );
         assert!(score_name_match("GT808 Bluetooth", Some("Навушники GT808 Stereo")) >= 60);
         assert_eq!(score_name_match("Other Device", Some("Onikuma GT808")), 0);
         assert_eq!(score_name_match("Onikuma GT808", None), 0);

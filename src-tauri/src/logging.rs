@@ -108,7 +108,12 @@ fn format_panic_line(info: &std::panic::PanicHookInfo<'_>) -> String {
         .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
         .unwrap_or_else(|| "unknown location".to_string());
 
-    format!("[{}][PANIC][panic] {} at {}\n", unix_secs(), payload, location)
+    format!(
+        "[{}][PANIC][panic] {} at {}\n",
+        unix_secs(),
+        payload,
+        location
+    )
 }
 
 /// Initializes the rotating file logger and installs a panic hook that flushes
@@ -170,7 +175,10 @@ mod tests {
 
         rotate_if_needed(&dir);
 
-        assert!(!current.exists(), "active log should have been rotated away");
+        assert!(
+            !current.exists(),
+            "active log should have been rotated away"
+        );
         assert!(backup.exists(), "backup log should exist after rotation");
         assert!(
             fs::metadata(&backup).expect("backup meta").len() > MAX_LOG_BYTES,

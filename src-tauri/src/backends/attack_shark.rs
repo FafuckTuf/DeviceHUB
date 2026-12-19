@@ -104,16 +104,22 @@ pub fn dpi_to_bytes(dpi: u16) -> (u8, u8, bool) {
         return (0xEB, 0x01, true);
     }
     let (target, is_double) = if val > 10000 {
-        ((val + 1) / 2, true)
+        (val.div_ceil(2), true)
     } else {
         (val, false)
     };
     if target > 22000 {
         let combined = 199 + (target - 10100) / 100;
-        return ((combined & 0xFF) as u8, ((combined >> 8) & 0xFF) as u8, is_double);
+        return (
+            (combined & 0xFF) as u8,
+            ((combined >> 8) & 0xFF) as u8,
+            is_double,
+        );
     }
     if target > 5000 && target % 100 == 0 {
-        let idx = ((target / 100) as usize).saturating_sub(1).min(DPI_3311.len() - 1);
+        let idx = ((target / 100) as usize)
+            .saturating_sub(1)
+            .min(DPI_3311.len() - 1);
         return (DPI_3311[idx], 0x01, is_double);
     }
     let idx = (((target.saturating_sub(50)) / 50) as usize).min(DPI_3311.len() - 1);
@@ -179,7 +185,7 @@ impl Default for MouseDpiStage {
 #[serde(default)]
 pub struct MouseDpiConfig {
     pub profile: u8,
-    pub current_stage: u8, // 0-based index
+    pub current_stage: u8,     // 0-based index
     pub lift_off_distance: u8, // 0, 1, 2
     pub angle_snap: bool,
     pub motion_sync: bool,
@@ -226,9 +232,9 @@ pub struct MouseLightingConfig {
     pub led_speed: u8, // 1..=5
     pub brightness: u8, // 1..=8
     pub color: RgbColor,
-    pub sleep_minutes: f32, // 0.5..=30.0 (0.5 step)
+    pub sleep_minutes: f32,     // 0.5..=30.0 (0.5 step)
     pub deep_sleep_minutes: u8, // 1..=60
-    pub debounce_ms: u8, // 4..=50 (even)
+    pub debounce_ms: u8,        // 4..=50 (even)
 }
 
 impl Default for MouseLightingConfig {
@@ -317,12 +323,42 @@ fn byte_to_action(code: u8) -> String {
 
 pub fn default_button_bindings() -> Vec<MouseButtonBinding> {
     vec![
-        MouseButtonBinding { slot: 1, label: "Left Click".into(), action: "left-click".into(), read_only: false },
-        MouseButtonBinding { slot: 2, label: "Right Click".into(), action: "right-click".into(), read_only: false },
-        MouseButtonBinding { slot: 3, label: "Middle Click".into(), action: "middle-click".into(), read_only: false },
-        MouseButtonBinding { slot: 4, label: "DPI Cycle".into(), action: "dpi-cycle".into(), read_only: false },
-        MouseButtonBinding { slot: 7, label: "Side Forward".into(), action: "forward".into(), read_only: false },
-        MouseButtonBinding { slot: 8, label: "Side Backward".into(), action: "backward".into(), read_only: false },
+        MouseButtonBinding {
+            slot: 1,
+            label: "Left Click".into(),
+            action: "left-click".into(),
+            read_only: false,
+        },
+        MouseButtonBinding {
+            slot: 2,
+            label: "Right Click".into(),
+            action: "right-click".into(),
+            read_only: false,
+        },
+        MouseButtonBinding {
+            slot: 3,
+            label: "Middle Click".into(),
+            action: "middle-click".into(),
+            read_only: false,
+        },
+        MouseButtonBinding {
+            slot: 4,
+            label: "DPI Cycle".into(),
+            action: "dpi-cycle".into(),
+            read_only: false,
+        },
+        MouseButtonBinding {
+            slot: 7,
+            label: "Side Forward".into(),
+            action: "forward".into(),
+            read_only: false,
+        },
+        MouseButtonBinding {
+            slot: 8,
+            label: "Side Backward".into(),
+            action: "backward".into(),
+            read_only: false,
+        },
     ]
 }
 
@@ -525,6 +561,12 @@ pub fn with_static_color(base: &MouseLightingConfig, color: RgbColor) -> MouseLi
 
 pub struct AttackSharkController;
 
+impl Default for AttackSharkController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AttackSharkController {
     pub fn new() -> Self {
         Self
@@ -575,9 +617,7 @@ impl AttackSharkController {
                     }
                 },
                 Err(e) => {
-                    log::debug!(
-                        "Cached Attack Shark feature path failed open ({e}); re-scanning"
-                    );
+                    log::debug!("Cached Attack Shark feature path failed open ({e}); re-scanning");
                     last_err = e.to_string();
                 }
             }
@@ -611,7 +651,9 @@ impl AttackSharkController {
             }
         }
 
-        Err(format!("HID SetFeature failed on all collections: {last_err}"))
+        Err(format!(
+            "HID SetFeature failed on all collections: {last_err}"
+        ))
     }
 
     fn send_feature_smart(payload: &[u8], trimmed_len: Option<usize>) -> Result<(), String> {
@@ -672,7 +714,12 @@ impl AttackSharkController {
         Err("Found Attack Shark X11, but failed to open vendor HID interface".into())
     }
 
-    fn read_feature_with_grant(dev: &HidDevice, rid: u8, len: usize, param: u8) -> Result<Vec<u8>, String> {
+    fn read_feature_with_grant(
+        dev: &HidDevice,
+        rid: u8,
+        len: usize,
+        param: u8,
+    ) -> Result<Vec<u8>, String> {
         let mut grant = [0u8; GRANT_LEN];
         grant[0] = RID_READ;
         grant[1] = rid;
@@ -697,7 +744,9 @@ impl AttackSharkController {
             .get_feature_report(&mut payload)
             .map_err(|e| format!("GET_FEATURE 0x{rid:02X} failed: {e}"))?;
         if read < 4 {
-            return Err(format!("Short read for 0x{rid:02X}: got {read}/{len} bytes"));
+            return Err(format!(
+                "Short read for 0x{rid:02X}: got {read}/{len} bytes"
+            ));
         }
         // Zero-pad if descriptor returned trimmed transfer size (e.g. 52 vs 56, 13 vs 15)
         payload.resize(len, 0);
@@ -946,7 +995,11 @@ impl AttackSharkController {
 
     /// Writes custom button mappings (Report 0x08) using read-modify-write.
     /// Returns an error if reading the existing bindings fails rather than wiping untouched slots with zeros.
-    pub fn apply_buttons(&self, profile: u8, bindings: &[MouseButtonBinding]) -> Result<(), String> {
+    pub fn apply_buttons(
+        &self,
+        profile: u8,
+        bindings: &[MouseButtonBinding],
+    ) -> Result<(), String> {
         let prof = profile.clamp(1, 5);
         with_hid_cache(|cache| {
             let (dev, _) = Self::open_feature_device_cached(cache)?;
@@ -1014,7 +1067,9 @@ mod tests {
 
     #[test]
     fn dpi_roundtrip_common_values() {
-        for dpi in [400u16, 800, 1200, 1600, 2400, 3200, 5000, 8000, 10000, 16000, 20000] {
+        for dpi in [
+            400u16, 800, 1200, 1600, 2400, 3200, 5000, 8000, 10000, 16000, 20000,
+        ] {
             let (x, y, dbl) = dpi_to_bytes(dpi);
             assert_eq!(bytes_to_dpi(x, y, dbl), dpi, "round-trip failed for {dpi}");
         }
@@ -1038,10 +1093,18 @@ mod tests {
             (55, (0x01, 0x00, false), 50),
             (10050, (0x75, 0x00, true), 10000),
         ] {
-            assert_eq!(dpi_to_bytes(input), expected_bytes, "bytes mismatch for {input}");
+            assert_eq!(
+                dpi_to_bytes(input),
+                expected_bytes,
+                "bytes mismatch for {input}"
+            );
             let applied = quantize_dpi(input);
             assert_eq!(applied, expected_dpi, "quantized DPI mismatch for {input}");
-            assert_eq!(quantize_dpi(applied), applied, "quantize_dpi not idempotent for {input}");
+            assert_eq!(
+                quantize_dpi(applied),
+                applied,
+                "quantize_dpi not idempotent for {input}"
+            );
         }
     }
 
@@ -1068,8 +1131,16 @@ mod tests {
             ("polling-rate-cycle", 0x40),
         ];
         for (name, byte) in actions {
-            assert_eq!(action_to_byte(name), byte, "action_to_byte mismatch for {name}");
-            assert_eq!(byte_to_action(byte), name, "byte_to_action mismatch for 0x{byte:02X}");
+            assert_eq!(
+                action_to_byte(name),
+                byte,
+                "action_to_byte mismatch for {name}"
+            );
+            assert_eq!(
+                byte_to_action(byte),
+                name,
+                "byte_to_action mismatch for 0x{byte:02X}"
+            );
         }
         assert_eq!(action_to_byte("unknown-action"), 0x02);
         assert_eq!(byte_to_action(0xFE), "left-click");
@@ -1088,7 +1159,11 @@ mod tests {
         ];
         for (mode, byte) in modes {
             assert_eq!(light_mode_to_byte(mode), byte, "mode mismatch for {mode}");
-            assert_eq!(byte_to_light_mode(byte), mode, "byte mismatch for 0x{byte:02X}");
+            assert_eq!(
+                byte_to_light_mode(byte),
+                mode,
+                "byte mismatch for 0x{byte:02X}"
+            );
         }
     }
 
@@ -1125,9 +1200,9 @@ mod tests {
     #[test]
     fn golden_dpi_report_flags_and_disabled_stages() {
         let cfg = MouseDpiConfig {
-            profile: 9,          // clamped to 5
-            current_stage: 9,    // clamped to 7
-            lift_off_distance: 5,// clamped to 2
+            profile: 9,           // clamped to 5
+            current_stage: 9,     // clamped to 7
+            lift_off_distance: 5, // clamped to 2
             angle_snap: true,
             motion_sync: true,
             ripple_control: false,
@@ -1161,7 +1236,10 @@ mod tests {
         assert_eq!(report[24], 7);
         assert_eq!(report[49], 0x02);
         let sum = checksum16(&report, 3, 50);
-        assert_eq!([report[50], report[51]], [(sum >> 8) as u8, (sum & 0xFF) as u8]);
+        assert_eq!(
+            [report[50], report[51]],
+            [(sum >> 8) as u8, (sum & 0xFF) as u8]
+        );
     }
 
     #[test]
@@ -1181,8 +1259,7 @@ mod tests {
             0x04, // debounce_ms 8 / 2
             0x02, // checksum BE high
             0xA9, // checksum BE low
-            0x00,
-            0x00,
+            0x00, 0x00,
         ];
         assert_eq!(report, expected);
     }
@@ -1292,6 +1369,9 @@ mod tests {
         let frame = [0x03, 0x55, 0x40, 0x03, 87];
         let parsed = AttackSharkController::parse_battery_event(&frame);
         assert_eq!(parsed, Some((87, "charging".to_string())));
-        assert_eq!(AttackSharkController::parse_battery_event(&[0x01, 0x00]), None);
+        assert_eq!(
+            AttackSharkController::parse_battery_event(&[0x01, 0x00]),
+            None
+        );
     }
 }
