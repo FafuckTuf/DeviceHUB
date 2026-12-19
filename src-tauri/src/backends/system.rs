@@ -53,7 +53,7 @@ const MAX_SHA256_FILE_BYTES: u64 = 64 * 1024;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const GITHUB_RELEASES_API: &str =
-    "https://api.github.com/repos/FafuckTuf/ASUSlightHub/releases/latest";
+    "https://api.github.com/repos/FafuckTuf/DeviceHUB/releases/latest";
 
 static CACHED_MODEL: OnceLock<DeviceModelInfo> = OnceLock::new();
 
@@ -679,7 +679,7 @@ pub fn ensure_autostart_path_current() -> Result<bool, String> {
 /// Checks latest release metadata and exact `DeviceHUB.exe` (or legacy `ASUSlightHub.exe`) /
 /// checksum asset download URLs.
 pub fn check_github_updates() -> UpdateCheckResult {
-    let default_url = "https://github.com/FafuckTuf/ASUSlightHub/releases".to_string();
+    let default_url = "https://github.com/FafuckTuf/DeviceHUB/releases".to_string();
     #[cfg(windows)]
     {
         let script = format!(

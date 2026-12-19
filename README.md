@@ -72,7 +72,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 - **SHA-256 OTA verification:** Releases include `DeviceHUB.exe.sha256` (legacy `ASUSlightHub.exe.sha256` fallback supported); the in-app updater validates official GitHub HTTPS URLs and verifies SHA-256 checksums with rollback on failure. See [SECURITY.md](SECURITY.md) for details.
 
 ### Download & Build
-- **Ready-to-run binary:** grab `DeviceHUB.exe` from [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases).
+- **Ready-to-run binary:** grab `DeviceHUB.exe` from [Releases](https://github.com/FafuckTuf/DeviceHUB/releases).
 - **Build from source (Windows 10/11 + Rust MSVC + VS Build Tools):**
   ```powershell
   cd src-tauri
@@ -156,7 +156,7 @@ The project is actively evolving! Planned future updates include:
 - **Проверка SHA-256 в OTA:** релизы публикуются с `DeviceHUB.exe.sha256` (с обратной совместимостью для `ASUSlightHub.exe.sha256`); встроенный апдейтер проверяет официальные HTTPS-ссылки GitHub и контрольную сумму SHA-256 с откатом при ошибке. Подробности в [SECURITY.md](SECURITY.md).
 
 ### Как скачать или собрать самому
-- **Готовый `.exe` (без установки):** просто скачай `DeviceHUB.exe` в разделе [Releases](https://github.com/FafuckTuf/ASUSlightHub/releases) и запусти.
+- **Готовый `.exe` (без установки):** просто скачай `DeviceHUB.exe` в разделе [Releases](https://github.com/FafuckTuf/DeviceHUB/releases) и запусти.
 - **Если хочешь собрать из исходников (Windows 10/11 + Rust MSVC + VS Build Tools):**
   ```powershell
   cd src-tauri
