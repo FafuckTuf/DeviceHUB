@@ -4,9 +4,18 @@ use crate::backends::attack_shark::{
 use crate::traits::{RgbColor, RgbEffect, RgbSpeed};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SavedMouseConfig {
     pub polling_rate_hz: u16,
     pub dpi: MouseDpiConfig,
@@ -26,6 +35,7 @@ impl Default for SavedMouseConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TufPowerFlags {
     pub awake: bool,
     pub boot: bool,
@@ -45,6 +55,7 @@ impl Default for TufPowerFlags {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct KeyboardConfig {
     pub color: RgbColor,
     #[serde(default = "default_secondary_color")]
@@ -73,6 +84,7 @@ impl Default for KeyboardConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ColorPreset {
     pub name: String,
     pub color: RgbColor,
@@ -81,7 +93,19 @@ pub struct ColorPreset {
     pub effect: RgbEffect,
 }
 
+impl Default for ColorPreset {
+    fn default() -> Self {
+        Self {
+            name: "Custom".into(),
+            color: RgbColor::new(255, 100, 0),
+            color2: default_secondary_color(),
+            effect: RgbEffect::Static,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppConfig {
     #[serde(default = "default_config_version")]
     pub config_version: u32,
@@ -109,6 +133,10 @@ pub struct AppConfig {
     pub theme: String, // "fusion", "cyber", "crimson", "violet"
     #[serde(default)]
     pub mouse: SavedMouseConfig,
+    #[serde(default = "default_last_nonzero_brightness")]
+    pub last_nonzero_brightness: u8,
+    #[serde(default)]
+    pub preferred_headset_id: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -117,6 +145,10 @@ fn default_true() -> bool {
 
 fn default_low_battery_threshold() -> u8 {
     20
+}
+
+fn default_last_nonzero_brightness() -> u8 {
+    100
 }
 
 fn default_lang() -> String {
@@ -129,6 +161,48 @@ fn default_config_version() -> u32 {
 
 fn default_theme() -> String {
     "fusion".into()
+}
+
+fn migrate_v1_brightness(brightness: u8) -> u8 {
+    if brightness <= 3 && brightness > 0 {
+        match brightness {
+            1 => 33,
+            2 => 66,
+            _ => 100,
+        }
+    } else {
+        brightness
+    }
+}
+
+fn backup_corrupt_config(path: &Path) {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("config.json");
+    let mut backup_path = path.with_file_name(format!("{file_name}.bad-{ts}"));
+    let mut suffix = 1u32;
+    while backup_path.exists() {
+        backup_path = path.with_file_name(format!("{file_name}.bad-{ts}-{suffix}"));
+        suffix += 1;
+    }
+    if let Err(e) = fs::rename(path, &backup_path) {
+        log::error!(
+            "Failed to preserve corrupt config {} as {}: {e}",
+            path.display(),
+            backup_path.display()
+        );
+    } else {
+        log::error!(
+            "Preserved corrupt config {} as {}",
+            path.display(),
+            backup_path.display()
+        );
+    }
 }
 
 fn default_profiles() -> Vec<KeyboardConfig> {
@@ -240,6 +314,8 @@ impl Default for AppConfig {
             language: "uk".into(),
             theme: "fusion".into(),
             mouse: SavedMouseConfig::default(),
+            last_nonzero_brightness: 100,
+            preferred_headset_id: None,
         }
     }
 }
@@ -248,55 +324,490 @@ impl AppConfig {
     pub fn config_path() -> PathBuf {
         let mut dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         dir.push("ASUSlightHub");
-        let _ = fs::create_dir_all(&dir);
+        if let Err(e) = fs::create_dir_all(&dir) {
+            log::warn!("Failed to create config directory {}: {e}", dir.display());
+        }
         dir.push("config.json");
         dir
     }
 
     pub fn load() -> Self {
-        let path = Self::config_path();
-        if let Ok(raw) = fs::read_to_string(&path) {
-            if let Ok(mut cfg) = serde_json::from_str::<Self>(&raw) {
+        Self::load_from(&Self::config_path())
+    }
+
+    pub fn load_from(path: &Path) -> Self {
+        let raw = match fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(e) => {
+                log::error!("Failed to read config {}: {e}", path.display());
+                return Self::default();
+            }
+        };
+
+        match serde_json::from_str::<Self>(&raw) {
+            Ok(mut cfg) => {
                 // Only migrate legacy 0..=3 brightness values when upgrading from v1 config
                 if cfg.config_version < 2 {
-                    if cfg.keyboard.brightness <= 3 && cfg.keyboard.brightness > 0 {
-                        cfg.keyboard.brightness = match cfg.keyboard.brightness {
-                            1 => 33,
-                            2 => 66,
-                            _ => 100,
-                        };
-                    }
+                    cfg.keyboard.brightness = migrate_v1_brightness(cfg.keyboard.brightness);
                     for p in &mut cfg.profiles {
-                        if p.brightness <= 3 && p.brightness > 0 {
-                            p.brightness = match p.brightness {
-                                1 => 33,
-                                2 => 66,
-                                _ => 100,
-                            };
-                        }
+                        p.brightness = migrate_v1_brightness(p.brightness);
                     }
                     cfg.config_version = 2;
                 }
                 if cfg.profiles.len() < 3 {
                     cfg.profiles = default_profiles();
                 }
-                return cfg;
+                cfg
+            }
+            Err(e) => {
+                log::error!("Failed to parse config {}: {e}", path.display());
+                backup_corrupt_config(path);
+                Self::default()
             }
         }
-        Self::default()
     }
 
-    /// Atomic save via temporary file + rename so crashes never corrupt `config.json`.
+    /// Atomic save via unique temporary file + sync + rename so crashes never corrupt `config.json`.
     pub fn save(&self) -> Result<(), String> {
-        let path = Self::config_path();
-        let tmp = path.with_extension("json.tmp");
+        self.save_to(&Self::config_path())
+    }
+
+    pub fn save_to(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed to create config directory: {e}"))?;
+            }
+        }
+
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        fs::write(&tmp, json).map_err(|e| format!("Failed to write temp config: {e}"))?;
-        if let Err(e) = fs::rename(&tmp, &path) {
-            // Fallback on Windows if target exists and rename fails
-            let _ = fs::copy(&tmp, &path).map_err(|_| format!("Failed to save config: {e}"))?;
-            let _ = fs::remove_file(&tmp);
+        let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("config");
+        let tmp = path.with_file_name(format!("{stem}.{pid}.{seq}.tmp"));
+
+        let write_result = (|| -> std::io::Result<()> {
+            let mut file = fs::File::create(&tmp)?;
+            file.write_all(json.as_bytes())?;
+            file.flush()?;
+            file.sync_all()?;
+            Ok(())
+        })();
+
+        if let Err(e) = write_result {
+            if let Err(rm_err) = fs::remove_file(&tmp) {
+                if rm_err.kind() != std::io::ErrorKind::NotFound {
+                    log::warn!("Failed to remove temp config {}: {rm_err}", tmp.display());
+                }
+            }
+            return Err(format!("Failed to write temp config: {e}"));
+        }
+
+        if let Err(rename_err) = fs::rename(&tmp, path) {
+            // Fallback on Windows if target exists and rename fails on some filesystems
+            log::warn!(
+                "Atomic rename {} -> {} failed ({rename_err}); falling back to copy",
+                tmp.display(),
+                path.display()
+            );
+            let copy_res = fs::copy(&tmp, path);
+            if let Err(rm_err) = fs::remove_file(&tmp) {
+                log::warn!("Failed to remove temp config {}: {rm_err}", tmp.display());
+            }
+            copy_res
+                .map_err(|e| format!("Failed to save config (rename: {rename_err}, copy: {e})"))?;
         }
         Ok(())
+    }
+}
+
+enum SaverMsg {
+    Schedule(AppConfig),
+    Flush(mpsc::Sender<()>),
+    Shutdown(mpsc::Sender<()>),
+}
+
+fn persist_cfg(path: &Path, cfg: AppConfig) {
+    if let Err(e) = cfg.save_to(path) {
+        log::error!("Background config save to {} failed: {e}", path.display());
+    }
+}
+
+fn saver_loop(path: PathBuf, rx: mpsc::Receiver<SaverMsg>) {
+    let mut pending: Option<AppConfig> = None;
+
+    loop {
+        if pending.is_none() {
+            match rx.recv() {
+                Ok(SaverMsg::Schedule(cfg)) => {
+                    pending = Some(cfg);
+                }
+                Ok(SaverMsg::Flush(ack)) => {
+                    let _ = ack.send(());
+                }
+                Ok(SaverMsg::Shutdown(ack)) => {
+                    let _ = ack.send(());
+                    break;
+                }
+                Err(_) => break,
+            }
+        } else {
+            match rx.recv_timeout(SAVE_DEBOUNCE) {
+                Ok(SaverMsg::Schedule(cfg)) => {
+                    pending = Some(cfg);
+                }
+                Ok(SaverMsg::Flush(ack)) => {
+                    if let Some(cfg) = pending.take() {
+                        persist_cfg(&path, cfg);
+                    }
+                    let _ = ack.send(());
+                }
+                Ok(SaverMsg::Shutdown(ack)) => {
+                    if let Some(cfg) = pending.take() {
+                        persist_cfg(&path, cfg);
+                    }
+                    let _ = ack.send(());
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if let Some(cfg) = pending.take() {
+                        persist_cfg(&path, cfg);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    if let Some(cfg) = pending.take() {
+                        persist_cfg(&path, cfg);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// Coalescing background writer that debounces rapid config updates onto a single thread.
+pub struct ConfigSaver {
+    tx: Mutex<mpsc::Sender<SaverMsg>>,
+    handle: Mutex<Option<thread::JoinHandle<()>>>,
+}
+
+impl ConfigSaver {
+    pub fn start() -> Self {
+        Self::start_with_path(AppConfig::config_path())
+    }
+
+    pub fn start_with_path(path: PathBuf) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let handle = match thread::Builder::new()
+            .name("config-saver".into())
+            .spawn(move || saver_loop(path, rx))
+        {
+            Ok(h) => Some(h),
+            Err(e) => {
+                log::error!("Failed to spawn config-saver thread: {e}");
+                None
+            }
+        };
+        Self {
+            tx: Mutex::new(tx),
+            handle: Mutex::new(handle),
+        }
+    }
+
+    pub fn schedule(&self, cfg: AppConfig) {
+        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+        if let Err(e) = tx.send(SaverMsg::Schedule(cfg)) {
+            log::warn!("ConfigSaver channel closed; dropping scheduled save: {e}");
+        }
+    }
+
+    pub fn flush(&self) {
+        let (ack_tx, ack_rx) = mpsc::channel();
+        let sent = {
+            let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+            tx.send(SaverMsg::Flush(ack_tx)).is_ok()
+        };
+        if sent {
+            if let Err(e) = ack_rx.recv() {
+                log::warn!("ConfigSaver flush interrupted before ack: {e}");
+            }
+        }
+    }
+
+    pub fn shutdown(&self) {
+        let (ack_tx, ack_rx) = mpsc::channel();
+        let sent = {
+            let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+            tx.send(SaverMsg::Shutdown(ack_tx)).is_ok()
+        };
+        if sent {
+            if let Err(e) = ack_rx.recv() {
+                log::warn!("ConfigSaver shutdown interrupted before ack: {e}");
+            }
+        }
+        let handle = self.handle.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(h) = handle {
+            if let Err(e) = h.join() {
+                log::error!("ConfigSaver thread panicked on shutdown: {e:?}");
+            }
+        }
+    }
+}
+
+impl Drop for ConfigSaver {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let seq = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let pid = std::process::id();
+            let path = std::env::temp_dir().join(format!("asuslighthub_cfg_test_{label}_{pid}_{seq}"));
+            fs::create_dir_all(&path).expect("create temp test dir");
+            Self { path }
+        }
+
+        fn join(&self, name: &str) -> PathBuf {
+            self.path.join(name)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    #[test]
+    fn config_saver_is_send_sync() {
+        assert_send_sync::<ConfigSaver>();
+    }
+
+    #[test]
+    fn save_and_load_roundtrip() {
+        let dir = TempDir::new("roundtrip");
+        let path = dir.join("config.json");
+
+        let mut cfg = AppConfig::default();
+        cfg.keyboard.color = RgbColor::new(12, 34, 56);
+        cfg.keyboard.color2 = RgbColor::new(78, 90, 123);
+        cfg.keyboard.brightness = 55;
+        cfg.keyboard.effect = RgbEffect::DualFade;
+        cfg.keyboard.speed = RgbSpeed::Fast;
+        cfg.last_nonzero_brightness = 55;
+        cfg.preferred_headset_id = Some("usb-headset-01".into());
+        cfg.language = "en".into();
+        cfg.theme = "cyber".into();
+        cfg.openrgb_port = 7000;
+        cfg.active_profile = 2;
+        cfg.mouse.polling_rate_hz = 500;
+
+        cfg.save_to(&path).expect("save_to should succeed");
+        let loaded = AppConfig::load_from(&path);
+
+        assert_eq!(loaded.config_version, 2);
+        assert_eq!(loaded.keyboard.color, RgbColor::new(12, 34, 56));
+        assert_eq!(loaded.keyboard.color2, RgbColor::new(78, 90, 123));
+        assert_eq!(loaded.keyboard.brightness, 55);
+        assert_eq!(loaded.keyboard.effect, RgbEffect::DualFade);
+        assert_eq!(loaded.keyboard.speed, RgbSpeed::Fast);
+        assert_eq!(loaded.last_nonzero_brightness, 55);
+        assert_eq!(
+            loaded.preferred_headset_id.as_deref(),
+            Some("usb-headset-01")
+        );
+        assert_eq!(loaded.language, "en");
+        assert_eq!(loaded.theme, "cyber");
+        assert_eq!(loaded.openrgb_port, 7000);
+        assert_eq!(loaded.active_profile, 2);
+        assert_eq!(loaded.mouse.polling_rate_hz, 500);
+
+        // Overwrite existing file and ensure no leftover temp files remain
+        let mut updated = loaded;
+        updated.keyboard.brightness = 80;
+        updated.save_to(&path).expect("overwrite save_to should succeed");
+        assert_eq!(AppConfig::load_from(&path).keyboard.brightness, 80);
+
+        let leftovers: Vec<_> = fs::read_dir(&dir.path)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "expected no leftover .tmp files");
+    }
+
+    #[test]
+    fn missing_file_returns_default() {
+        let dir = TempDir::new("missing");
+        let path = dir.join("config.json");
+
+        let cfg = AppConfig::load_from(&path);
+        assert_eq!(cfg.config_version, 2);
+        assert_eq!(cfg.last_nonzero_brightness, 100);
+        assert_eq!(cfg.preferred_headset_id, None);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn corrupt_json_is_preserved_as_bad_backup() {
+        let dir = TempDir::new("corrupt");
+        let path = dir.join("config.json");
+        let corrupt = "{ not valid json !!!";
+        fs::write(&path, corrupt).expect("write corrupt config");
+
+        let cfg = AppConfig::load_from(&path);
+        assert_eq!(cfg.config_version, 2);
+        assert_eq!(cfg.keyboard.brightness, 100);
+        assert_eq!(cfg.last_nonzero_brightness, 100);
+        assert_eq!(cfg.preferred_headset_id, None);
+        assert!(!path.exists(), "corrupt file should have been moved away");
+
+        let backups: Vec<_> = fs::read_dir(&dir.path)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("config.json.bad-")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1, "expected exactly one .bad-* backup");
+        let saved_corrupt = fs::read_to_string(backups[0].path()).expect("read backup");
+        assert_eq!(saved_corrupt, corrupt);
+    }
+
+    #[test]
+    fn migrates_v1_and_missing_version_to_v2() {
+        let dir = TempDir::new("migrate");
+
+        // Explicit v1 config
+        let v1_path = dir.join("v1.json");
+        let v1_json = r#"{
+            "config_version": 1,
+            "keyboard": { "brightness": 2 },
+            "profiles": [
+                { "brightness": 1 },
+                { "brightness": 2 },
+                { "brightness": 3 }
+            ]
+        }"#;
+        fs::write(&v1_path, v1_json).unwrap();
+        let migrated = AppConfig::load_from(&v1_path);
+        assert_eq!(migrated.config_version, 2);
+        assert_eq!(migrated.keyboard.brightness, 66);
+        assert_eq!(migrated.profiles[0].brightness, 33);
+        assert_eq!(migrated.profiles[1].brightness, 66);
+        assert_eq!(migrated.profiles[2].brightness, 100);
+
+        // Missing config_version defaults to 1 and migrates to 2
+        let legacy_path = dir.join("legacy.json");
+        let legacy_json = r#"{
+            "keyboard": { "brightness": 1 }
+        }"#;
+        fs::write(&legacy_path, legacy_json).unwrap();
+        let legacy = AppConfig::load_from(&legacy_path);
+        assert_eq!(legacy.config_version, 2);
+        assert_eq!(legacy.keyboard.brightness, 33);
+
+        // Explicit v2 config must NOT re-migrate small brightness values
+        let v2_path = dir.join("v2.json");
+        let v2_json = r#"{
+            "config_version": 2,
+            "keyboard": { "brightness": 2 }
+        }"#;
+        fs::write(&v2_path, v2_json).unwrap();
+        let v2 = AppConfig::load_from(&v2_path);
+        assert_eq!(v2.config_version, 2);
+        assert_eq!(v2.keyboard.brightness, 2);
+    }
+
+    #[test]
+    fn backwards_compat_minimal_old_json_preserves_user_fields() {
+        let dir = TempDir::new("compat");
+        let path = dir.join("config.json");
+        let minimal = r#"{
+            "keyboard": {
+                "color": { "r": 10, "g": 20, "b": 30 },
+                "brightness": 77
+            },
+            "openrgb_port": 9999
+        }"#;
+        fs::write(&path, minimal).unwrap();
+
+        let cfg = AppConfig::load_from(&path);
+        assert_eq!(cfg.config_version, 2);
+        assert_eq!(cfg.keyboard.color, RgbColor::new(10, 20, 30));
+        assert_eq!(cfg.keyboard.brightness, 77);
+        assert_eq!(cfg.openrgb_port, 9999);
+        assert_eq!(cfg.openrgb_host, "127.0.0.1");
+        assert_eq!(cfg.last_nonzero_brightness, 100);
+        assert_eq!(cfg.preferred_headset_id, None);
+        assert!(cfg.show_taskbar_widget);
+        assert_eq!(cfg.language, "uk");
+        assert_eq!(cfg.theme, "fusion");
+        assert_eq!(cfg.profiles.len(), 3);
+    }
+
+    #[test]
+    fn config_saver_coalesces_and_flushes_and_shuts_down() {
+        let dir = TempDir::new("saver");
+        let path = dir.join("config.json");
+        let saver = ConfigSaver::start_with_path(path.clone());
+
+        for b in [10u8, 20, 30, 40, 42] {
+            let mut cfg = AppConfig::default();
+            cfg.keyboard.brightness = b;
+            cfg.language = if b == 42 { "en".into() } else { "uk".into() };
+            cfg.preferred_headset_id = Some(format!("hs-{b}"));
+            saver.schedule(cfg);
+        }
+
+        saver.flush();
+        let saved = AppConfig::load_from(&path);
+        assert_eq!(saved.keyboard.brightness, 42);
+        assert_eq!(saved.language, "en");
+        assert_eq!(saved.preferred_headset_id.as_deref(), Some("hs-42"));
+
+        // Verify debounce writes automatically after quiet period without flush()
+        let mut debounced = saved;
+        debounced.keyboard.brightness = 64;
+        saver.schedule(debounced);
+
+        let mut observed = 0u8;
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(50));
+            if AppConfig::load_from(&path).keyboard.brightness == 64 {
+                observed = 64;
+                break;
+            }
+        }
+        assert_eq!(observed, 64, "expected debounce timer to persist update");
+
+        // Verify shutdown flushes pending update immediately
+        let mut final_cfg = AppConfig::default();
+        final_cfg.keyboard.brightness = 91;
+        saver.schedule(final_cfg);
+        saver.shutdown();
+
+        let after_shutdown = AppConfig::load_from(&path);
+        assert_eq!(after_shutdown.keyboard.brightness, 91);
     }
 }
