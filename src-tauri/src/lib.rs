@@ -1,71 +1,228 @@
 pub mod backends;
 pub mod commands;
 pub mod config;
+pub mod logging;
 pub mod traits;
 pub mod tray_badge;
 
-use crate::backends::attack_shark::AttackSharkController;
-use crate::backends::audio::AudioController;
+use crate::backends::attack_shark::{AttackSharkController, MouseBatteryInfo};
+use crate::backends::audio::active_headset_name;
 use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
 use crate::commands::{
     apply_keyboard_config, lock_unpoisoned, AppState, BatterySummary, DualEffectEngine,
+    HotkeyStatus,
 };
-use crate::config::AppConfig;
+use crate::config::{AppConfig, ConfigSaver};
 use crate::tray_badge::render_battery_tray_icon;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, WindowEvent};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent, Wry};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-fn show_main_window(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+const MOUSE_BACKOFF_MIN_SECS: u64 = 4;
+const MOUSE_BACKOFF_MAX_SECS: u64 = 15;
+const HEADSET_CONNECTED_POLL_SECS: u64 = 30;
+const HEADSET_BACKOFF_SECS: [u64; 4] = [25, 60, 180, 300];
+
+fn normalize_lang(lang: &str) -> &'static str {
+    match lang {
+        "en" => "en",
+        "ru" => "ru",
+        _ => "uk",
     }
 }
 
-fn step_brightness(app: &tauri::AppHandle, delta: i16) {
-    let state = app.state::<AppState>();
-    let kb = {
-        let mut cfg = state.config.lock().unwrap();
-        let next = (cfg.keyboard.brightness as i16 + delta).clamp(0, 100) as u8;
-        cfg.keyboard.brightness = next;
-        let _ = cfg.save();
-        cfg.keyboard.clone()
-    };
-    let _ = apply_keyboard_config(&state.dual_engine, &kb);
-    let _ = app.emit("brightness-changed", kb.brightness);
+fn tr(lang: &str, key: &str) -> &'static str {
+    match (normalize_lang(lang), key) {
+        ("en", "menu_open") => "Open ASUSlightHub",
+        ("ru", "menu_open") => "Открыть ASUSlightHub",
+        (_, "menu_open") => "Відкрити ASUSlightHub",
+
+        ("en", "menu_tray_icons") => "Show battery icons in tray",
+        ("ru", "menu_tray_icons") => "Иконки заряда в трее",
+        (_, "menu_tray_icons") => "Іконки заряду в панелі задач",
+
+        ("en", "menu_bright_100") => "Keyboard: 100%",
+        ("ru", "menu_bright_100") => "Клавиатура: 100%",
+        (_, "menu_bright_100") => "Клавіатура: 100%",
+
+        ("en", "menu_bright_66") => "Keyboard: 66%",
+        ("ru", "menu_bright_66") => "Клавиатура: 66%",
+        (_, "menu_bright_66") => "Клавіатура: 66%",
+
+        ("en", "menu_bright_33") => "Keyboard: 33%",
+        ("ru", "menu_bright_33") => "Клавиатура: 33%",
+        (_, "menu_bright_33") => "Клавіатура: 33%",
+
+        ("en", "menu_bright_0") => "Keyboard: Off (0%)",
+        ("ru", "menu_bright_0") => "Клавиатура: Выкл (0%)",
+        (_, "menu_bright_0") => "Клавіатура: Вимк (0%)",
+
+        ("en", "menu_quit") => "Exit",
+        ("ru", "menu_quit") => "Выход",
+        (_, "menu_quit") => "Вихід",
+
+        ("en", "tooltip_main") => "ASUSlightHub — RGB & Peripheral Control",
+        ("ru", "tooltip_main") => "ASUSlightHub — RGB и периферия",
+        (_, "tooltip_main") => "ASUSlightHub — RGB та периферія",
+
+        ("en", "headset") => "Headset",
+        ("ru", "headset") => "Гарнитура",
+        (_, "headset") => "Гарнітура",
+
+        ("en", "mouse") => "Mouse",
+        ("ru", "mouse") => "Мышь",
+        (_, "mouse") => "Мишка",
+
+        ("en", "charging") => " (charging)",
+        ("ru", "charging") => " (заряжается)",
+        (_, "charging") => " (заряджається)",
+
+        ("en", "low_batt_title") => "ASUSlightHub — Low Headset Battery",
+        ("ru", "low_batt_title") => "ASUSlightHub — Низкий заряд гарнитуры",
+        (_, "low_batt_title") => "ASUSlightHub — Низький заряд гарнітури",
+
+        _ => "",
+    }
 }
 
-fn toggle_backlight(app: &tauri::AppHandle) {
-    let state = app.state::<AppState>();
-    let kb = {
-        let mut cfg = state.config.lock().unwrap();
-        let next = if cfg.keyboard.brightness > 0 { 0 } else { 100 };
-        cfg.keyboard.brightness = next;
-        let _ = cfg.save();
-        cfg.keyboard.clone()
-    };
-    let _ = apply_keyboard_config(&state.dual_engine, &kb);
-    let _ = app.emit("brightness-changed", kb.brightness);
+fn format_low_battery_body(lang: &str, device_name: &str, pct: u8) -> String {
+    match normalize_lang(lang) {
+        "en" => format!("{device_name}: {pct}% battery remaining!"),
+        "ru" => format!("{device_name}: осталось {pct}% заряда!"),
+        _ => format!("{device_name}: залишилось {pct}% заряду!"),
+    }
 }
 
-fn set_tray_brightness(app: &tauri::AppHandle, pct: u8) {
-    let state = app.state::<AppState>();
-    let kb = {
-        let mut cfg = state.config.lock().unwrap();
-        cfg.keyboard.brightness = pct.min(100);
-        let _ = cfg.save();
-        cfg.keyboard.clone()
-    };
-    let _ = apply_keyboard_config(&state.dual_engine, &kb);
-    let _ = app.emit("brightness-changed", kb.brightness);
+fn mouse_battery_eq(a: &MouseBatteryInfo, b: &MouseBatteryInfo) -> bool {
+    a.connected == b.connected && a.percent == b.percent && a.state == b.state
+}
+
+fn headset_battery_eq(a: &HeadsetBatteryInfo, b: &HeadsetBatteryInfo) -> bool {
+    a.detected == b.detected
+        && a.device_name == b.device_name
+        && a.percent == b.percent
+        && a.source == b.source
+}
+
+struct TrayMenuHandles {
+    open: MenuItem<Wry>,
+    tray_icons: CheckMenuItem<Wry>,
+    bright_100: MenuItem<Wry>,
+    bright_66: MenuItem<Wry>,
+    bright_33: MenuItem<Wry>,
+    bright_0: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+    last_lang: Mutex<String>,
+    last_checked: Mutex<bool>,
+}
+
+impl TrayMenuHandles {
+    fn sync(&self, lang: &str, show_tray_icons: bool) {
+        let norm = normalize_lang(lang);
+        let lang_changed = {
+            let mut last = lock_unpoisoned(&self.last_lang);
+            if last.as_str() != norm {
+                *last = norm.to_string();
+                true
+            } else {
+                false
+            }
+        };
+
+        if lang_changed {
+            if let Err(e) = self.open.set_text(tr(norm, "menu_open")) {
+                log::debug!("Failed to update tray menu text (open): {e}");
+            }
+            if let Err(e) = self.tray_icons.set_text(tr(norm, "menu_tray_icons")) {
+                log::debug!("Failed to update tray menu text (tray_icons): {e}");
+            }
+            if let Err(e) = self.bright_100.set_text(tr(norm, "menu_bright_100")) {
+                log::debug!("Failed to update tray menu text (bright_100): {e}");
+            }
+            if let Err(e) = self.bright_66.set_text(tr(norm, "menu_bright_66")) {
+                log::debug!("Failed to update tray menu text (bright_66): {e}");
+            }
+            if let Err(e) = self.bright_33.set_text(tr(norm, "menu_bright_33")) {
+                log::debug!("Failed to update tray menu text (bright_33): {e}");
+            }
+            if let Err(e) = self.bright_0.set_text(tr(norm, "menu_bright_0")) {
+                log::debug!("Failed to update tray menu text (bright_0): {e}");
+            }
+            if let Err(e) = self.quit.set_text(tr(norm, "menu_quit")) {
+                log::debug!("Failed to update tray menu text (quit): {e}");
+            }
+        }
+
+        let checked_changed = {
+            let mut last = lock_unpoisoned(&self.last_checked);
+            if *last != show_tray_icons {
+                *last = show_tray_icons;
+                true
+            } else {
+                false
+            }
+        };
+
+        if checked_changed {
+            if let Err(e) = self.tray_icons.set_checked(show_tray_icons) {
+                log::debug!("Failed to update tray checkbox state: {e}");
+            }
+        }
+    }
+}
+
+pub fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(e) = window.unminimize() {
+            log::debug!("window.unminimize failed: {e}");
+        }
+        if let Err(e) = window.show() {
+            log::warn!("window.show failed: {e}");
+        }
+        if let Err(e) = window.set_focus() {
+            log::debug!("window.set_focus failed: {e}");
+        }
+    }
+    if let Err(e) = app.emit("window-visibility-changed", true) {
+        log::debug!("Failed to emit window-visibility-changed(true): {e}");
+    }
+}
+
+fn handle_tray_left_click(tray: &TrayIcon<Wry>, event: TrayIconEvent) {
+    if let TrayIconEvent::Click {
+        button: MouseButton::Left,
+        button_state: MouseButtonState::Up,
+        ..
+    } = event
+    {
+        show_main_window(tray.app_handle());
+    }
+}
+
+fn spawn_brightness_action<F>(app: &tauri::AppHandle, label: &'static str, op: F)
+where
+    F: FnOnce(&AppState) -> Result<u8, String> + Send + 'static,
+{
+    let app_handle = app.clone();
+    thread::spawn(move || {
+        let state = app_handle.state::<AppState>();
+        match op(&state) {
+            Ok(pct) => {
+                if let Err(e) = app_handle.emit("brightness-changed", pct) {
+                    log::debug!("Failed to emit brightness-changed ({label}): {e}");
+                }
+            }
+            Err(e) => {
+                log::warn!("Brightness action '{label}' failed: {e}");
+            }
+        }
+    });
 }
 
 fn toggle_tray_battery_icons(app: &tauri::AppHandle) {
@@ -73,79 +230,136 @@ fn toggle_tray_battery_icons(app: &tauri::AppHandle) {
         let st = app.state::<AppState>();
         let mut cfg = lock_unpoisoned(&st.config);
         cfg.show_taskbar_widget = !cfg.show_taskbar_widget;
-        let batt = lock_unpoisoned(&st.battery).clone();
+        let batt = lock_unpoisoned(&st.battery_summary).clone();
         (cfg.show_taskbar_widget, batt, cfg.clone())
     };
-    let _ = cfg_snapshot.save();
+    app.state::<AppState>().schedule_save(cfg_snapshot);
     update_tray_displays(app, &batt.headset, &batt.mouse);
-    let _ = app.emit("widget-visibility-changed", next);
+    if let Err(e) = app.emit("widget-visibility-changed", next) {
+        log::debug!("Failed to emit widget-visibility-changed: {e}");
+    }
 }
 
 pub fn update_tray_displays(
     app: &tauri::AppHandle,
     h: &HeadsetBatteryInfo,
-    m: &crate::backends::attack_shark::MouseBatteryInfo,
+    m: &MouseBatteryInfo,
 ) {
-    let show_tray_icons = lock_unpoisoned(&app.state::<AppState>().config).show_taskbar_widget;
+    let (show_tray_icons, lang) = {
+        let st = app.state::<AppState>();
+        let cfg = lock_unpoisoned(&st.config);
+        (cfg.show_taskbar_widget, cfg.language.clone())
+    };
+
+    if let Some(menus) = app.try_state::<TrayMenuHandles>() {
+        menus.sync(&lang, show_tray_icons);
+    }
+
+    let headset_label = tr(&lang, "headset");
+    let mouse_label = tr(&lang, "mouse");
+    let charging_label = tr(&lang, "charging");
 
     if let Some(tray) = app.tray_by_id("main-tray") {
-        let mut parts = vec!["ASUSlightHub".to_string()];
-        if let Some(mp) = m.percent {
-            parts.push(format!("🖱 {mp}%"));
+        let mut parts = vec![tr(&lang, "tooltip_main").to_string()];
+        if m.connected {
+            if let Some(mp) = m.percent {
+                let chg = if m.state.as_deref() == Some("charging") {
+                    charging_label
+                } else {
+                    ""
+                };
+                parts.push(format!("{mouse_label}: {mp}%{chg}"));
+            }
         }
         if let Some(hp) = h.percent {
-            let hname = h.device_name.as_deref().unwrap_or("Гарнітура");
-            parts.push(format!("🎧 {hname}: {hp}%"));
+            let hname = h.device_name.as_deref().unwrap_or(headset_label);
+            parts.push(format!("{hname}: {hp}%"));
         }
-        let _ = tray.set_tooltip(Some(&parts.join(" | ")));
+        if let Err(e) = tray.set_tooltip(Some(&parts.join(" | "))) {
+            log::debug!("Failed to set main tray tooltip: {e}");
+        }
     }
 
     // Only show headset battery tray icon when a Bluetooth headset battery is actually detected
     if let Some(ht) = app.tray_by_id("headset-batt-tray") {
         let vis = show_tray_icons && h.percent.is_some();
-        let _ = ht.set_visible(vis);
+        if let Err(e) = ht.set_visible(vis) {
+            log::debug!("Failed to set headset tray visibility: {e}");
+        }
         if vis {
-            let _ = ht.set_icon(Some(render_battery_tray_icon(h.percent, false)));
+            if let Err(e) = ht.set_icon(Some(render_battery_tray_icon(h.percent, false))) {
+                log::debug!("Failed to set headset tray icon: {e}");
+            }
             let tip = format!(
-                "🎧 {}: {}%",
-                h.device_name.as_deref().unwrap_or("Гарнітура"),
+                "{}: {}%",
+                h.device_name.as_deref().unwrap_or(headset_label),
                 h.percent.unwrap_or(0)
             );
-            let _ = ht.set_tooltip(Some(&tip));
+            if let Err(e) = ht.set_tooltip(Some(&tip)) {
+                log::debug!("Failed to set headset tray tooltip: {e}");
+            }
         }
     }
 
     // Only show mouse battery tray icon when a wireless battery-reporting mouse is connected
     if let Some(mt) = app.tray_by_id("mouse-batt-tray") {
         let vis = show_tray_icons && m.connected && m.percent.is_some();
-        let _ = mt.set_visible(vis);
+        if let Err(e) = mt.set_visible(vis) {
+            log::debug!("Failed to set mouse tray visibility: {e}");
+        }
         if vis {
-            let _ = mt.set_icon(Some(render_battery_tray_icon(m.percent, true)));
+            if let Err(e) = mt.set_icon(Some(render_battery_tray_icon(m.percent, true))) {
+                log::debug!("Failed to set mouse tray icon: {e}");
+            }
             let chg = if m.state.as_deref() == Some("charging") {
-                " (заряджається)"
+                charging_label
             } else {
                 ""
             };
-            let tip = format!("🖱 Мишка: {}%{chg}", m.percent.unwrap_or(0));
-            let _ = mt.set_tooltip(Some(&tip));
+            let tip = format!("{mouse_label}: {}%{chg}", m.percent.unwrap_or(0));
+            if let Err(e) = mt.set_tooltip(Some(&tip)) {
+                log::debug!("Failed to set mouse tray tooltip: {e}");
+            }
         }
     }
 }
 
 pub fn run() {
-    let loaded_cfg = AppConfig::load();
-    let dual_engine = DualEffectEngine::start();
-    if loaded_cfg.restore_on_startup {
-        let _ = apply_keyboard_config(&dual_engine, &loaded_cfg.keyboard);
+    logging::init_logging();
+    log::info!("Starting ASUSlightHub v{}", env!("CARGO_PKG_VERSION"));
+
+    // A2: Clean up stale OTA artifacts from previous updates
+    backends::system::cleanup_ota_artifacts();
+
+    // C6: Keep Windows autostart registry command pointing at the current executable + --minimized
+    if let Err(e) = backends::system::ensure_autostart_path_current() {
+        log::warn!("Failed to verify autostart registry path: {e}");
     }
 
-    let battery = Arc::new(Mutex::new(BatterySummary::default()));
+    let start_minimized = std::env::args().any(|a| a.eq_ignore_ascii_case("--minimized"));
 
-    tauri::Builder::default()
+    let loaded_cfg = AppConfig::load();
+    let initial_lang = loaded_cfg.language.clone();
+    let initial_show_icons = loaded_cfg.show_taskbar_widget;
+
+    let config_saver = ConfigSaver::start();
+    let dual_engine = DualEffectEngine::start();
+    if loaded_cfg.restore_on_startup {
+        if let Err(e) = apply_keyboard_config(&dual_engine, &loaded_cfg.keyboard) {
+            log::warn!("Failed to restore keyboard config on startup: {e}");
+        }
+    }
+
+    let battery_summary = Arc::new(Mutex::new(BatterySummary::default()));
+
+    let app = tauri::Builder::default()
         .manage(AppState {
             config: Mutex::new(loaded_cfg),
+            config_saver,
             dual_engine,
-            battery: Arc::clone(&battery),
+            battery_summary: Arc::clone(&battery_summary),
+            last_update_check: Mutex::new(None),
+            hotkey_status: Mutex::new(Vec::new()),
         })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -154,212 +368,373 @@ pub fn run() {
                         return;
                     }
                     let up = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowUp);
-                    let down = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowDown);
-                    let toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL);
+                    let down =
+                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowDown);
+                    let toggle =
+                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL);
 
                     if shortcut == &up {
-                        step_brightness(app, 10);
+                        spawn_brightness_action(app, "hotkey_up", |st| {
+                            commands::step_keyboard_brightness_shared(st, 10)
+                        });
                     } else if shortcut == &down {
-                        step_brightness(app, -10);
+                        spawn_brightness_action(app, "hotkey_down", |st| {
+                            commands::step_keyboard_brightness_shared(st, -10)
+                        });
                     } else if shortcut == &toggle {
-                        toggle_backlight(app);
+                        spawn_brightness_action(
+                            app,
+                            "hotkey_toggle",
+                            commands::toggle_keyboard_backlight_shared,
+                        );
                     }
                 })
                 .build(),
         )
         .setup(move |app| {
-            // Register global hotkeys
-            let gs = app.global_shortcut();
-            let _ = gs.register(Shortcut::new(
-                Some(Modifiers::CONTROL | Modifiers::ALT),
-                Code::ArrowUp,
-            ));
-            let _ = gs.register(Shortcut::new(
-                Some(Modifiers::CONTROL | Modifiers::ALT),
-                Code::ArrowDown,
-            ));
-            let _ = gs.register(Shortcut::new(
-                Some(Modifiers::CONTROL | Modifiers::ALT),
-                Code::KeyL,
-            ));
+            // C6 + B2: Start silently in the tray when launched with --minimized
+            if start_minimized {
+                if let Some(window) = app.get_webview_window("main") {
+                    if let Err(e) = window.hide() {
+                        log::warn!("Failed to hide main window for --minimized launch: {e}");
+                    }
+                }
+                if let Err(e) = app.emit("window-visibility-changed", false) {
+                    log::debug!("Failed to emit window-visibility-changed(false): {e}");
+                }
+            }
 
-            // Main System Tray menu
-            let open_i = MenuItem::with_id(app, "open", "Open ASUSlightHub", true, None::<&str>)?;
-            let icons_i = MenuItem::with_id(
+            // C7: Register global hotkeys individually and record statuses
+            let shortcuts = [
+                (
+                    "Ctrl+Alt+Up",
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowUp),
+                ),
+                (
+                    "Ctrl+Alt+Down",
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowDown),
+                ),
+                (
+                    "Ctrl+Alt+L",
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL),
+                ),
+            ];
+            let gs = app.global_shortcut();
+            let mut hotkey_statuses = Vec::with_capacity(shortcuts.len());
+            for (label, shortcut) in shortcuts {
+                match gs.register(shortcut) {
+                    Ok(()) => {
+                        hotkey_statuses.push(HotkeyStatus {
+                            shortcut: label.to_string(),
+                            registered: true,
+                            error: None,
+                        });
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        log::warn!("Failed to register global hotkey {label}: {msg}");
+                        hotkey_statuses.push(HotkeyStatus {
+                            shortcut: label.to_string(),
+                            registered: false,
+                            error: Some(msg),
+                        });
+                    }
+                }
+            }
+            *lock_unpoisoned(&app.state::<AppState>().hotkey_status) = hotkey_statuses;
+
+            // D2: Localized main System Tray menu with CheckMenuItem
+            let lang = normalize_lang(&initial_lang);
+            let open_i = MenuItem::with_id(app, "open", tr(lang, "menu_open"), true, None::<&str>)?;
+            let icons_i = CheckMenuItem::with_id(
                 app,
                 "toggle_tray_icons",
-                "Іконки заряду в панелі задач",
+                tr(lang, "menu_tray_icons"),
+                true,
+                initial_show_icons,
+                None::<&str>,
+            )?;
+            let b_100 = MenuItem::with_id(
+                app,
+                "bright_100",
+                tr(lang, "menu_bright_100"),
                 true,
                 None::<&str>,
             )?;
-            let b_high = MenuItem::with_id(app, "b_high", "Keyboard: 100%", true, None::<&str>)?;
-            let b_med = MenuItem::with_id(app, "b_med", "Keyboard: 50%", true, None::<&str>)?;
-            let b_low = MenuItem::with_id(app, "b_low", "Keyboard: 20%", true, None::<&str>)?;
-            let b_off = MenuItem::with_id(app, "b_off", "Keyboard: Off (0%)", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let b_66 = MenuItem::with_id(
+                app,
+                "bright_66",
+                tr(lang, "menu_bright_66"),
+                true,
+                None::<&str>,
+            )?;
+            let b_33 = MenuItem::with_id(
+                app,
+                "bright_33",
+                tr(lang, "menu_bright_33"),
+                true,
+                None::<&str>,
+            )?;
+            let b_0 = MenuItem::with_id(
+                app,
+                "bright_0",
+                tr(lang, "menu_bright_0"),
+                true,
+                None::<&str>,
+            )?;
+            let quit_i = MenuItem::with_id(app, "quit", tr(lang, "menu_quit"), true, None::<&str>)?;
 
             let menu = Menu::with_items(
                 app,
-                &[&open_i, &icons_i, &b_high, &b_med, &b_low, &b_off, &quit_i],
+                &[&open_i, &icons_i, &b_100, &b_66, &b_33, &b_0, &quit_i],
             )?;
+
+            app.manage(TrayMenuHandles {
+                open: open_i,
+                tray_icons: icons_i,
+                bright_100: b_100,
+                bright_66: b_66,
+                bright_33: b_33,
+                bright_0: b_0,
+                quit: quit_i,
+                last_lang: Mutex::new(lang.to_string()),
+                last_checked: Mutex::new(initial_show_icons),
+            });
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&menu)
-                .tooltip("ASUSlightHub — RGB & Peripheral Control")
+                .tooltip(tr(lang, "tooltip_main"))
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main_window(app),
                     "toggle_tray_icons" => toggle_tray_battery_icons(app),
-                    "b_high" => set_tray_brightness(app, 100),
-                    "b_med" => set_tray_brightness(app, 50),
-                    "b_low" => set_tray_brightness(app, 20),
-                    "b_off" => set_tray_brightness(app, 0),
+                    "bright_100" => spawn_brightness_action(app, "bright_100", |st| {
+                        commands::set_keyboard_brightness_shared(st, 100)
+                    }),
+                    "bright_66" => spawn_brightness_action(app, "bright_66", |st| {
+                        commands::set_keyboard_brightness_shared(st, 66)
+                    }),
+                    "bright_33" => spawn_brightness_action(app, "bright_33", |st| {
+                        commands::set_keyboard_brightness_shared(st, 33)
+                    }),
+                    "bright_0" => spawn_brightness_action(app, "bright_0", |st| {
+                        commands::set_keyboard_brightness_shared(st, 0)
+                    }),
                     "quit" => app.exit(0),
                     _ => {}
                 })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
-                });
+                .on_tray_icon_event(handle_tray_left_click);
 
             if let Some(icon) = app.default_window_icon() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
-            let _ = tray_builder.build(app)?;
+            tray_builder.build(app)?;
 
             // Native Windows Taskbar Tray Icon #2: Headset Battery % (hidden until battery detected)
             let h_tray = TrayIconBuilder::with_id("headset-batt-tray")
                 .icon(render_battery_tray_icon(None, false))
-                .tooltip("🎧 Гарнітура")
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
-                })
+                .tooltip(tr(lang, "headset"))
+                .on_tray_icon_event(handle_tray_left_click)
                 .build(app)?;
-            let _ = h_tray.set_visible(false);
+            if let Err(e) = h_tray.set_visible(false) {
+                log::debug!("Failed to hide initial headset tray icon: {e}");
+            }
 
             // Native Windows Taskbar Tray Icon #3: Mouse Battery % (hidden until wireless mouse battery detected)
             let m_tray = TrayIconBuilder::with_id("mouse-batt-tray")
                 .icon(render_battery_tray_icon(None, true))
-                .tooltip("🖱 Мишка")
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
-                })
+                .tooltip(tr(lang, "mouse"))
+                .on_tray_icon_event(handle_tray_left_click)
                 .build(app)?;
-            let _ = m_tray.set_visible(false);
+            if let Err(e) = m_tray.set_visible(false) {
+                log::debug!("Failed to hide initial mouse tray icon: {e}");
+            }
 
-            // Thread 1: Continuous Attack Shark HID interrupt-IN battery listener
+            // B4: Thread 1 — Attack Shark HID interrupt-IN battery listener
             let app_mouse = app.handle().clone();
             thread::spawn(move || {
                 let mut buf = [0u8; 16];
+                let mut last_mouse_info: Option<MouseBatteryInfo> = None;
+                let mut backoff_secs = MOUSE_BACKOFF_MIN_SECS;
+
                 loop {
                     let devices = AttackSharkController::open_all_vendor_collections();
                     if devices.is_empty() {
-                        let summary = {
-                            let st = app_mouse.state::<AppState>();
-                            let mut bg = lock_unpoisoned(&st.battery);
-                            bg.mouse.connected = false;
-                            bg.mouse.percent = None;
-                            bg.mouse.state = None;
-                            bg.clone()
+                        let disconnected = MouseBatteryInfo {
+                            connected: false,
+                            percent: None,
+                            state: None,
                         };
-                        let _ = app_mouse.emit("battery-summary-changed", &summary);
-                        update_tray_displays(&app_mouse, &summary.headset, &summary.mouse);
-                        thread::sleep(Duration::from_secs(4));
+                        let changed = last_mouse_info
+                            .as_ref()
+                            .map(|prev| !mouse_battery_eq(prev, &disconnected))
+                            .unwrap_or(false);
+                        if changed {
+                            let summary = {
+                                let st = app_mouse.state::<AppState>();
+                                let mut bg = lock_unpoisoned(&st.battery_summary);
+                                bg.mouse = disconnected.clone();
+                                bg.clone()
+                            };
+                            if let Err(e) = app_mouse.emit("battery-summary-changed", &summary) {
+                                log::debug!(
+                                    "Failed to emit battery-summary-changed (mouse disconnect): {e}"
+                                );
+                            }
+                            update_tray_displays(&app_mouse, &summary.headset, &summary.mouse);
+                        }
+                        last_mouse_info = Some(disconnected);
+
+                        thread::sleep(Duration::from_secs(backoff_secs));
+                        backoff_secs = (backoff_secs * 2).min(MOUSE_BACKOFF_MAX_SECS);
                         continue;
                     }
 
-                    {
+                    backoff_secs = MOUSE_BACKOFF_MIN_SECS;
+
+                    let (initial_connected, should_emit_connect) = {
                         let st = app_mouse.state::<AppState>();
-                        lock_unpoisoned(&st.battery).mouse.connected = true;
+                        let mut bg = lock_unpoisoned(&st.battery_summary);
+                        let was_connected = bg.mouse.connected;
+                        bg.mouse.connected = true;
+                        let snap = bg.clone();
+                        let need_emit = !was_connected
+                            || last_mouse_info
+                                .as_ref()
+                                .map(|prev| !mouse_battery_eq(prev, &snap.mouse))
+                                .unwrap_or(true);
+                        (snap, need_emit)
+                    };
+                    if should_emit_connect {
+                        if let Err(e) =
+                            app_mouse.emit("battery-summary-changed", &initial_connected)
+                        {
+                            log::debug!(
+                                "Failed to emit battery-summary-changed (mouse connect): {e}"
+                            );
+                        }
+                        update_tray_displays(
+                            &app_mouse,
+                            &initial_connected.headset,
+                            &initial_connected.mouse,
+                        );
+                        last_mouse_info = Some(initial_connected.mouse);
                     }
 
-                    for _ in 0..100 {
-                        let mut updated = false;
+                    'poll: loop {
                         for dev in &devices {
-                            if let Ok(n) = dev.read(&mut buf) {
-                                if let Some((pct, state_str)) =
-                                    AttackSharkController::parse_battery_event(&buf[..n])
-                                {
-                                    let summary = {
-                                        let st = app_mouse.state::<AppState>();
-                                        let mut bg = lock_unpoisoned(&st.battery);
-                                        bg.mouse.connected = true;
-                                        bg.mouse.percent = Some(pct);
-                                        bg.mouse.state = Some(state_str);
-                                        bg.clone()
-                                    };
-                                    let _ = app_mouse.emit("battery-summary-changed", &summary);
-                                    update_tray_displays(
-                                        &app_mouse,
-                                        &summary.headset,
-                                        &summary.mouse,
+                            match dev.read_timeout(&mut buf, 500) {
+                                Ok(0) => continue,
+                                Ok(n) => {
+                                    if let Some((pct, state_str)) =
+                                        AttackSharkController::parse_battery_event(&buf[..n])
+                                    {
+                                        let next = MouseBatteryInfo {
+                                            connected: true,
+                                            percent: Some(pct),
+                                            state: Some(state_str),
+                                        };
+                                        let changed = last_mouse_info
+                                            .as_ref()
+                                            .map(|prev| !mouse_battery_eq(prev, &next))
+                                            .unwrap_or(true);
+                                        if changed {
+                                            let summary = {
+                                                let st = app_mouse.state::<AppState>();
+                                                let mut bg = lock_unpoisoned(&st.battery_summary);
+                                                bg.mouse = next.clone();
+                                                bg.clone()
+                                            };
+                                            if let Err(e) = app_mouse
+                                                .emit("battery-summary-changed", &summary)
+                                            {
+                                                log::debug!(
+                                                    "Failed to emit battery-summary-changed (mouse update): {e}"
+                                                );
+                                            }
+                                            update_tray_displays(
+                                                &app_mouse,
+                                                &summary.headset,
+                                                &summary.mouse,
+                                            );
+                                            last_mouse_info = Some(next);
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    log::debug!(
+                                        "Attack Shark HID read_timeout failed (re-scanning): {e}"
                                     );
-                                    updated = true;
+                                    break 'poll;
                                 }
                             }
                         }
-                        thread::sleep(Duration::from_millis(if updated { 250 } else { 150 }));
                     }
                 }
             });
 
-            // Thread 2: Background Bluetooth Headset battery monitor (polls every 25s)
+            // B1: Thread 2 — Native Bluetooth Headset battery monitor with adaptive backoff
             let app_headset = app.handle().clone();
             thread::spawn(move || {
                 let mut alerted_low = false;
-                loop {
-                    let active_headset = AudioController::new().list_devices().ok().and_then(|list| {
-                        list.into_iter()
-                            .find(|d| d.kind == "output" && d.is_headset_match)
-                            .map(|d| d.name)
-                    });
-                    let h_info = read_headset_battery(active_headset.as_deref());
+                let mut last_headset_info: Option<HeadsetBatteryInfo> = None;
+                let mut backoff_idx: usize = 0;
 
-                    let (notify_enabled, threshold, summary) = {
+                loop {
+                    let preferred_id = {
                         let st = app_headset.state::<AppState>();
+                        let cfg = lock_unpoisoned(&st.config);
+                        cfg.preferred_headset_id.clone()
+                    };
+                    let preferred_name = active_headset_name(preferred_id.as_deref());
+                    let h_info = read_headset_battery(preferred_name.as_deref());
+
+                    let (notify_enabled, threshold, lang, changed, summary) = {
+                        let st = app_headset.state::<AppState>();
+                        let changed = last_headset_info
+                            .as_ref()
+                            .map(|prev| !headset_battery_eq(prev, &h_info))
+                            .unwrap_or(true);
                         let summary = {
-                            let mut bg = lock_unpoisoned(&st.battery);
-                            bg.headset = h_info.clone();
+                            let mut bg = lock_unpoisoned(&st.battery_summary);
+                            if changed {
+                                bg.headset = h_info.clone();
+                            }
                             bg.clone()
                         };
                         let cfg = lock_unpoisoned(&st.config);
                         (
                             cfg.headset_low_battery_notify,
                             cfg.headset_low_battery_threshold,
+                            cfg.language.clone(),
+                            changed,
                             summary,
                         )
                     };
 
-                    let _ = app_headset.emit("headset-battery-changed", &h_info);
-                    let _ = app_headset.emit("battery-summary-changed", &summary);
-                    update_tray_displays(&app_headset, &summary.headset, &summary.mouse);
+                    if changed {
+                        if let Err(e) = app_headset.emit("headset-battery-changed", &h_info) {
+                            log::debug!("Failed to emit headset-battery-changed: {e}");
+                        }
+                        if let Err(e) = app_headset.emit("battery-summary-changed", &summary) {
+                            log::debug!(
+                                "Failed to emit battery-summary-changed (headset update): {e}"
+                            );
+                        }
+                        update_tray_displays(&app_headset, &summary.headset, &summary.mouse);
+                        last_headset_info = Some(h_info.clone());
+                    }
 
                     if let Some(pct) = h_info.percent {
                         if notify_enabled && pct <= threshold && !alerted_low {
-                            let dev = h_info.device_name.as_deref().unwrap_or("Гарнітура");
-                            let _ = send_windows_notification(
-                                "ASUSlightHub — Низький заряд гарнітури",
-                                &format!("{dev}: залишилось {pct}% заряду!"),
-                            );
+                            let dev = h_info
+                                .device_name
+                                .as_deref()
+                                .unwrap_or_else(|| tr(&lang, "headset"));
+                            let title = tr(&lang, "low_batt_title");
+                            let body = format_low_battery_body(&lang, dev, pct);
+                            if let Err(e) = send_windows_notification(title, &body) {
+                                log::warn!("Failed to send low-battery notification: {e}");
+                            }
                             alerted_low = true;
                         } else if pct > threshold.saturating_add(5) {
                             alerted_low = false;
@@ -368,7 +743,16 @@ pub fn run() {
                         alerted_low = false;
                     }
 
-                    thread::sleep(Duration::from_secs(25));
+                    let sleep_secs = if h_info.detected || h_info.percent.is_some() {
+                        backoff_idx = 0;
+                        HEADSET_CONNECTED_POLL_SECS
+                    } else {
+                        let secs = HEADSET_BACKOFF_SECS[backoff_idx];
+                        backoff_idx = (backoff_idx + 1).min(HEADSET_BACKOFF_SECS.len() - 1);
+                        secs
+                    };
+
+                    thread::sleep(Duration::from_secs(sleep_secs));
                 }
             });
 
@@ -376,16 +760,20 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let minimize = window
-                    .app_handle()
-                    .state::<AppState>()
-                    .config
-                    .lock()
-                    .unwrap()
-                    .minimize_to_tray;
+                let minimize =
+                    lock_unpoisoned(&window.app_handle().state::<AppState>().config)
+                        .minimize_to_tray;
                 if minimize {
                     api.prevent_close();
-                    let _ = window.hide();
+                    if let Err(e) = window.hide() {
+                        log::warn!("Failed to hide main window to tray: {e}");
+                    }
+                    if let Err(e) = window
+                        .app_handle()
+                        .emit("window-visibility-changed", false)
+                    {
+                        log::debug!("Failed to emit window-visibility-changed(false): {e}");
+                    }
                 }
             }
         })
@@ -422,7 +810,20 @@ pub fn run() {
             commands::set_openrgb_split_color,
             commands::sync_all_rgb,
             commands::update_app_preferences,
+            commands::get_presence,
+            commands::open_logs_folder,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ASUSlightHub");
+        .build(tauri::generate_context!())
+        .expect("error while building ASUSlightHub");
+
+    // A4: Flush & shut down debounced ConfigSaver on exit so pending writes are never lost
+    app.run(|app_handle, event| match event {
+        RunEvent::ExitRequested { .. } => {
+            app_handle.state::<AppState>().flush_config();
+        }
+        RunEvent::Exit => {
+            app_handle.state::<AppState>().shutdown_config();
+        }
+        _ => {}
+    });
 }
