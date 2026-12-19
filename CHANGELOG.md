@@ -5,16 +5,20 @@ All notable changes to **ASUSlightHub** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-19
 
 ### Added
+- Strict Content Security Policy (CSP) and zero `innerHTML` DOM rendering across the UI.
+- Full UA / RU / EN localization (`ui/i18n/{uk,ru,en}.json`, 275 keys) plus localized Rust tray menus, `CheckMenuItem`, and notifications.
+- Accessibility improvements (`:focus-visible`, `prefers-reduced-motion`, `aria-live`, keyboard-accessible preset buttons) and Pointer Events live color wheel drag.
+- Preferred headset selector, hotkey registration status indicators, and "Open logs folder" action in Settings.
 - Native Win32 single-instance guard and `--minimized` startup flag for clean background autostart.
-- Structured file logging with a panic hook for crash diagnostics.
-- Strict GitHub URL validation, SHA-256 checksum verification, and rollback support in the OTA updater.
-- Native Win32 Registry autostart management (replacing PowerShell/external command spawning).
-- GitHub Actions release workflow (`.github/workflows/release.yml`) building `ASUSlightHub.exe` and `ASUSlightHub.exe.sha256` on `v*` tags.
+- Structured rotating file logging (`%APPDATA%\ASUSlightHub\logs`) with a panic hook for crash diagnostics.
+- Strict GitHub URL validation, SHA-256 checksum verification, and `.exe.old` atomic rollback in the OTA updater.
+- Native Win32 Registry autostart management and auto-healing executable path (replacing `reg.exe` spawning).
+- GitHub Actions CI & release workflows (`.github/workflows/ci.yml`, `.github/workflows/release.yml`) building `ASUSlightHub.exe` and `ASUSlightHub.exe.sha256` on `v*` tags.
 - `SECURITY.md`, `CHANGELOG.md`, and CI `rustfmt`, `clippy -D warnings`, and `rustsec/audit-check@v2` jobs.
-- Protocol golden-byte tests, hardware/OpenRGB protocol parser tests, and `M`/`H` device glyphs on taskbar battery tray icons.
+- 51 Rust unit tests including protocol golden-byte tests, OpenRGB protocol parser fixtures, config recovery/migration, and `M`/`H` device glyphs on taskbar battery tray icons.
 
 ### Changed
 - Converted Bluetooth battery polling to native Win32 SetupAPI (`DEVPKEY_Bluetooth_Battery`) and headset detection to WASAPI `FormFactor` (zero PowerShell polling).
