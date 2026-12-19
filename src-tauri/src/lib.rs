@@ -10,12 +10,15 @@ use crate::backends::audio::active_headset_name;
 use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
+use crate::backends::system::APP_VERSION;
 use crate::commands::{
     apply_keyboard_config, lock_unpoisoned, AppState, BatterySummary, DualEffectEngine,
     HotkeyStatus,
 };
 use crate::config::{AppConfig, ConfigSaver};
-use crate::tray_badge::render_battery_tray_icon;
+use crate::traits::{Language, TrayDeviceKind};
+use crate::tray_badge::render_battery_badge;
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -30,72 +33,72 @@ const HEADSET_CONNECTED_POLL_SECS: u64 = 30;
 const HEADSET_BACKOFF_SECS: [u64; 4] = [25, 60, 180, 300];
 
 fn normalize_lang(lang: &str) -> &'static str {
-    match lang {
-        "en" => "en",
-        "ru" => "ru",
-        _ => "uk",
-    }
+    Language::from_str_lossy(lang).as_str()
 }
 
 fn tr(lang: &str, key: &str) -> &'static str {
-    match (normalize_lang(lang), key) {
-        ("en", "menu_open") => "Open DeviceHUB",
-        ("ru", "menu_open") => "Открыть DeviceHUB",
-        (_, "menu_open") => "Відкрити DeviceHUB",
+    match (Language::from_str_lossy(lang), key) {
+        (Language::En, "menu_open") => "Open DeviceHUB",
+        (Language::Ru, "menu_open") => "Открыть DeviceHUB",
+        (Language::Uk, "menu_open") => "Відкрити DeviceHUB",
 
-        ("en", "menu_tray_icons") => "Show battery icons in tray",
-        ("ru", "menu_tray_icons") => "Иконки заряда в трее",
-        (_, "menu_tray_icons") => "Іконки заряду в панелі задач",
+        (Language::En, "menu_tray_icons") => "Show battery icons in tray",
+        (Language::Ru, "menu_tray_icons") => "Иконки заряда в трее",
+        (Language::Uk, "menu_tray_icons") => "Іконки заряду в панелі задач",
 
-        ("en", "menu_bright_100") => "Keyboard: 100%",
-        ("ru", "menu_bright_100") => "Клавиатура: 100%",
-        (_, "menu_bright_100") => "Клавіатура: 100%",
+        (Language::En, "menu_bright_100") => "Keyboard: 100%",
+        (Language::Ru, "menu_bright_100") => "Клавиатура: 100%",
+        (Language::Uk, "menu_bright_100") => "Клавіатура: 100%",
 
-        ("en", "menu_bright_66") => "Keyboard: 66%",
-        ("ru", "menu_bright_66") => "Клавиатура: 66%",
-        (_, "menu_bright_66") => "Клавіатура: 66%",
+        (Language::En, "menu_bright_66") => "Keyboard: 66%",
+        (Language::Ru, "menu_bright_66") => "Клавиатура: 66%",
+        (Language::Uk, "menu_bright_66") => "Клавіатура: 66%",
 
-        ("en", "menu_bright_33") => "Keyboard: 33%",
-        ("ru", "menu_bright_33") => "Клавиатура: 33%",
-        (_, "menu_bright_33") => "Клавіатура: 33%",
+        (Language::En, "menu_bright_33") => "Keyboard: 33%",
+        (Language::Ru, "menu_bright_33") => "Клавиатура: 33%",
+        (Language::Uk, "menu_bright_33") => "Клавіатура: 33%",
 
-        ("en", "menu_bright_0") => "Keyboard: Off (0%)",
-        ("ru", "menu_bright_0") => "Клавиатура: Выкл (0%)",
-        (_, "menu_bright_0") => "Клавіатура: Вимк (0%)",
+        (Language::En, "menu_bright_0") => "Keyboard: Off (0%)",
+        (Language::Ru, "menu_bright_0") => "Клавиатура: Выкл (0%)",
+        (Language::Uk, "menu_bright_0") => "Клавіатура: Вимк (0%)",
 
-        ("en", "menu_quit") => "Exit",
-        ("ru", "menu_quit") => "Выход",
-        (_, "menu_quit") => "Вихід",
+        (Language::En, "menu_quit") => "Exit",
+        (Language::Ru, "menu_quit") => "Выход",
+        (Language::Uk, "menu_quit") => "Вихід",
 
-        ("en", "tooltip_main") => "DeviceHUB — RGB & Peripheral Control",
-        ("ru", "tooltip_main") => "DeviceHUB — RGB и периферия",
-        (_, "tooltip_main") => "DeviceHUB — RGB та периферія",
+        (Language::En, "tooltip_main") => "DeviceHUB — RGB & Peripheral Control",
+        (Language::Ru, "tooltip_main") => "DeviceHUB — RGB и периферия",
+        (Language::Uk, "tooltip_main") => "DeviceHUB — RGB та периферія",
 
-        ("en", "headset") => "Headset",
-        ("ru", "headset") => "Гарнитура",
-        (_, "headset") => "Гарнітура",
+        (Language::En, "headset") => "Headset",
+        (Language::Ru, "headset") => "Гарнитура",
+        (Language::Uk, "headset") => "Гарнітура",
 
-        ("en", "mouse") => "Mouse",
-        ("ru", "mouse") => "Мышь",
-        (_, "mouse") => "Мишка",
+        (Language::En, "mouse") => "Mouse",
+        (Language::Ru, "mouse") => "Мышь",
+        (Language::Uk, "mouse") => "Мишка",
 
-        ("en", "charging") => " (charging)",
-        ("ru", "charging") => " (заряжается)",
-        (_, "charging") => " (заряджається)",
+        (Language::En, "charging") => " (charging)",
+        (Language::Ru, "charging") => " (заряжается)",
+        (Language::Uk, "charging") => " (заряджається)",
 
-        ("en", "low_batt_title") => "DeviceHUB — Low Headset Battery",
-        ("ru", "low_batt_title") => "DeviceHUB — Низкий заряд гарнитуры",
-        (_, "low_batt_title") => "DeviceHUB — Низький заряд гарнітури",
+        (Language::En, "charging_bare") => "Charging",
+        (Language::Ru, "charging_bare") => "Заряжается",
+        (Language::Uk, "charging_bare") => "Заряджається",
+
+        (Language::En, "low_batt_title") => "DeviceHUB — Low Headset Battery",
+        (Language::Ru, "low_batt_title") => "DeviceHUB — Низкий заряд гарнитуры",
+        (Language::Uk, "low_batt_title") => "DeviceHUB — Низький заряд гарнітури",
 
         _ => "",
     }
 }
 
 fn format_low_battery_body(lang: &str, device_name: &str, pct: u8) -> String {
-    match normalize_lang(lang) {
-        "en" => format!("{device_name}: {pct}% battery remaining!"),
-        "ru" => format!("{device_name}: осталось {pct}% заряда!"),
-        _ => format!("{device_name}: залишилось {pct}% заряду!"),
+    match Language::from_str_lossy(lang) {
+        Language::En => format!("{device_name}: {pct}% battery remaining!"),
+        Language::Ru => format!("{device_name}: осталось {pct}% заряда!"),
+        Language::Uk => format!("{device_name}: залишилось {pct}% заряду!"),
     }
 }
 
@@ -112,6 +115,15 @@ fn headset_battery_eq(a: &HeadsetBatteryInfo, b: &HeadsetBatteryInfo) -> bool {
         && a.is_charging == b.is_charging
 }
 
+#[derive(Default)]
+struct TrayRenderCache {
+    main_tooltip: String,
+    headset_state: Option<(bool, Option<u8>, bool)>,
+    headset_tooltip: String,
+    mouse_state: Option<(bool, Option<u8>, bool)>,
+    mouse_tooltip: String,
+}
+
 struct TrayMenuHandles {
     open: MenuItem<Wry>,
     tray_icons: CheckMenuItem<Wry>,
@@ -122,6 +134,7 @@ struct TrayMenuHandles {
     quit: MenuItem<Wry>,
     last_lang: Mutex<String>,
     last_checked: Mutex<bool>,
+    render_cache: Mutex<TrayRenderCache>,
 }
 
 impl TrayMenuHandles {
@@ -212,7 +225,7 @@ where
     F: FnOnce(&AppState) -> Result<u8, String> + Send + 'static,
 {
     let app_handle = app.clone();
-    thread::spawn(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
         match op(&state) {
             Ok(pct) => {
@@ -228,12 +241,16 @@ where
 }
 
 fn toggle_tray_battery_icons(app: &tauri::AppHandle) {
-    let (next, batt, cfg_snapshot) = {
+    let (next, cfg_snapshot) = {
         let st = app.state::<AppState>();
         let mut cfg = lock_unpoisoned(&st.config);
         cfg.show_taskbar_widget = !cfg.show_taskbar_widget;
-        let batt = lock_unpoisoned(&st.battery_summary).clone();
-        (cfg.show_taskbar_widget, batt, cfg.clone())
+        (cfg.show_taskbar_widget, cfg.clone())
+    };
+    let batt = {
+        let st = app.state::<AppState>();
+        let snap = lock_unpoisoned(&st.battery_summary).clone();
+        snap
     };
     app.state::<AppState>().schedule_save(cfg_snapshot);
     update_tray_displays(app, &batt.headset, &batt.mouse);
@@ -249,84 +266,158 @@ pub fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &
         (cfg.show_taskbar_widget, cfg.language.clone())
     };
 
-    if let Some(menus) = app.try_state::<TrayMenuHandles>() {
-        menus.sync(&lang, show_tray_icons);
+    let menus = app.try_state::<TrayMenuHandles>();
+    if let Some(m_handles) = &menus {
+        m_handles.sync(&lang, show_tray_icons);
     }
 
     let headset_label = tr(&lang, "headset");
     let mouse_label = tr(&lang, "mouse");
     let charging_label = tr(&lang, "charging");
+    let charging_bare = tr(&lang, "charging_bare");
 
-    if let Some(tray) = app.tray_by_id("main-tray") {
-        let mut parts = vec![tr(&lang, "tooltip_main").to_string()];
-        if m.connected {
-            if let Some(mp) = m.percent {
-                let chg = if m.state.as_deref() == Some("charging") {
-                    charging_label
-                } else {
-                    ""
-                };
-                parts.push(format!("{mouse_label}: {mp}%{chg}"));
-            }
+    let mut main_tip = String::with_capacity(96);
+    main_tip.push_str(tr(&lang, "tooltip_main"));
+    let mouse_charging = m.state.as_deref() == Some("charging");
+    if m.connected {
+        if let Some(mp) = m.percent {
+            let chg = if mouse_charging { charging_label } else { "" };
+            let _ = write!(&mut main_tip, " | {mouse_label}: {mp}%{chg}");
         }
+    }
+    if let Some(hp) = h.percent {
+        let hname = h.device_name.as_deref().unwrap_or(headset_label);
+        let chg = if h.is_charging { charging_label } else { "" };
+        let _ = write!(&mut main_tip, " | {hname}: {hp}%{chg}");
+    } else if h.detected && h.is_charging {
+        let hname = h.device_name.as_deref().unwrap_or(headset_label);
+        let _ = write!(&mut main_tip, " | {hname}: ⚡ {charging_bare}");
+    }
+
+    let h_vis = show_tray_icons && h.percent.is_some();
+    let h_key = (h_vis, h.percent, h.is_charging);
+    let mut h_tip = String::with_capacity(64);
+    if h_vis {
         if let Some(hp) = h.percent {
             let hname = h.device_name.as_deref().unwrap_or(headset_label);
             let chg = if h.is_charging { charging_label } else { "" };
-            parts.push(format!("{hname}: {hp}%{chg}"));
+            let _ = write!(&mut h_tip, "{hname}: {hp}%{chg}");
         }
-        if let Err(e) = tray.set_tooltip(Some(&parts.join(" | "))) {
-            log::debug!("Failed to set main tray tooltip: {e}");
+    }
+
+    let m_vis = show_tray_icons && m.connected && m.percent.is_some();
+    let m_key = (m_vis, m.percent, mouse_charging);
+    let mut m_tip = String::with_capacity(48);
+    if m_vis {
+        if let Some(mp) = m.percent {
+            let chg = if mouse_charging { charging_label } else { "" };
+            let _ = write!(&mut m_tip, "{mouse_label}: {mp}%{chg}");
+        }
+    }
+
+    let mut cache_guard = menus
+        .as_ref()
+        .map(|m_handles| lock_unpoisoned(&m_handles.render_cache));
+
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let update_tip = cache_guard
+            .as_ref()
+            .map(|c| c.main_tooltip != main_tip)
+            .unwrap_or(true);
+        if update_tip {
+            if let Err(e) = tray.set_tooltip(Some(&main_tip)) {
+                log::debug!("Failed to set main tray tooltip: {e}");
+            } else if let Some(c) = cache_guard.as_mut() {
+                c.main_tooltip = main_tip;
+            }
         }
     }
 
     // Only show headset battery tray icon when a headset battery (BT or 2.4GHz USB HID) is detected
     if let Some(ht) = app.tray_by_id("headset-batt-tray") {
-        let vis = show_tray_icons && h.percent.is_some();
-        if let Err(e) = ht.set_visible(vis) {
-            log::debug!("Failed to set headset tray visibility: {e}");
+        let prev = cache_guard.as_ref().and_then(|c| c.headset_state);
+        let vis_changed = prev.map(|(v, _, _)| v != h_vis).unwrap_or(true);
+        let icon_changed = prev
+            .map(|(_, p, c)| p != h.percent || c != h.is_charging)
+            .unwrap_or(true);
+        let tip_changed = cache_guard
+            .as_ref()
+            .map(|c| c.headset_tooltip != h_tip)
+            .unwrap_or(true);
+
+        if vis_changed {
+            if let Err(e) = ht.set_visible(h_vis) {
+                log::debug!("Failed to set headset tray visibility: {e}");
+            }
         }
-        if vis {
-            if let Err(e) = ht.set_icon(Some(render_battery_tray_icon(h.percent, false))) {
-                log::debug!("Failed to set headset tray icon: {e}");
+        if h_vis {
+            if let Some(hp) = h.percent {
+                if vis_changed || icon_changed {
+                    if let Err(e) = ht.set_icon(Some(render_battery_badge(
+                        Some(hp),
+                        TrayDeviceKind::Headset,
+                    ))) {
+                        log::debug!("Failed to set headset tray icon: {e}");
+                    }
+                }
+                if tip_changed {
+                    if let Err(e) = ht.set_tooltip(Some(&h_tip)) {
+                        log::debug!("Failed to set headset tray tooltip: {e}");
+                    } else if let Some(c) = cache_guard.as_mut() {
+                        c.headset_tooltip = h_tip;
+                    }
+                }
             }
-            let chg = if h.is_charging { charging_label } else { "" };
-            let tip = format!(
-                "{}: {}%{chg}",
-                h.device_name.as_deref().unwrap_or(headset_label),
-                h.percent.unwrap_or(0)
-            );
-            if let Err(e) = ht.set_tooltip(Some(&tip)) {
-                log::debug!("Failed to set headset tray tooltip: {e}");
-            }
+        }
+        if let Some(c) = cache_guard.as_mut() {
+            c.headset_state = Some(h_key);
         }
     }
 
     // Only show mouse battery tray icon when a wireless battery-reporting mouse is connected
     if let Some(mt) = app.tray_by_id("mouse-batt-tray") {
-        let vis = show_tray_icons && m.connected && m.percent.is_some();
-        if let Err(e) = mt.set_visible(vis) {
-            log::debug!("Failed to set mouse tray visibility: {e}");
+        let prev = cache_guard.as_ref().and_then(|c| c.mouse_state);
+        let vis_changed = prev.map(|(v, _, _)| v != m_vis).unwrap_or(true);
+        let icon_changed = prev
+            .map(|(_, p, c)| p != m.percent || c != mouse_charging)
+            .unwrap_or(true);
+        let tip_changed = cache_guard
+            .as_ref()
+            .map(|c| c.mouse_tooltip != m_tip)
+            .unwrap_or(true);
+
+        if vis_changed {
+            if let Err(e) = mt.set_visible(m_vis) {
+                log::debug!("Failed to set mouse tray visibility: {e}");
+            }
         }
-        if vis {
-            if let Err(e) = mt.set_icon(Some(render_battery_tray_icon(m.percent, true))) {
-                log::debug!("Failed to set mouse tray icon: {e}");
+        if m_vis {
+            if let Some(mp) = m.percent {
+                if vis_changed || icon_changed {
+                    if let Err(e) =
+                        mt.set_icon(Some(render_battery_badge(Some(mp), TrayDeviceKind::Mouse)))
+                    {
+                        log::debug!("Failed to set mouse tray icon: {e}");
+                    }
+                }
+                if tip_changed {
+                    if let Err(e) = mt.set_tooltip(Some(&m_tip)) {
+                        log::debug!("Failed to set mouse tray tooltip: {e}");
+                    } else if let Some(c) = cache_guard.as_mut() {
+                        c.mouse_tooltip = m_tip;
+                    }
+                }
             }
-            let chg = if m.state.as_deref() == Some("charging") {
-                charging_label
-            } else {
-                ""
-            };
-            let tip = format!("{mouse_label}: {}%{chg}", m.percent.unwrap_or(0));
-            if let Err(e) = mt.set_tooltip(Some(&tip)) {
-                log::debug!("Failed to set mouse tray tooltip: {e}");
-            }
+        }
+        if let Some(c) = cache_guard.as_mut() {
+            c.mouse_state = Some(m_key);
         }
     }
 }
 
 pub fn run() {
     logging::init_logging();
-    log::info!("Starting DeviceHUB v{}", env!("CARGO_PKG_VERSION"));
+    log::info!("Starting DeviceHUB v{APP_VERSION}");
 
     // A2: Clean up stale OTA artifacts from previous updates
     backends::system::cleanup_ota_artifacts();
@@ -357,6 +448,7 @@ pub fn run() {
             config: Mutex::new(loaded_cfg),
             config_saver,
             dual_engine,
+            keyboard_apply_lock: Arc::new(Mutex::new(())),
             battery_summary: Arc::clone(&battery_summary),
             last_update_check: Mutex::new(None),
             hotkey_status: Mutex::new(Vec::new()),
@@ -499,6 +591,7 @@ pub fn run() {
                 quit: quit_i,
                 last_lang: Mutex::new(lang.to_string()),
                 last_checked: Mutex::new(initial_show_icons),
+                render_cache: Mutex::new(TrayRenderCache::default()),
             });
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
@@ -531,7 +624,7 @@ pub fn run() {
 
             // Native Windows Taskbar Tray Icon #2: Headset Battery % (hidden until battery detected)
             let h_tray = TrayIconBuilder::with_id("headset-batt-tray")
-                .icon(render_battery_tray_icon(None, false))
+                .icon(render_battery_badge(None, TrayDeviceKind::Headset))
                 .tooltip(tr(lang, "headset"))
                 .on_tray_icon_event(handle_tray_left_click)
                 .build(app)?;
@@ -541,7 +634,7 @@ pub fn run() {
 
             // Native Windows Taskbar Tray Icon #3: Mouse Battery % (hidden until wireless mouse battery detected)
             let m_tray = TrayIconBuilder::with_id("mouse-batt-tray")
-                .icon(render_battery_tray_icon(None, true))
+                .icon(render_battery_badge(None, TrayDeviceKind::Mouse))
                 .tooltip(tr(lang, "mouse"))
                 .on_tray_icon_event(handle_tray_left_click)
                 .build(app)?;
@@ -814,17 +907,21 @@ pub fn run() {
             commands::update_app_preferences,
             commands::get_presence,
             commands::open_logs_folder,
+            commands::get_windows_mouse_settings,
+            commands::apply_windows_mouse_settings,
+            commands::scan_connected_peripherals,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DeviceHUB");
 
-    // A4: Flush & shut down debounced ConfigSaver on exit so pending writes are never lost
+    // A4: Flush & shut down debounced ConfigSaver (and flush logs) on exit so pending writes are never lost
     app.run(|app_handle, event| match event {
         RunEvent::ExitRequested { .. } => {
             app_handle.state::<AppState>().flush_config();
         }
         RunEvent::Exit => {
             app_handle.state::<AppState>().shutdown_config();
+            logging::flush_logs();
         }
         _ => {}
     });

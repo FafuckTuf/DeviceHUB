@@ -1,6 +1,8 @@
 use crate::config::TufPowerFlags;
 use crate::traits::{RgbColor, RgbController, RgbEffect, RgbSpeed};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, Ordering};
+#[cfg(windows)]
+use std::sync::{Mutex, OnceLock};
 
 #[cfg(windows)]
 use std::ffi::c_void;
@@ -30,11 +32,32 @@ const POWER_AWAKE: u32 = 0x0C << 16;
 const POWER_SLEEP: u32 = 0x30 << 16;
 const POWER_SHUTDOWN: u32 = 0xC0 << 16;
 
-/// Serializes all `\\.\ATKACPI` IOCTL calls so background animations never race with user commands.
-static ACPI_LOCK: Mutex<()> = Mutex::new(());
+const MAX_ACPI_ARGS: usize = 24;
+const MAX_DEVICE_PARAMS: usize = 20;
+
+const KB_MODE_UNKNOWN: u8 = 0;
+const KB_MODE_PRIMARY: u8 = 1; // TUF_KB (0x0010_0056)
+const KB_MODE_FALLBACK: u8 = 2; // TUF_KB2 (0x0010_005A)
+
+/// Serializes all `\\.\ATKACPI` IOCTL calls and caches the persistent kernel handle
+/// so 24 FPS animations never pay `CreateFileW`/`CloseHandle` overhead per frame.
+#[cfg(windows)]
+static ACPI_LOCK: Mutex<Option<AcpiHandle>> = Mutex::new(None);
+
+/// Cached connectivity for the fixed motherboard `\\.\ATKACPI` interface.
+#[cfg(windows)]
+static ACPI_CONNECTED: OnceLock<bool> = OnceLock::new();
+
+/// Cached keyboard device method (`TUF_KB` vs `TUF_KB2`) to avoid extra IOCTLs per frame.
+static TUF_KB_MODE: AtomicU8 = AtomicU8::new(KB_MODE_UNKNOWN);
 
 #[cfg(windows)]
 struct AcpiHandle(HANDLE);
+
+// SAFETY: Windows kernel file handles (`HANDLE`) are process-wide and safe to send
+// across threads; all I/O through `AcpiHandle` is serialized by `ACPI_LOCK`.
+#[cfg(windows)]
+unsafe impl Send for AcpiHandle {}
 
 #[cfg(windows)]
 impl Drop for AcpiHandle {
@@ -88,27 +111,18 @@ impl AsusTufController {
     }
 
     #[cfg(windows)]
-    fn call_method(method_id: u32, args: &[u8]) -> Result<i32, String> {
-        let _guard = ACPI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let handle = Self::open_acpi()?;
-
-        let args_len = u32::try_from(args.len()).map_err(|_| "ACPI args too large".to_string())?;
-        let mut in_buf = Vec::with_capacity(8 + args.len());
-        in_buf.extend_from_slice(&method_id.to_le_bytes());
-        in_buf.extend_from_slice(&args_len.to_le_bytes());
-        in_buf.extend_from_slice(args);
-
+    fn ioctl_call(handle: HANDLE, in_buf: &[u8]) -> Result<i32, String> {
         let in_len =
             u32::try_from(in_buf.len()).map_err(|_| "ACPI buffer too large".to_string())?;
         let mut out_buf = [0u8; 16];
         let mut bytes_returned: u32 = 0;
 
-        // SAFETY: `handle.0` is valid for the duration of this call; `in_buf` and `out_buf`
+        // SAFETY: `handle` is valid for the duration of this call; `in_buf` and `out_buf`
         // are valid readable/writable buffers of `in_len` and `out_buf.len()` bytes respectively,
         // and `bytes_returned` is a valid mutable stack variable.
         let res = unsafe {
             DeviceIoControl(
-                handle.0,
+                handle,
                 CONTROL_CODE,
                 Some(in_buf.as_ptr() as *const c_void),
                 in_len,
@@ -128,6 +142,39 @@ impl AsusTufController {
         ]))
     }
 
+    #[cfg(windows)]
+    fn call_method(method_id: u32, args: &[u8]) -> Result<i32, String> {
+        if args.len() > MAX_ACPI_ARGS {
+            return Err("ACPI args too large".into());
+        }
+
+        let args_len = args.len() as u32;
+        let mut in_buf = [0u8; 8 + MAX_ACPI_ARGS];
+        in_buf[0..4].copy_from_slice(&method_id.to_le_bytes());
+        in_buf[4..8].copy_from_slice(&args_len.to_le_bytes());
+        in_buf[8..8 + args.len()].copy_from_slice(args);
+        let payload = &in_buf[..8 + args.len()];
+
+        let mut guard = ACPI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(Self::open_acpi()?);
+        }
+
+        let handle = guard.as_ref().expect("ACPI handle initialized above").0;
+        match Self::ioctl_call(handle, payload) {
+            Ok(val) => Ok(val),
+            Err(first_err) => {
+                // Drop stale handle and retry once with a fresh connection.
+                log::debug!("ATKACPI IOCTL failed ({first_err}); reopening handle and retrying");
+                *guard = None;
+                let fresh = Self::open_acpi()?;
+                let fresh_handle = fresh.0;
+                *guard = Some(fresh);
+                Self::ioctl_call(fresh_handle, payload)
+            }
+        }
+    }
+
     #[cfg(not(windows))]
     fn call_method(_method_id: u32, _args: &[u8]) -> Result<i32, String> {
         Err("ASUS ATKACPI is only supported on Windows".into())
@@ -141,10 +188,13 @@ impl AsusTufController {
     }
 
     fn device_set_bytes(device_id: u32, params: &[u8]) -> Result<i32, String> {
-        let mut args = Vec::with_capacity(4 + params.len());
-        args.extend_from_slice(&device_id.to_le_bytes());
-        args.extend_from_slice(params);
-        Self::call_method(DEVS, &args)
+        if params.len() > MAX_DEVICE_PARAMS {
+            return Err("ACPI device params too large".into());
+        }
+        let mut args = [0u8; 4 + MAX_DEVICE_PARAMS];
+        args[0..4].copy_from_slice(&device_id.to_le_bytes());
+        args[4..4 + params.len()].copy_from_slice(params);
+        Self::call_method(DEVS, &args[..4 + params.len()])
     }
 
     /// Sets TUF keyboard backlight brightness (0 = Off, 1 = Low, 2 = Medium, 3 = High).
@@ -171,12 +221,35 @@ impl AsusTufController {
             speed.as_tuf_byte(),
         ];
 
-        let result = Self::device_set_bytes(TUF_KB, &payload)?;
-        if result != 1 {
-            payload[0] = 0xB3;
-            let _ = Self::device_set_bytes(TUF_KB2, &payload);
-            payload[0] = 0xB4;
-            Self::device_set_bytes(TUF_KB2, &payload)?;
+        match TUF_KB_MODE.load(Ordering::Relaxed) {
+            KB_MODE_PRIMARY => {
+                let result = Self::device_set_bytes(TUF_KB, &payload)?;
+                if result != 1 {
+                    TUF_KB_MODE.store(KB_MODE_FALLBACK, Ordering::Relaxed);
+                    payload[0] = 0xB3;
+                    let _ = Self::device_set_bytes(TUF_KB2, &payload);
+                    payload[0] = 0xB4;
+                    Self::device_set_bytes(TUF_KB2, &payload)?;
+                }
+            }
+            KB_MODE_FALLBACK => {
+                payload[0] = 0xB3;
+                let _ = Self::device_set_bytes(TUF_KB2, &payload);
+                payload[0] = 0xB4;
+                Self::device_set_bytes(TUF_KB2, &payload)?;
+            }
+            _ => {
+                let result = Self::device_set_bytes(TUF_KB, &payload)?;
+                if result == 1 {
+                    TUF_KB_MODE.store(KB_MODE_PRIMARY, Ordering::Relaxed);
+                } else {
+                    TUF_KB_MODE.store(KB_MODE_FALLBACK, Ordering::Relaxed);
+                    payload[0] = 0xB3;
+                    let _ = Self::device_set_bytes(TUF_KB2, &payload);
+                    payload[0] = 0xB4;
+                    Self::device_set_bytes(TUF_KB2, &payload)?;
+                }
+            }
         }
         Ok(())
     }
@@ -213,7 +286,19 @@ impl RgbController for AsusTufController {
     fn is_connected(&self) -> bool {
         #[cfg(windows)]
         {
-            Self::open_acpi().is_ok()
+            *ACPI_CONNECTED.get_or_init(|| {
+                let mut guard = ACPI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.is_some() {
+                    return true;
+                }
+                match Self::open_acpi() {
+                    Ok(handle) => {
+                        *guard = Some(handle);
+                        true
+                    }
+                    Err(_) => false,
+                }
+            })
         }
         #[cfg(not(windows))]
         {

@@ -9,6 +9,7 @@
 //! and I/O directly. Every `read_timeout` is capped at [`HID_READ_TIMEOUT_MS`] (300 ms)
 //! so background polling never hangs when a dongle is plugged in while the headset is off.
 
+use crate::backends::battery;
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::ffi::CString;
 use std::sync::Mutex;
@@ -22,7 +23,8 @@ pub const HID_READ_TIMEOUT_MS: i32 = 300;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsbHeadsetBattery {
     pub device_name: String,
-    pub percent: u8,
+    /// Battery percentage (`0..=100`), or `None` when the device is charging and omits a percentage.
+    pub percent: Option<u8>,
     pub charging: bool,
     pub vendor_family: &'static str,
 }
@@ -1650,6 +1652,7 @@ pub const RAZER_REPORT_ID: u8 = 0x02;
 pub const RAZER_FRAME_OUT: u8 = 0x80;
 pub const RAZER_ACK_OK: u8 = 0x4F;
 pub const RAZER_PAYLOAD_OFFSET: usize = 5;
+const RAZER_MAX_PAYLOAD: usize = RAZER_REPORT_SIZE - RAZER_PAYLOAD_OFFSET;
 pub const RAZER_REPLY_TYPE: usize = 12;
 pub const RAZER_REPLY_SEQUENCE: usize = 13;
 pub const RAZER_REPLY_STATUS: usize = 14;
@@ -1687,13 +1690,16 @@ pub fn razer_crc16(data: &[u8]) -> u16 {
 
 /// Wraps a Razer Airoha payload into a 64-byte CRC-protected output report.
 pub fn build_razer_frame(payload: &[u8]) -> [u8; RAZER_REPORT_SIZE] {
+    assert!(
+        payload.len() <= RAZER_MAX_PAYLOAD,
+        "Razer payload length {} exceeds max {RAZER_MAX_PAYLOAD}",
+        payload.len()
+    );
     let mut frame = [0u8; RAZER_REPORT_SIZE];
-    let copy_len = payload.len().min(RAZER_REPORT_SIZE - RAZER_PAYLOAD_OFFSET);
     frame[0] = RAZER_REPORT_ID;
     frame[1] = RAZER_FRAME_OUT;
-    frame[2] = copy_len as u8;
-    frame[RAZER_PAYLOAD_OFFSET..RAZER_PAYLOAD_OFFSET + copy_len]
-        .copy_from_slice(&payload[..copy_len]);
+    frame[2] = payload.len() as u8;
+    frame[RAZER_PAYLOAD_OFFSET..RAZER_PAYLOAD_OFFSET + payload.len()].copy_from_slice(payload);
     let crc = razer_crc16(&frame);
     frame[3] = (crc & 0xFF) as u8;
     frame[4] = (crc >> 8) as u8;
@@ -1745,34 +1751,14 @@ pub fn parse_razer_battery(
 // Name matching & standard HID Battery System filtering
 // ============================================================================
 
-fn score_headset_name(device_name: &str, preferred_audio_name: Option<&str>) -> i32 {
-    let Some(pref_raw) = preferred_audio_name else {
-        return 0;
-    };
-    let pref = pref_raw.trim().to_lowercase();
-    let clean = device_name.trim().to_lowercase();
-    if pref.len() < 2 || clean.len() < 2 {
-        return 0;
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    if needle.len() > haystack.len() {
+        return false;
     }
-    if pref.contains(&clean) || clean.contains(&pref) {
-        return 100;
-    }
-    let pref_tokens: Vec<&str> = pref
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|t| t.len() >= 3)
-        .collect();
-    if pref_tokens.is_empty() {
-        return 0;
-    }
-    let matches = clean
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|t| t.len() >= 3 && pref_tokens.contains(t))
-        .count();
-    if matches > 0 {
-        60 + (matches.min(4) as i32) * 5
-    } else {
-        0
-    }
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 fn is_standard_hid_audio_candidate(info: &DeviceInfo, preferred_audio_name: Option<&str>) -> bool {
@@ -1780,13 +1766,15 @@ fn is_standard_hid_audio_candidate(info: &DeviceInfo, preferred_audio_name: Opti
     if up != USAGE_PAGE_POWER_DEVICE && up != USAGE_PAGE_BATTERY_SYSTEM {
         return false;
     }
+    if info.usage() != USAGE_BATTERY_STRENGTH {
+        return false;
+    }
     // Skip VID/PID pairs already covered by a dedicated vendor protocol.
     if lookup_headset(info.vendor_id(), info.product_id()).is_some() {
         return false;
     }
-    let product = info.product_string().unwrap_or("").to_lowercase();
-    let mfg = info.manufacturer_string().unwrap_or("").to_lowercase();
-    let combined = format!("{mfg} {product}");
+    let product = info.product_string().unwrap_or("");
+    let mfg = info.manufacturer_string().unwrap_or("");
 
     const EXCLUDE: &[&str] = &[
         "ups",
@@ -1799,11 +1787,17 @@ fn is_standard_hid_audio_candidate(info: &DeviceInfo, preferred_audio_name: Opti
         "gamepad",
         "controller",
     ];
-    if EXCLUDE.iter().any(|k| combined.contains(k)) {
+    if EXCLUDE
+        .iter()
+        .any(|k| contains_ascii_ci(product, k) || contains_ascii_ci(mfg, k))
+    {
         return false;
     }
 
-    if score_headset_name(combined.trim(), preferred_audio_name) >= 60 {
+    if !product.is_empty() && battery::score_name_match(product, preferred_audio_name) >= 60 {
+        return true;
+    }
+    if !mfg.is_empty() && battery::score_name_match(mfg, preferred_audio_name) >= 60 {
         return true;
     }
 
@@ -1833,7 +1827,9 @@ fn is_standard_hid_audio_candidate(info: &DeviceInfo, preferred_audio_name: Opti
         "g935",
         "nova",
     ];
-    AUDIO_KEYWORDS.iter().any(|k| combined.contains(k))
+    AUDIO_KEYWORDS
+        .iter()
+        .any(|k| contains_ascii_ci(product, k) || contains_ascii_ci(mfg, k))
 }
 
 fn matches_collection(info: &DeviceInfo, spec: &HeadsetSpec) -> bool {
@@ -1859,27 +1855,32 @@ fn matches_collection(info: &DeviceInfo, spec: &HeadsetSpec) -> bool {
 // Cached HidApi & Razer mode-switch cache
 // ============================================================================
 
+#[derive(Clone, Copy)]
+struct RazerState {
+    seq: u8,
+    last: Option<(Instant, u16, Option<u8>, bool)>,
+}
+
 struct UsbHeadsetHidCache {
     api: HidApi,
-    razer_seq: u8,
-    razer_last: Option<(Instant, u16, Option<u8>, bool)>,
+    razer: RazerState,
+    preferred_path: Option<(CString, u16, u16)>,
+    preferred_std_name: Option<String>,
 }
 
 static HID_CACHE: Mutex<Option<UsbHeadsetHidCache>> = Mutex::new(None);
 const RAZER_CACHE_TTL: Duration = Duration::from_secs(60);
 
-fn with_hid_cache<T, F>(f: F) -> Option<T>
-where
-    F: FnOnce(&mut UsbHeadsetHidCache) -> Option<T>,
-{
+fn lock_hid_cache() -> Option<std::sync::MutexGuard<'static, Option<UsbHeadsetHidCache>>> {
     let mut guard = HID_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_none() {
         match HidApi::new() {
             Ok(api) => {
                 *guard = Some(UsbHeadsetHidCache {
                     api,
-                    razer_seq: 1,
-                    razer_last: None,
+                    razer: RazerState { seq: 1, last: None },
+                    preferred_path: None,
+                    preferred_std_name: None,
                 });
             }
             Err(e) => {
@@ -1888,18 +1889,14 @@ where
             }
         }
     }
-    let cache = guard.as_mut()?;
-    if let Err(e) = cache.api.refresh_devices() {
-        log::debug!("usb_headset: refresh_devices failed: {e}");
-    }
-    f(cache)
+    Some(guard)
 }
 
 // ============================================================================
 // HID transport helpers (all reads capped at HID_READ_TIMEOUT_MS)
 // ============================================================================
 
-fn read_exact_timeout(dev: &HidDevice, buf: &mut [u8]) -> Option<usize> {
+fn read_with_timeout(dev: &HidDevice, buf: &mut [u8]) -> Option<usize> {
     match dev.read_timeout(buf, HID_READ_TIMEOUT_MS) {
         Ok(0) => None,
         Ok(n) => Some(n),
@@ -1917,7 +1914,7 @@ fn query_steelseries_nova_status(dev: &HidDevice) -> Option<Vec<u8>> {
         return None;
     }
     let mut buf = [0u8; 128];
-    let n = read_exact_timeout(dev, &mut buf)?;
+    let n = read_with_timeout(dev, &mut buf)?;
     Some(buf[..n].to_vec())
 }
 
@@ -1928,7 +1925,7 @@ fn query_logitech_hidpp(dev: &HidDevice, cmd: [u8; 2], cal: &[CalibrationPoint])
         return BatteryParse::Invalid;
     }
     let mut resp = [0u8; 7];
-    let Some(n) = read_exact_timeout(dev, &mut resp) else {
+    let Some(n) = read_with_timeout(dev, &mut resp) else {
         return BatteryParse::Offline;
     };
     parse_logitech_hidpp_battery(&resp[..n], cal)
@@ -1942,7 +1939,7 @@ fn query_logitech_gpro_x2(dev: &HidDevice) -> BatteryParse {
     }
     for _ in 0..4 {
         let mut resp = [0u8; LOGITECH_GPRO_X2_PACKET_SIZE];
-        let Some(n) = read_exact_timeout(dev, &mut resp) else {
+        let Some(n) = read_with_timeout(dev, &mut resp) else {
             return BatteryParse::Offline;
         };
         let slice = &resp[..n];
@@ -1990,7 +1987,7 @@ fn query_logitech_astro_a50(dev: &HidDevice) -> BatteryParse {
     }
     for _ in 0..8 {
         let mut resp = [0u8; 64];
-        let Some(n) = read_exact_timeout(dev, &mut resp) else {
+        let Some(n) = read_with_timeout(dev, &mut resp) else {
             return BatteryParse::Offline;
         };
         let parsed = parse_logitech_astro_a50_battery(&resp[..n]);
@@ -2009,7 +2006,7 @@ fn query_hyperx_cloud2_hp_cmd(dev: &HidDevice, cmd: u8) -> Option<[u8; 20]> {
     }
     thread::sleep(Duration::from_millis(100));
     let mut resp = [0u8; 20];
-    let n = read_exact_timeout(dev, &mut resp)?;
+    let n = read_with_timeout(dev, &mut resp)?;
     if n == 20 {
         Some(resp)
     } else {
@@ -2029,7 +2026,7 @@ fn query_hyperx_cloud2_kingston_cmd(dev: &HidDevice, cmd: u8) -> Option<Vec<u8>>
     }
     thread::sleep(Duration::from_millis(100));
     let mut resp = [0u8; 64];
-    let n = read_exact_timeout(dev, &mut resp)?;
+    let n = read_with_timeout(dev, &mut resp)?;
     Some(resp[..n].to_vec())
 }
 
@@ -2040,7 +2037,7 @@ fn query_hyperx_alpha_cmd(dev: &HidDevice, cmd: u8) -> Option<[u8; 31]> {
         return None;
     }
     let mut resp = [0u8; 31];
-    let n = read_exact_timeout(dev, &mut resp)?;
+    let n = read_with_timeout(dev, &mut resp)?;
     if n >= 4 {
         Some(resp)
     } else {
@@ -2056,7 +2053,7 @@ fn query_corsair_void(dev: &HidDevice) -> BatteryParse {
     }
     for _ in 0..5 {
         let mut resp = [0u8; 5];
-        let Some(n) = read_exact_timeout(dev, &mut resp) else {
+        let Some(n) = read_with_timeout(dev, &mut resp) else {
             return BatteryParse::Offline;
         };
         if n >= 5 && resp[0] == 0x64 {
@@ -2081,7 +2078,7 @@ fn corsair_bragi_read_property(dev: &HidDevice, target: u8, prop: u8) -> Option<
     }
     for _ in 0..8 {
         let mut resp = [0u8; 64];
-        let n = read_exact_timeout(dev, &mut resp)?;
+        let n = read_with_timeout(dev, &mut resp)?;
         if let Some(val) = parse_corsair_bragi_u32_reply(&resp[..n], target) {
             return Some(val);
         }
@@ -2115,6 +2112,10 @@ fn razer_command(
     body: &[u8],
     custom_id: Option<u8>,
 ) -> Option<Vec<u8>> {
+    let header_len = if cmd_type == RAZER_TYPE_OTA { 6 } else { 5 };
+    if body.len() > RAZER_MAX_PAYLOAD - header_len {
+        return None;
+    }
     *seq = (*seq % 127) + 1;
     let cur_seq = *seq;
     let expect = 0x80 | cur_seq;
@@ -2155,7 +2156,7 @@ fn razer_command(
         let Ok(n) = dev.read_timeout(&mut reply, remaining_ms) else {
             return None;
         };
-        if n == 0 {
+        if n < 2 {
             continue;
         }
         let end = n.min(2 + usize::from(reply[1]));
@@ -2284,18 +2285,14 @@ fn query_razer_blackshark_v2_pro_ps(
     parse_razer_battery(mv, custom_pct, charging)
 }
 
-fn query_protocol(
-    dev: &HidDevice,
-    spec: &HeadsetSpec,
-    cache: &mut UsbHeadsetHidCache,
-) -> BatteryParse {
+fn query_protocol(dev: &HidDevice, spec: &HeadsetSpec, razer: &mut RazerState) -> BatteryParse {
     match spec.protocol {
         HeadsetProtocol::SteelSeriesArctis1 => {
             if dev.write(&[0x06, 0x12]).is_err() {
                 return BatteryParse::Invalid;
             }
             let mut resp = [0u8; 8];
-            let Some(n) = read_exact_timeout(dev, &mut resp) else {
+            let Some(n) = read_with_timeout(dev, &mut resp) else {
                 return BatteryParse::Offline;
             };
             parse_steelseries_arctis_1(&resp[..n])
@@ -2305,7 +2302,7 @@ fn query_protocol(
                 return BatteryParse::Invalid;
             }
             let mut resp = [0u8; 8];
-            let Some(n) = read_exact_timeout(dev, &mut resp) else {
+            let Some(n) = read_with_timeout(dev, &mut resp) else {
                 return BatteryParse::Offline;
             };
             parse_steelseries_arctis_7(&resp[..n])
@@ -2321,7 +2318,7 @@ fn query_protocol(
                 return BatteryParse::Invalid;
             }
             let mut resp = [0u8; 12];
-            let Some(n) = read_exact_timeout(dev, &mut resp) else {
+            let Some(n) = read_with_timeout(dev, &mut resp) else {
                 return BatteryParse::Offline;
             };
             parse_steelseries_arctis_9(&resp[..n])
@@ -2332,7 +2329,7 @@ fn query_protocol(
                 return BatteryParse::Invalid;
             }
             let mut status_resp = [0u8; 2];
-            let Some(sn) = read_exact_timeout(dev, &mut status_resp) else {
+            let Some(sn) = read_with_timeout(dev, &mut status_resp) else {
                 return BatteryParse::Offline;
             };
             if status_resp[0] == 0x02 {
@@ -2343,7 +2340,7 @@ fn query_protocol(
                 return BatteryParse::Invalid;
             }
             let mut bat_resp = [0u8; 1];
-            let Some(bn) = read_exact_timeout(dev, &mut bat_resp) else {
+            let Some(bn) = read_with_timeout(dev, &mut bat_resp) else {
                 return BatteryParse::Offline;
             };
             parse_steelseries_arctis_pro_wireless(&status_resp[..sn], &bat_resp[..bn])
@@ -2372,7 +2369,7 @@ fn query_protocol(
                 return BatteryParse::Invalid;
             }
             let mut resp = [0u8; 128];
-            let Some(n) = read_exact_timeout(dev, &mut resp) else {
+            let Some(n) = read_with_timeout(dev, &mut resp) else {
                 return BatteryParse::Offline;
             };
             parse_steelseries_nova_pro_wireless(&resp[..n])
@@ -2392,7 +2389,7 @@ fn query_protocol(
                 return BatteryParse::Invalid;
             }
             let mut resp = [0u8; 20];
-            let Some(n) = read_exact_timeout(dev, &mut resp) else {
+            let Some(n) = read_with_timeout(dev, &mut resp) else {
                 return BatteryParse::Offline;
             };
             parse_hyperx_cloud_flight(&resp[..n])
@@ -2434,8 +2431,17 @@ fn query_protocol(
         HeadsetProtocol::CorsairVoid => query_corsair_void(dev),
         HeadsetProtocol::CorsairVirtuosoXt => query_corsair_virtuoso(dev, spec.pid),
         HeadsetProtocol::RazerBlackSharkV2ProPs => {
-            query_razer_blackshark_v2_pro_ps(dev, &mut cache.razer_seq, &mut cache.razer_last)
+            query_razer_blackshark_v2_pro_ps(dev, &mut razer.seq, &mut razer.last)
         }
+    }
+}
+
+fn parse_standard_hid_battery_report(buf: &[u8], expected_report_id: u8) -> Option<u8> {
+    if buf.len() >= 2 && (expected_report_id == 0 || buf[0] == expected_report_id) && buf[1] <= 100
+    {
+        Some(buf[1])
+    } else {
+        None
     }
 }
 
@@ -2445,15 +2451,15 @@ fn query_standard_hid_battery(dev: &HidDevice) -> Option<u8> {
         let mut buf = [0u8; 8];
         buf[0] = report_id;
         if let Ok(n) = dev.get_feature_report(&mut buf) {
-            if n >= 2 && buf[1] > 0 && buf[1] <= 100 {
-                return Some(buf[1]);
+            if let Some(pct) = parse_standard_hid_battery_report(&buf[..n], report_id) {
+                return Some(pct);
             }
         }
     }
     let mut input = [0u8; 8];
     if let Ok(n) = dev.read_timeout(&mut input, 100) {
-        if n >= 2 && input[1] > 0 && input[1] <= 100 {
-            return Some(input[1]);
+        if let Some(pct) = parse_standard_hid_battery_report(&input[..n], 0) {
+            return Some(pct);
         }
     }
     None
@@ -2461,20 +2467,99 @@ fn query_standard_hid_battery(dev: &HidDevice) -> Option<u8> {
 
 /// Scans connected 2.4 GHz USB HID wireless headsets and returns the best active reading.
 ///
-/// When multiple supported dongles are attached, prefers one whose name matches
-/// `preferred_audio_name`; otherwise returns the first awake headset reporting `0..=100%`.
-/// Dongles with powered-off headsets return `None` cleanly without hanging or crashing.
+/// Uses a cached dongle path on steady-state polls and always drops the `HID_CACHE` mutex
+/// before performing multi-100ms HID I/O so other callers never stall.
 pub fn read_usb_headset_battery(preferred_audio_name: Option<&str>) -> Option<UsbHeadsetBattery> {
-    with_hid_cache(|cache| {
-        struct VendorCandidate {
-            score: i32,
-            path: CString,
-            spec: &'static HeadsetSpec,
+    // 1) Fast path: open the cached dongle directly without full refresh_devices().
+    let cached_attempt = {
+        let mut guard = lock_hid_cache()?;
+        let cache = guard.as_mut()?;
+        cache.preferred_path.clone().and_then(|(path, vid, pid)| {
+            let spec = lookup_headset(vid, pid);
+            let cached_name = spec.map(|s| s.name).or(cache.preferred_std_name.as_deref());
+            let name_matches = preferred_audio_name.is_none()
+                || cached_name
+                    .is_some_and(|n| battery::score_name_match(n, preferred_audio_name) >= 60);
+            if !name_matches {
+                return None;
+            }
+            match cache.api.open_path(&path) {
+                Ok(dev) => Some((dev, spec, cache.razer, cache.preferred_std_name.clone())),
+                Err(e) => {
+                    log::debug!("usb_headset: cached path open failed ({e}); re-scanning");
+                    cache.preferred_path = None;
+                    cache.preferred_std_name = None;
+                    None
+                }
+            }
+        })
+    };
+
+    if let Some((dev, spec_opt, mut razer_state, std_name)) = cached_attempt {
+        if let Some(spec) = spec_opt {
+            let parsed = query_protocol(&dev, spec, &mut razer_state);
+            if let Some(mut guard) = lock_hid_cache() {
+                if let Some(cache) = guard.as_mut() {
+                    cache.razer = razer_state;
+                    if matches!(parsed, BatteryParse::Offline | BatteryParse::Invalid) {
+                        cache.preferred_path = None;
+                        cache.preferred_std_name = None;
+                    }
+                }
+            }
+            match parsed {
+                BatteryParse::Available { percent, charging } if percent <= 100 => {
+                    return Some(UsbHeadsetBattery {
+                        device_name: spec.name.to_string(),
+                        percent: Some(percent),
+                        charging,
+                        vendor_family: spec.vendor_family,
+                    });
+                }
+                BatteryParse::ChargingUnknownPercent => {
+                    return Some(UsbHeadsetBattery {
+                        device_name: spec.name.to_string(),
+                        percent: None,
+                        charging: true,
+                        vendor_family: spec.vendor_family,
+                    });
+                }
+                BatteryParse::Offline | BatteryParse::Invalid | BatteryParse::Available { .. } => {}
+            }
+        } else if let Some(percent) = query_standard_hid_battery(&dev) {
+            return Some(UsbHeadsetBattery {
+                device_name: std_name.unwrap_or_else(|| "USB HID Headset".to_string()),
+                percent: Some(percent),
+                charging: false,
+                vendor_family: "USB HID",
+            });
+        } else if let Some(mut guard) = lock_hid_cache() {
+            if let Some(cache) = guard.as_mut() {
+                cache.preferred_path = None;
+                cache.preferred_std_name = None;
+            }
         }
-        struct StdCandidate {
-            score: i32,
-            path: CString,
-            name: String,
+    }
+
+    // 2) Full scan path: refresh devices and collect sorted candidates, then drop lock before I/O.
+    struct VendorCandidate {
+        score: i32,
+        path: CString,
+        spec: &'static HeadsetSpec,
+    }
+    struct StdCandidate {
+        score: i32,
+        path: CString,
+        vid: u16,
+        pid: u16,
+        name: String,
+    }
+
+    let (mut vendor_candidates, mut std_candidates) = {
+        let mut guard = lock_hid_cache()?;
+        let cache = guard.as_mut()?;
+        if let Err(e) = cache.api.refresh_devices() {
+            log::debug!("usb_headset: refresh_devices failed: {e}");
         }
 
         let mut vendor_candidates: Vec<VendorCandidate> = Vec::new();
@@ -2489,8 +2574,9 @@ pub fn read_usb_headset_battery(preferred_audio_name: Option<&str>) -> Option<Us
                     .product_string()
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(spec.name);
-                let score = score_headset_name(spec.name, preferred_audio_name)
-                    .max(score_headset_name(display_name, preferred_audio_name));
+                let score = battery::score_name_match(spec.name, preferred_audio_name).max(
+                    battery::score_name_match(display_name, preferred_audio_name),
+                );
                 vendor_candidates.push(VendorCandidate {
                     score,
                     path: info.path().to_owned(),
@@ -2503,72 +2589,112 @@ pub fn read_usb_headset_battery(preferred_audio_name: Option<&str>) -> Option<Us
                     .unwrap_or("USB HID Headset")
                     .trim()
                     .to_string();
-                let mut score = score_headset_name(&name, preferred_audio_name);
+                let mut score = battery::score_name_match(&name, preferred_audio_name);
                 if info.usage() == USAGE_BATTERY_STRENGTH {
                     score += 20;
                 }
                 std_candidates.push(StdCandidate {
                     score,
                     path: info.path().to_owned(),
+                    vid: info.vendor_id(),
+                    pid: info.product_id(),
                     name,
                 });
             }
         }
+        (vendor_candidates, std_candidates)
+    };
 
-        vendor_candidates.sort_by_key(|a| std::cmp::Reverse(a.score));
-        std_candidates.sort_by_key(|a| std::cmp::Reverse(a.score));
+    vendor_candidates.sort_by_key(|a| std::cmp::Reverse(a.score));
+    std_candidates.sort_by_key(|a| std::cmp::Reverse(a.score));
 
-        for cand in vendor_candidates {
-            let dev = match cache.api.open_path(&cand.path) {
-                Ok(d) => d,
+    for cand in vendor_candidates {
+        let opened = {
+            let mut guard = lock_hid_cache()?;
+            let cache = guard.as_mut()?;
+            match cache.api.open_path(&cand.path) {
+                Ok(dev) => Some((dev, cache.razer)),
                 Err(e) => {
                     log::debug!("usb_headset: failed to open {}: {e}", cand.spec.name);
-                    continue;
+                    None
                 }
-            };
-            match query_protocol(&dev, cand.spec, cache) {
-                BatteryParse::Available { percent, charging } if percent <= 100 => {
-                    return Some(UsbHeadsetBattery {
-                        device_name: cand.spec.name.to_string(),
-                        percent,
-                        charging,
-                        vendor_family: cand.spec.vendor_family,
-                    });
-                }
-                BatteryParse::Offline => {
-                    log::debug!("usb_headset: {} appears offline/asleep", cand.spec.name);
-                }
-                BatteryParse::ChargingUnknownPercent => {
-                    log::debug!(
-                        "usb_headset: {} is charging (protocol omits percentage)",
-                        cand.spec.name
-                    );
-                }
-                BatteryParse::Invalid | BatteryParse::Available { .. } => {
-                    log::debug!(
-                        "usb_headset: {} returned invalid battery packet",
-                        cand.spec.name
-                    );
+            }
+        };
+        let Some((dev, mut razer_state)) = opened else {
+            continue;
+        };
+
+        let parsed = query_protocol(&dev, cand.spec, &mut razer_state);
+        let hit = matches!(
+            parsed,
+            BatteryParse::Available { percent, .. } if percent <= 100
+        ) || matches!(parsed, BatteryParse::ChargingUnknownPercent);
+
+        if let Some(mut guard) = lock_hid_cache() {
+            if let Some(cache) = guard.as_mut() {
+                cache.razer = razer_state;
+                if hit {
+                    cache.preferred_path = Some((cand.path.clone(), cand.spec.vid, cand.spec.pid));
+                    cache.preferred_std_name = None;
                 }
             }
         }
 
-        for cand in std_candidates {
-            let Ok(dev) = cache.api.open_path(&cand.path) else {
-                continue;
-            };
-            if let Some(percent) = query_standard_hid_battery(&dev) {
+        match parsed {
+            BatteryParse::Available { percent, charging } if percent <= 100 => {
                 return Some(UsbHeadsetBattery {
-                    device_name: cand.name,
-                    percent,
-                    charging: false,
-                    vendor_family: "USB HID",
+                    device_name: cand.spec.name.to_string(),
+                    percent: Some(percent),
+                    charging,
+                    vendor_family: cand.spec.vendor_family,
                 });
             }
+            BatteryParse::ChargingUnknownPercent => {
+                return Some(UsbHeadsetBattery {
+                    device_name: cand.spec.name.to_string(),
+                    percent: None,
+                    charging: true,
+                    vendor_family: cand.spec.vendor_family,
+                });
+            }
+            BatteryParse::Offline => {
+                log::debug!("usb_headset: {} appears offline/asleep", cand.spec.name);
+            }
+            BatteryParse::Invalid | BatteryParse::Available { .. } => {
+                log::debug!(
+                    "usb_headset: {} returned invalid battery packet",
+                    cand.spec.name
+                );
+            }
         }
+    }
 
-        None
-    })
+    for cand in std_candidates {
+        let dev = {
+            let mut guard = lock_hid_cache()?;
+            let cache = guard.as_mut()?;
+            match cache.api.open_path(&cand.path) {
+                Ok(d) => d,
+                Err(_) => continue,
+            }
+        };
+        if let Some(percent) = query_standard_hid_battery(&dev) {
+            if let Some(mut guard) = lock_hid_cache() {
+                if let Some(cache) = guard.as_mut() {
+                    cache.preferred_path = Some((cand.path, cand.vid, cand.pid));
+                    cache.preferred_std_name = Some(cand.name.clone());
+                }
+            }
+            return Some(UsbHeadsetBattery {
+                device_name: cand.name,
+                percent: Some(percent),
+                charging: false,
+                vendor_family: "USB HID",
+            });
+        }
+    }
+
+    None
 }
 
 #[cfg(test)]
@@ -3115,5 +3241,35 @@ mod tests {
 
         let ota = build_razer_command_frame(RAZER_TYPE_OTA, 8, &[RAZER_GET_BATTERY]);
         assert_eq!(&ota[5..12], &[0x50, 0x41, 0x06, 8, 1, 0, 0x31]);
+    }
+
+    #[test]
+    #[should_panic(expected = "exceeds max")]
+    fn razer_frame_rejects_oversized_payload() {
+        let _ = build_razer_frame(&[0u8; RAZER_MAX_PAYLOAD + 1]);
+    }
+
+    #[test]
+    fn standard_hid_battery_allows_zero_and_validates_report_id() {
+        assert_eq!(parse_standard_hid_battery_report(&[0x00, 0], 0), Some(0));
+        assert_eq!(
+            parse_standard_hid_battery_report(&[0x00, 100], 0),
+            Some(100)
+        );
+        assert_eq!(parse_standard_hid_battery_report(&[0x00, 101], 0), None);
+        assert_eq!(
+            parse_standard_hid_battery_report(&[0x01, 42], 0x01),
+            Some(42)
+        );
+        assert_eq!(parse_standard_hid_battery_report(&[0x02, 42], 0x01), None);
+        assert_eq!(parse_standard_hid_battery_report(&[0x01], 0x01), None);
+    }
+
+    #[test]
+    fn ascii_ci_substring_matching_has_no_alloc() {
+        assert!(contains_ascii_ci("SteelSeries Arctis Nova 7", "arctis"));
+        assert!(contains_ascii_ci("HYPERX CLOUD II", "cloud"));
+        assert!(!contains_ascii_ci("Logitech G502", "headset"));
+        assert!(!contains_ascii_ci("Hi", "headset"));
     }
 }

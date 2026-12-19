@@ -128,6 +128,16 @@ pub fn build_backlight_write_report(level: u8) -> [u8; REPORT_LEN] {
     payload
 }
 
+/// Validates a Bloody Feature Report `0x07` backlight read response header and level.
+fn parse_brightness_response(resp: &[u8]) -> Option<u8> {
+    if resp.len() > 8 && resp[0] == A4TECH_REPORT_ID && resp[1] == BACKLIGHT_OPCODE && resp[8] <= 3
+    {
+        Some(resp[8])
+    } else {
+        None
+    }
+}
+
 /// Native USB HID controller for A4Tech Bloody mice (`VID 0x09DA` — A80, A70, A90, A60, V-series, R-series, AL9, J95S, etc.).
 /// Communicates using 72-byte Feature Report `0x07` (`BACKLIGHT_OPCODE = 0x11`).
 pub struct BloodyController;
@@ -147,8 +157,8 @@ impl BloodyController {
         if dev.send_feature_report(req).is_ok() {
             let mut resp = [0u8; REPORT_LEN];
             resp[0] = A4TECH_REPORT_ID;
-            if dev.get_feature_report(&mut resp).is_ok() && resp[8] <= 3 {
-                return Some(resp[8]);
+            if let Ok(n) = dev.get_feature_report(&mut resp) {
+                return parse_brightness_response(&resp[..n]);
             }
         }
         None
@@ -359,5 +369,39 @@ mod tests {
         assert!(!status.connected);
         assert_eq!(status.model, "A4Tech Bloody");
         assert!(status.brightness.is_none());
+    }
+
+    #[test]
+    fn brightness_response_rejects_zero_filled_and_invalid_headers() {
+        // Zero-filled report must be rejected (never cached as a valid feature collection).
+        let zeros = [0u8; REPORT_LEN];
+        assert_eq!(parse_brightness_response(&zeros), None);
+
+        // Pre-filled report ID with zero opcode must also be rejected.
+        let mut only_rid = [0u8; REPORT_LEN];
+        only_rid[0] = A4TECH_REPORT_ID;
+        assert_eq!(parse_brightness_response(&only_rid), None);
+
+        // Wrong opcode or out-of-range brightness level must be rejected.
+        let mut bad_op = [0u8; REPORT_LEN];
+        bad_op[0] = A4TECH_REPORT_ID;
+        bad_op[1] = 0x22;
+        assert_eq!(parse_brightness_response(&bad_op), None);
+
+        let mut bad_level = [0u8; REPORT_LEN];
+        bad_level[0] = A4TECH_REPORT_ID;
+        bad_level[1] = BACKLIGHT_OPCODE;
+        bad_level[8] = 4;
+        assert_eq!(parse_brightness_response(&bad_level), None);
+
+        // Short response must be rejected.
+        assert_eq!(parse_brightness_response(&bad_level[..8]), None);
+
+        // Valid response returns the brightness level.
+        let mut valid = [0u8; REPORT_LEN];
+        valid[0] = A4TECH_REPORT_ID;
+        valid[1] = BACKLIGHT_OPCODE;
+        valid[8] = 2;
+        assert_eq!(parse_brightness_response(&valid), Some(2));
     }
 }

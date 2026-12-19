@@ -6,7 +6,7 @@ use std::process::Command;
 use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
-use windows::core::{GUID, HRESULT, PCWSTR};
+use windows::core::{w, GUID, HRESULT};
 #[cfg(windows)]
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
@@ -254,8 +254,8 @@ fn clean_bt_device_name(raw: &str) -> String {
     trimmed.to_string()
 }
 
-/// Scores how well a Bluetooth battery device name matches the active/preferred audio endpoint name.
-fn score_name_match(device_name: &str, preferred_audio_name: Option<&str>) -> i32 {
+/// Scores how well a headset battery device name matches the active/preferred audio endpoint name.
+pub(crate) fn score_name_match(device_name: &str, preferred_audio_name: Option<&str>) -> i32 {
     let Some(pref_raw) = preferred_audio_name else {
         return 0;
     };
@@ -292,12 +292,12 @@ fn score_name_match(device_name: &str, preferred_audio_name: Option<&str>) -> i3
 pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<HeadsetBatteryInfo> {
     #[cfg(windows)]
     {
-        // SAFETY: Querying all present PnP devices with no class filter, null enumerator,
-        // and null parent window. The returned handle is immediately wrapped in `DevInfoGuard`.
+        // SAFETY: Querying only present Bluetooth-enumerated PnP devices (`BTHENUM`) with no
+        // class filter and null parent window. Returned handle is wrapped in `DevInfoGuard`.
         let handle = match unsafe {
             SetupDiGetClassDevsW(
                 None,
-                PCWSTR::null(),
+                w!("BTHENUM"),
                 HWND::default(),
                 DIGCF_ALLCLASSES | DIGCF_PRESENT,
             )
@@ -431,13 +431,20 @@ pub fn read_headset_battery(preferred_audio_name: Option<&str>) -> HeadsetBatter
         usb_headset::read_usb_headset_battery(preferred_audio_name).map(|u| HeadsetBatteryInfo {
             detected: true,
             device_name: Some(u.device_name),
-            percent: Some(u.percent),
+            percent: u.percent,
             source: format!("2.4GHz USB HID ({})", u.vendor_family),
             connection_type: Some("2.4GHz USB HID".into()),
             is_charging: u.charging,
         });
+    if let Some(u) = usb {
+        if u.percent.is_some() && preferred_audio_name.is_none() {
+            return u;
+        }
+        let bt = query_bluetooth_battery(preferred_audio_name);
+        return select_best_headset_battery(Some(u), bt, preferred_audio_name);
+    }
     let bt = query_bluetooth_battery(preferred_audio_name);
-    select_best_headset_battery(usb, bt, preferred_audio_name)
+    select_best_headset_battery(None, bt, preferred_audio_name)
 }
 
 /// Fires a native Windows Toast notification safely (passes title/body via env vars + XML escaping

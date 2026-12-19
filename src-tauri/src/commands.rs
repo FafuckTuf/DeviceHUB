@@ -17,16 +17,18 @@ use crate::backends::openrgb::{OpenRgbClient, OpenRgbStatus};
 use crate::backends::system::{
     battery_percent_to_color, check_github_updates, detect_system_model,
     download_and_install_update_verified, get_laptop_battery_status, is_autostart_enabled,
-    open_url_in_browser, set_autostart_enabled, DeviceModelInfo, UpdateCheckResult, APP_VERSION,
+    open_url_in_browser, set_autostart_enabled, update_is_installable, DeviceModelInfo,
+    UpdateCheckResult, APP_VERSION,
 };
+use crate::backends::win_mouse::{self, ConnectedPeripheral, WindowsMouseSettings};
 use crate::config::{AppConfig, ColorPreset, ConfigSaver, KeyboardConfig, TufPowerFlags};
-use crate::traits::{RgbColor, RgbController, RgbEffect, RgbSpeed};
+use crate::traits::{Language, PollingRate, RgbColor, RgbController, RgbEffect, RgbSpeed, Theme};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 const MAX_PRESETS: usize = 24;
 const MAX_PRESET_NAME_LEN: usize = 20;
@@ -184,6 +186,7 @@ impl DualEffectEngine {
                 let mut last_sent: Option<RgbColor> = None;
                 let mut last_gen: Option<u64> = None;
                 let mut audio_meter: Option<AudioPeakMeter> = None;
+                let mut last_warn_at: Option<Instant> = None;
 
                 loop {
                     let (lock, cvar) = &*worker;
@@ -196,7 +199,7 @@ impl DualEffectEngine {
                             audio_meter = None;
                             guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
                         }
-                        (guard.clone(), worker_gen.load(Ordering::SeqCst))
+                        (guard.clone(), worker_gen.load(Ordering::Acquire))
                     };
 
                     if last_gen != Some(my_gen) {
@@ -208,7 +211,7 @@ impl DualEffectEngine {
                     if hw_level == 0 {
                         let (lock, cvar) = &*worker;
                         let guard = lock_unpoisoned(lock);
-                        if guard.active && worker_gen.load(Ordering::SeqCst) == my_gen {
+                        if guard.active && worker_gen.load(Ordering::Acquire) == my_gen {
                             let _ = cvar.wait_timeout(guard, Duration::from_millis(120));
                         }
                         continue;
@@ -243,15 +246,22 @@ impl DualEffectEngine {
                     );
                     let next_color = raw_color.scale(scale);
 
+                    if worker_gen.load(Ordering::Acquire) == my_gen && last_sent != Some(next_color)
                     {
                         let _gate = lock_unpoisoned(&worker_gate);
-                        if worker_gen.load(Ordering::SeqCst) == my_gen
+                        if worker_gen.load(Ordering::Acquire) == my_gen
                             && last_sent != Some(next_color)
                         {
                             if let Err(e) =
                                 tuf.set_rgb(RgbEffect::Static, next_color, RgbSpeed::Normal)
                             {
-                                log::warn!("DualEffectEngine set_rgb failed: {e}");
+                                let should_warn = last_warn_at
+                                    .map(|prev| prev.elapsed() >= Duration::from_secs(5))
+                                    .unwrap_or(true);
+                                if should_warn {
+                                    log::warn!("DualEffectEngine set_rgb failed: {e}");
+                                    last_warn_at = Some(Instant::now());
+                                }
                             } else {
                                 last_sent = Some(next_color);
                             }
@@ -260,12 +270,19 @@ impl DualEffectEngine {
 
                     let sleep_ms = match snap.effect {
                         RgbEffect::AudioReactive => 42,
-                        RgbEffect::BatteryLevel => 150,
+                        RgbEffect::BatteryLevel => {
+                            let pulsing = batt_pct <= 20 || (batt_plugged && batt_pct < 100);
+                            if pulsing {
+                                150
+                            } else {
+                                1500
+                            }
+                        }
                         _ => 70,
                     };
                     let (lock, cvar) = &*worker;
                     let guard = lock_unpoisoned(lock);
-                    if guard.active && worker_gen.load(Ordering::SeqCst) == my_gen {
+                    if guard.active && worker_gen.load(Ordering::Acquire) == my_gen {
                         let _ = cvar.wait_timeout(guard, Duration::from_millis(sleep_ms));
                     }
                 }
@@ -283,7 +300,7 @@ impl DualEffectEngine {
 
     /// Stops any active software effect and waits for any in-flight hardware write to finish.
     pub fn stop(&self) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.generation.fetch_add(1, Ordering::Release);
         {
             let (lock, cvar) = &*self.shared;
             let mut guard = lock_unpoisoned(lock);
@@ -304,7 +321,7 @@ impl DualEffectEngine {
     ) {
         let (lock, cvar) = &*self.shared;
         let mut guard = lock_unpoisoned(lock);
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.generation.fetch_add(1, Ordering::Release);
         guard.active = true;
         guard.effect = effect;
         guard.color1 = color1;
@@ -326,6 +343,9 @@ pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub config_saver: ConfigSaver,
     pub dual_engine: DualEffectEngine,
+    /// Serializes keyboard hardware writes + `DualEffectEngine` transitions across commands/hotkeys.
+    /// Never hold `config` while acquiring this lock.
+    pub keyboard_apply_lock: Arc<Mutex<()>>,
     /// Single combined battery state prevents ABBA deadlocks and torn snapshots.
     pub battery_summary: Arc<Mutex<BatterySummary>>,
     pub last_update_check: Mutex<Option<UpdateCheckResult>>,
@@ -422,6 +442,16 @@ pub fn apply_keyboard_config(
     }
 }
 
+/// Applies a keyboard configuration while serialized under `state.keyboard_apply_lock`.
+/// Callers must NOT hold `state.config` when invoking this function.
+pub fn apply_keyboard_config_serialized(
+    state: &AppState,
+    kb: &KeyboardConfig,
+) -> Result<(), String> {
+    let _kb_guard = lock_unpoisoned(&state.keyboard_apply_lock);
+    apply_keyboard_config(&state.dual_engine, kb)
+}
+
 fn prepare_keyboard_brightness(state: &AppState, pct: u8) -> (u8, KeyboardConfig, AppConfig) {
     let clamped = pct.min(100);
     let mut cfg = lock_unpoisoned(&state.config);
@@ -440,7 +470,7 @@ fn prepare_keyboard_brightness(state: &AppState, pct: u8) -> (u8, KeyboardConfig
 pub fn set_keyboard_brightness_shared(state: &AppState, pct: u8) -> Result<u8, String> {
     let (clamped, kb, cfg_snapshot) = prepare_keyboard_brightness(state, pct);
     state.schedule_save(cfg_snapshot);
-    apply_keyboard_config(&state.dual_engine, &kb)?;
+    apply_keyboard_config_serialized(state, &kb)?;
     Ok(clamped)
 }
 
@@ -508,16 +538,16 @@ fn validate_preset(
 }
 
 fn localized_low_battery_test_copy(language: &str, threshold: u8) -> (&'static str, String) {
-    match language {
-        "en" => (
+    match Language::from_str_lossy(language) {
+        Language::En => (
             "DeviceHUB — Low Headset Battery",
             format!("Test notification: headset battery is below {threshold}%. Please charge it!"),
         ),
-        "ru" => (
+        Language::Ru => (
             "DeviceHUB — Низкий заряд гарнитуры",
             format!("Тестовое уведомление: заряд гарнитуры ниже {threshold}%. Подключите зарядку!"),
         ),
-        _ => (
+        Language::Uk => (
             "DeviceHUB — Низький заряд гарнітури",
             format!("Тестове сповіщення: заряд гарнітури нижче {threshold}%. Підключіть зарядку!"),
         ),
@@ -579,15 +609,21 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
 #[tauri::command]
 pub async fn get_presence(state: State<'_, AppState>) -> Result<DevicePresence, String> {
     let preferred = lock_unpoisoned(&state.config).preferred_headset_id.clone();
+    let cached_mouse_connected = lock_unpoisoned(&state.battery_summary).mouse.connected;
     tauri::async_runtime::spawn_blocking(move || {
         let (motospeed_connected, motospeed_model) =
             match MotospeedController::new().detected_device_info() {
                 Some((model, _)) => (true, model),
                 None => (false, String::new()),
             };
+        let mouse_connected = if cached_mouse_connected {
+            true
+        } else {
+            AttackSharkController::new().is_connected()
+        };
         DevicePresence {
             tuf_connected: AsusTufController::new().is_connected(),
-            mouse_connected: AttackSharkController::new().is_connected(),
+            mouse_connected,
             bloody_connected: BloodyController::new().is_connected(),
             motospeed_connected,
             motospeed_model,
@@ -646,9 +682,13 @@ pub async fn set_tuf_rgb(
     state.schedule_save(cfg_snapshot);
 
     let engine = state.dual_engine.clone();
-    tauri::async_runtime::spawn_blocking(move || apply_keyboard_config(&engine, &kb))
-        .await
-        .map_err(|e| e.to_string())?
+    let kb_lock = Arc::clone(&state.keyboard_apply_lock);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _kb_guard = lock_unpoisoned(&kb_lock);
+        apply_keyboard_config(&engine, &kb)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -657,9 +697,13 @@ pub async fn set_tuf_brightness(state: State<'_, AppState>, level: u8) -> Result
     state.schedule_save(cfg_snapshot);
 
     let engine = state.dual_engine.clone();
-    tauri::async_runtime::spawn_blocking(move || apply_keyboard_config(&engine, &kb))
-        .await
-        .map_err(|e| e.to_string())??;
+    let kb_lock = Arc::clone(&state.keyboard_apply_lock);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _kb_guard = lock_unpoisoned(&kb_lock);
+        apply_keyboard_config(&engine, &kb)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(clamped)
 }
 
@@ -703,9 +747,13 @@ pub async fn select_profile(
 
     let kb_hw = kb.clone();
     let engine = state.dual_engine.clone();
-    tauri::async_runtime::spawn_blocking(move || apply_keyboard_config(&engine, &kb_hw))
-        .await
-        .map_err(|e| e.to_string())??;
+    let kb_lock = Arc::clone(&state.keyboard_apply_lock);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _kb_guard = lock_unpoisoned(&kb_lock);
+        apply_keyboard_config(&engine, &kb_hw)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
 
     let cfg_snapshot = {
         let mut cfg = lock_unpoisoned(&state.config);
@@ -882,21 +930,18 @@ pub async fn apply_mouse_polling(
     profile: u8,
     hz: u16,
 ) -> Result<(), String> {
-    if !matches!(hz, 125 | 250 | 500 | 1000) {
-        return Err(format!(
-            "Unsupported polling rate: {hz} Hz (expected 125, 250, 500, or 1000)"
-        ));
-    }
+    let rate = PollingRate::try_from(hz)?;
+    let validated_hz = rate.as_hz();
 
     tauri::async_runtime::spawn_blocking(move || {
-        AttackSharkController::new().apply_polling_rate(profile, hz)
+        AttackSharkController::new().apply_polling_rate(profile, validated_hz)
     })
     .await
     .map_err(|e| e.to_string())??;
 
     let cfg_snapshot = {
         let mut cfg = lock_unpoisoned(&state.config);
-        cfg.mouse.polling_rate_hz = hz;
+        cfg.mouse.polling_rate_hz = validated_hz;
         cfg.clone()
     };
     state.schedule_save(cfg_snapshot);
@@ -1055,13 +1100,13 @@ pub async fn install_ota_update(app: AppHandle, state: State<'_, AppState>) -> R
         .clone()
         .ok_or_else(|| "Please check for updates before installing an OTA update".to_string())?;
 
-    let download_url = last_check.download_url.ok_or_else(|| {
-        "No verified OTA executable URL available for the latest release".to_string()
-    })?;
-    let sha256_url = last_check.sha256_url.ok_or_else(|| {
-        "Refusing unverified OTA update: release does not provide a SHA-256 checksum asset"
-            .to_string()
-    })?;
+    let (download_url, sha256_url) = update_is_installable(&last_check)?;
+    let download_url = download_url.to_string();
+    let sha256_url = sha256_url.to_string();
+
+    // Flush config and logs BEFORE spawning the replacement `--after-ota` process.
+    state.flush_config();
+    crate::logging::flush_logs();
 
     tauri::async_runtime::spawn_blocking(move || {
         download_and_install_update_verified(&download_url, Some(&sha256_url))
@@ -1069,8 +1114,6 @@ pub async fn install_ota_update(app: AppHandle, state: State<'_, AppState>) -> R
     .await
     .map_err(|e| e.to_string())??;
 
-    // Flush any debounced config writes before exiting so the updated binary sees latest state.
-    state.flush_config();
     app.exit(0);
     Ok(())
 }
@@ -1181,9 +1224,13 @@ pub async fn sync_all_rgb(
     state.schedule_save(cfg_snapshot);
 
     let engine = state.dual_engine.clone();
+    let kb_lock = Arc::clone(&state.keyboard_apply_lock);
     let (tuf_res, mouse_ok, updated_mouse_lighting, updated_motospeed, openrgb_count, mut details) =
         tauri::async_runtime::spawn_blocking(move || {
-            let tuf_res = apply_keyboard_config(&engine, &kb);
+            let tuf_res = {
+                let _kb_guard = lock_unpoisoned(&kb_lock);
+                apply_keyboard_config(&engine, &kb)
+            };
 
             let mut details = Vec::new();
             let mouse = AttackSharkController::new();
@@ -1292,11 +1339,12 @@ pub async fn sync_all_rgb(
                 if status.connected {
                     let mut n = 0;
                     for dev in &status.devices {
-                        match OpenRgbClient::set_device_split_color(
+                        match OpenRgbClient::set_device_split_color_with_zones(
                             &host,
                             port,
                             dev.index,
                             dev.led_count,
+                            &dev.zone_led_counts,
                             color,
                             kb.color2,
                         ) {
@@ -1376,7 +1424,10 @@ pub async fn sync_all_rgb(
 }
 
 #[tauri::command]
-pub async fn get_headset_battery(state: State<'_, AppState>) -> Result<HeadsetBatteryInfo, String> {
+pub async fn get_headset_battery(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<HeadsetBatteryInfo, String> {
     let preferred = lock_unpoisoned(&state.config).preferred_headset_id.clone();
     let fresh = tauri::async_runtime::spawn_blocking(move || {
         let active_headset = active_headset_name(preferred.as_deref());
@@ -1385,7 +1436,15 @@ pub async fn get_headset_battery(state: State<'_, AppState>) -> Result<HeadsetBa
     .await
     .map_err(|e| e.to_string())?;
 
-    lock_unpoisoned(&state.battery_summary).headset = fresh.clone();
+    let summary = {
+        let mut bg = lock_unpoisoned(&state.battery_summary);
+        bg.headset = fresh.clone();
+        bg.clone()
+    };
+    crate::update_tray_displays(&app, &summary.headset, &summary.mouse);
+    if let Err(e) = app.emit("battery-summary-changed", &summary) {
+        log::debug!("Failed to emit battery-summary-changed (headset refresh): {e}");
+    }
     Ok(fresh)
 }
 
@@ -1400,11 +1459,12 @@ pub fn set_taskbar_widget_visible(
     state: State<AppState>,
     visible: bool,
 ) -> Result<(), String> {
-    let (cfg_snapshot, batt) = {
+    let cfg_snapshot = {
         let mut cfg = lock_unpoisoned(&state.config);
         cfg.show_taskbar_widget = visible;
-        (cfg.clone(), lock_unpoisoned(&state.battery_summary).clone())
+        cfg.clone()
     };
+    let batt = lock_unpoisoned(&state.battery_summary).clone();
     state.schedule_save(cfg_snapshot);
     crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
     Ok(())
@@ -1412,17 +1472,7 @@ pub fn set_taskbar_widget_visible(
 
 #[tauri::command]
 pub fn show_main_app(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        if let Err(e) = w.unminimize() {
-            log::warn!("Failed to unminimize main window: {e}");
-        }
-        if let Err(e) = w.show() {
-            log::warn!("Failed to show main window: {e}");
-        }
-        if let Err(e) = w.set_focus() {
-            log::warn!("Failed to focus main window: {e}");
-        }
-    }
+    crate::show_main_window(&app);
 }
 
 #[tauri::command]
@@ -1454,7 +1504,7 @@ pub async fn update_app_preferences(
     theme: Option<String>,
     preferred_headset_id: Option<String>,
 ) -> Result<(), String> {
-    let (cfg_snapshot, batt, language_changed) = {
+    let (cfg_snapshot, language_changed) = {
         let mut cfg = lock_unpoisoned(&state.config);
         cfg.minimize_to_tray = minimize_to_tray;
         cfg.restore_on_startup = restore_on_startup;
@@ -1466,13 +1516,14 @@ pub async fn update_app_preferences(
         }
         let mut lang_changed = false;
         if let Some(lang) = language {
-            if cfg.language != lang {
-                cfg.language = lang;
+            let norm = Language::from_str_lossy(&lang).as_str().to_string();
+            if cfg.language != norm {
+                cfg.language = norm;
                 lang_changed = true;
             }
         }
         if let Some(th) = theme {
-            cfg.theme = th;
+            cfg.theme = Theme::from_str_lossy(&th).as_str().to_string();
         }
         if let Some(pref) = preferred_headset_id {
             let trimmed = pref.trim();
@@ -1482,12 +1533,9 @@ pub async fn update_app_preferences(
                 Some(trimmed.to_string())
             };
         }
-        (
-            cfg.clone(),
-            lock_unpoisoned(&state.battery_summary).clone(),
-            lang_changed,
-        )
+        (cfg.clone(), lang_changed)
     };
+    let batt = lock_unpoisoned(&state.battery_summary).clone();
     state.schedule_save(cfg_snapshot);
     crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
     if language_changed {
@@ -1496,6 +1544,44 @@ pub async fn update_app_preferences(
         }
     }
     Ok(())
+}
+
+/// Reads native Windows pointer, acceleration, wheel scroll, and double-click settings
+/// for any connected mouse.
+#[tauri::command]
+pub async fn get_windows_mouse_settings() -> Result<WindowsMouseSettings, String> {
+    tauri::async_runtime::spawn_blocking(win_mouse::read_windows_mouse_settings)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Applies native Windows pointer, acceleration, wheel scroll, and double-click settings
+/// immediately and returns the verified state read back from Win32.
+#[tauri::command]
+pub async fn apply_windows_mouse_settings(
+    pointer_speed: u8,
+    enhance_pointer_precision: bool,
+    wheel_scroll_lines: u32,
+    double_click_ms: u32,
+) -> Result<WindowsMouseSettings, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        win_mouse::apply_windows_mouse_settings(
+            pointer_speed,
+            enhance_pointer_precision,
+            wheel_scroll_lines,
+            double_click_ms,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Scans connected ACPI and USB HID peripherals with support tier metadata.
+#[tauri::command]
+pub async fn scan_connected_peripherals() -> Result<Vec<ConnectedPeripheral>, String> {
+    tauri::async_runtime::spawn_blocking(win_mouse::scan_connected_peripherals)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

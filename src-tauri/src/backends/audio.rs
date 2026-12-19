@@ -347,31 +347,36 @@ impl AudioController {
     }
 
     #[cfg(windows)]
-    fn device_friendly_name(dev: &IMMDevice) -> String {
-        // SAFETY: `dev` is a valid COM `IMMDevice`; returned property store & string are RAII-managed.
-        if let Ok(store) = unsafe { dev.OpenPropertyStore(STGM_READ) } {
-            // SAFETY: `store` is a valid COM `IPropertyStore`.
-            if let Ok(prop) = unsafe { store.GetValue(&PKEY_Device_FriendlyName) } {
-                // SAFETY: `prop` is a valid initialized `PROPVARIANT`.
-                if let Ok(pwstr) = unsafe { PropVariantToStringAlloc(&prop) } {
-                    let s = CoTaskMemString(pwstr).to_string_lossy();
-                    if !s.is_empty() {
-                        return s;
-                    }
-                }
-            }
-        }
-        "Unknown Audio Device".into()
-    }
+    fn device_properties(dev: &IMMDevice, read_form_factor: bool) -> (String, Option<u32>) {
+        // SAFETY: `dev` is a valid COM `IMMDevice`; returned property store & strings are RAII-managed.
+        let Ok(store) = (unsafe { dev.OpenPropertyStore(STGM_READ) }) else {
+            return ("Unknown Audio Device".into(), None);
+        };
 
-    #[cfg(windows)]
-    fn device_form_factor(dev: &IMMDevice) -> Option<u32> {
-        // SAFETY: `dev` is a valid COM `IMMDevice`.
-        let store = unsafe { dev.OpenPropertyStore(STGM_READ) }.ok()?;
-        // SAFETY: `store` is a valid COM `IPropertyStore` and `PKEY_AudioEndpoint_FormFactor` is static.
-        let prop = unsafe { store.GetValue(&PKEY_AudioEndpoint_FormFactor) }.ok()?;
-        // SAFETY: `prop` is a valid initialized `PROPVARIANT`.
-        unsafe { PropVariantToUInt32(&prop) }.ok()
+        // SAFETY: `store` is a valid COM `IPropertyStore`.
+        let name = unsafe { store.GetValue(&PKEY_Device_FriendlyName) }
+            .ok()
+            .and_then(|prop| {
+                // SAFETY: `prop` is a valid initialized `PROPVARIANT`.
+                unsafe { PropVariantToStringAlloc(&prop) }.ok()
+            })
+            .map(|pwstr| CoTaskMemString(pwstr).to_string_lossy())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Unknown Audio Device".into());
+
+        let form_factor = if read_form_factor {
+            // SAFETY: `store` is a valid COM `IPropertyStore` and `PKEY_AudioEndpoint_FormFactor` is static.
+            unsafe { store.GetValue(&PKEY_AudioEndpoint_FormFactor) }
+                .ok()
+                .and_then(|prop| {
+                    // SAFETY: `prop` is a valid initialized `PROPVARIANT`.
+                    unsafe { PropVariantToUInt32(&prop) }.ok()
+                })
+        } else {
+            None
+        };
+
+        (name, form_factor)
     }
 
     #[cfg(windows)]
@@ -402,12 +407,7 @@ impl AudioController {
                 continue;
             };
             let id = Self::device_id_string(&dev);
-            let name = Self::device_friendly_name(&dev);
-            let form_factor = if flow == eRender {
-                Self::device_form_factor(&dev)
-            } else {
-                None
-            };
+            let (name, form_factor) = Self::device_properties(&dev, flow == eRender);
             let is_headset = detect_is_headset(form_factor, &name);
 
             let (volume_percent, muted) = if include_volume {
@@ -415,14 +415,27 @@ impl AudioController {
                 match unsafe { dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) } {
                     Ok(vol) => {
                         // SAFETY: `vol` is a valid COM `IAudioEndpointVolume` interface pointer.
-                        let level = unsafe { vol.GetMasterVolumeLevelScalar() }.unwrap_or(0.5);
+                        let level = match unsafe { vol.GetMasterVolumeLevelScalar() } {
+                            Ok(v) => v,
+                            Err(e) => {
+                                log::debug!("AudioController GetMasterVolumeLevelScalar failed for '{name}': {e}");
+                                0.5
+                            }
+                        };
                         // SAFETY: `vol` is a valid COM `IAudioEndpointVolume` interface pointer.
-                        let mute = unsafe { vol.GetMute() }
-                            .map(|b| b.as_bool())
-                            .unwrap_or(false);
+                        let mute = match unsafe { vol.GetMute() } {
+                            Ok(b) => b.as_bool(),
+                            Err(e) => {
+                                log::debug!("AudioController GetMute failed for '{name}': {e}");
+                                false
+                            }
+                        };
                         ((level * 100.0).round().clamp(0.0, 100.0) as u8, mute)
                     }
-                    Err(_) => (50, false),
+                    Err(e) => {
+                        log::debug!("AudioController failed to activate IAudioEndpointVolume for '{name}': {e}");
+                        (50, false)
+                    }
                 }
             } else {
                 (0, false)
@@ -440,7 +453,13 @@ impl AudioController {
             });
         }
 
-        devices.sort_by_key(|d| (!d.is_headset, !d.is_default, d.name.clone()));
+        devices.sort_by(|a, b| {
+            (!a.is_headset, !a.is_default, a.name.as_str()).cmp(&(
+                !b.is_headset,
+                !b.is_default,
+                b.name.as_str(),
+            ))
+        });
         Ok(devices)
     }
 
@@ -508,32 +527,6 @@ impl AudioController {
         {
             let _ = (device_id, muted);
             Err("Windows Core Audio only".into())
-        }
-    }
-
-    /// Reads the live system audio output peak level (0.0..=1.0) from the default Windows render device.
-    pub fn get_default_output_peak() -> f32 {
-        #[cfg(windows)]
-        {
-            if let Ok((_guard, enumerator)) = Self::get_enumerator() {
-                // SAFETY: `enumerator` is valid and COM is initialized via `_guard`.
-                if let Ok(dev) = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) } {
-                    if let Ok(meter) =
-                        // SAFETY: `dev` is a valid COM `IMMDevice`; activating `IAudioMeterInformation` with `None` params is valid.
-                        unsafe { dev.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) }
-                    {
-                        // SAFETY: `meter` is a valid COM `IAudioMeterInformation`.
-                        if let Ok(peak) = unsafe { meter.GetPeakValue() } {
-                            return peak.clamp(0.0, 1.0);
-                        }
-                    }
-                }
-            }
-            0.0
-        }
-        #[cfg(not(windows))]
-        {
-            0.0
         }
     }
 }

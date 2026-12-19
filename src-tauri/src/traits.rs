@@ -34,12 +34,12 @@ impl RgbColor {
 
     pub fn from_hex(hex: &str) -> Option<Self> {
         let s = hex.trim().trim_start_matches('#');
-        if s.len() != 6 {
+        if s.len() != 6 || !s.is_ascii() {
             return None;
         }
-        let r = u8::from_str_radix(&s[0..2], 16).ok()?;
-        let g = u8::from_str_radix(&s[2..4], 16).ok()?;
-        let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+        let r = u8::from_str_radix(s.get(0..2)?, 16).ok()?;
+        let g = u8::from_str_radix(s.get(2..4)?, 16).ok()?;
+        let b = u8::from_str_radix(s.get(4..6)?, 16).ok()?;
         Some(Self { r, g, b })
     }
 
@@ -123,6 +123,120 @@ impl RgbSpeed {
     }
 }
 
+/// Supported UI languages (serialized as `"uk"`, `"ru"`, `"en"`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Uk,
+    Ru,
+    En,
+}
+
+impl Language {
+    pub fn from_str_lossy(s: &str) -> Self {
+        let t = s.trim();
+        if t.eq_ignore_ascii_case("ru") {
+            Self::Ru
+        } else if t.eq_ignore_ascii_case("en") {
+            Self::En
+        } else {
+            Self::Uk
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Uk => "uk",
+            Self::Ru => "ru",
+            Self::En => "en",
+        }
+    }
+}
+
+/// Supported UI visual themes (serialized as `"fusion"`, `"cyber"`, `"crimson"`, `"violet"`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Fusion,
+    Cyber,
+    Crimson,
+    Violet,
+}
+
+impl Theme {
+    pub fn from_str_lossy(s: &str) -> Self {
+        let t = s.trim();
+        if t.eq_ignore_ascii_case("cyber") {
+            Self::Cyber
+        } else if t.eq_ignore_ascii_case("crimson") {
+            Self::Crimson
+        } else if t.eq_ignore_ascii_case("violet") {
+            Self::Violet
+        } else {
+            Self::Fusion
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fusion => "fusion",
+            Self::Cyber => "cyber",
+            Self::Crimson => "crimson",
+            Self::Violet => "violet",
+        }
+    }
+}
+
+/// Valid USB mouse polling rates in Hz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u16)]
+pub enum PollingRate {
+    Hz125 = 125,
+    Hz250 = 250,
+    Hz500 = 500,
+    Hz1000 = 1000,
+}
+
+impl PollingRate {
+    pub const fn as_hz(self) -> u16 {
+        self as u16
+    }
+
+    pub const fn as_report_byte(self) -> u8 {
+        match self {
+            Self::Hz125 => 8,
+            Self::Hz250 => 4,
+            Self::Hz500 => 2,
+            Self::Hz1000 => 1,
+        }
+    }
+}
+
+impl TryFrom<u16> for PollingRate {
+    type Error = String;
+
+    fn try_from(hz: u16) -> Result<Self, Self::Error> {
+        match hz {
+            125 => Ok(Self::Hz125),
+            250 => Ok(Self::Hz250),
+            500 => Ok(Self::Hz500),
+            1000 => Ok(Self::Hz1000),
+            other => Err(format!(
+                "Unsupported polling rate {other} Hz (expected 125, 250, 500, or 1000)"
+            )),
+        }
+    }
+}
+
+/// Device category rendered by the tray battery badge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrayDeviceKind {
+    Mouse,
+    Headset,
+}
+
 /// Extensible trait for adding new RGB devices (keyboards, mice, headsets, strips).
 pub trait RgbController: Send + Sync {
     fn device_name(&self) -> String;
@@ -143,6 +257,16 @@ mod tests {
     }
 
     #[test]
+    fn rgb_hex_rejects_non_ascii_utf8_without_panicking() {
+        assert_eq!("при".len(), 6);
+        assert_eq!("é1234".len(), 6);
+        assert!(RgbColor::from_hex("при").is_none());
+        assert!(RgbColor::from_hex("#при").is_none());
+        assert!(RgbColor::from_hex("é1234").is_none());
+        assert!(RgbColor::from_hex("#é1234").is_none());
+    }
+
+    #[test]
     fn rgb_lerp_and_scale() {
         let mid = RgbColor::lerp(RgbColor::new(0, 0, 0), RgbColor::new(200, 100, 50), 0.5);
         assert_eq!(mid, RgbColor::new(100, 50, 25));
@@ -150,5 +274,53 @@ mod tests {
             RgbColor::new(200, 100, 50).scale(0.5),
             RgbColor::new(100, 50, 25)
         );
+    }
+
+    #[test]
+    fn language_parsing_and_serde() {
+        assert_eq!(Language::default(), Language::Uk);
+        assert_eq!(Language::from_str_lossy("  EN "), Language::En);
+        assert_eq!(Language::from_str_lossy("Ru"), Language::Ru);
+        assert_eq!(Language::from_str_lossy("uk"), Language::Uk);
+        assert_eq!(Language::from_str_lossy("de"), Language::Uk);
+        assert_eq!(Language::En.as_str(), "en");
+        assert_eq!(serde_json::to_string(&Language::Ru).unwrap(), "\"ru\"");
+        assert_eq!(
+            serde_json::from_str::<Language>("\"uk\"").unwrap(),
+            Language::Uk
+        );
+    }
+
+    #[test]
+    fn theme_parsing_and_serde() {
+        assert_eq!(Theme::default(), Theme::Fusion);
+        assert_eq!(Theme::from_str_lossy("  CYBER "), Theme::Cyber);
+        assert_eq!(Theme::from_str_lossy("Crimson"), Theme::Crimson);
+        assert_eq!(Theme::from_str_lossy("violet"), Theme::Violet);
+        assert_eq!(Theme::from_str_lossy("unknown"), Theme::Fusion);
+        assert_eq!(Theme::Cyber.as_str(), "cyber");
+        assert_eq!(serde_json::to_string(&Theme::Violet).unwrap(), "\"violet\"");
+        assert_eq!(
+            serde_json::from_str::<Theme>("\"fusion\"").unwrap(),
+            Theme::Fusion
+        );
+    }
+
+    #[test]
+    fn polling_rate_try_from_and_bytes() {
+        assert_eq!(PollingRate::try_from(125).unwrap(), PollingRate::Hz125);
+        assert_eq!(PollingRate::try_from(250).unwrap(), PollingRate::Hz250);
+        assert_eq!(PollingRate::try_from(500).unwrap(), PollingRate::Hz500);
+        assert_eq!(PollingRate::try_from(1000).unwrap(), PollingRate::Hz1000);
+        assert!(PollingRate::try_from(333).is_err());
+
+        assert_eq!(PollingRate::Hz125.as_hz(), 125);
+        assert_eq!(PollingRate::Hz125.as_report_byte(), 8);
+        assert_eq!(PollingRate::Hz250.as_hz(), 250);
+        assert_eq!(PollingRate::Hz250.as_report_byte(), 4);
+        assert_eq!(PollingRate::Hz500.as_hz(), 500);
+        assert_eq!(PollingRate::Hz500.as_report_byte(), 2);
+        assert_eq!(PollingRate::Hz1000.as_hz(), 1000);
+        assert_eq!(PollingRate::Hz1000.as_report_byte(), 1);
     }
 }

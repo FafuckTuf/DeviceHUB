@@ -7,3 +7,4 @@ pub mod motospeed;
 pub mod openrgb;
 pub mod system;
 pub mod usb_headset;
+pub mod win_mouse;

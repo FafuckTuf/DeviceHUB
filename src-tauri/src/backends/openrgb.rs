@@ -16,6 +16,7 @@ const PKT_RGBCONTROLLER_UPDATELEDS: u32 = 1050;
 const CLIENT_PROTOCOL_VERSION: u32 = 4;
 const MAX_PACKET_SIZE: usize = 1_048_576;
 const MAX_UPDATE_LEDS: u32 = 1024;
+const MAX_CONTROLLERS: u32 = 256;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OpenRgbDevice {
@@ -269,6 +270,23 @@ fn build_update_leds_payload(
     payload
 }
 
+fn build_single_or_split_payload(
+    led_count: u32,
+    zone_led_counts: &[u32],
+    color1: RgbColor,
+    color2: RgbColor,
+) -> Result<Vec<u8>, String> {
+    if led_count == 0 {
+        return Err("Device reports 0 LEDs".into());
+    }
+    if led_count == 1 {
+        return Ok(build_update_leds_payload(1, 1, color1, color1));
+    }
+    let count = led_count.min(MAX_UPDATE_LEDS) as u16;
+    let split = compute_split_point(u32::from(count), zone_led_counts);
+    Ok(build_update_leds_payload(count, split, color1, color2))
+}
+
 /// Zero-dependency native TCP client for OpenRGB SDK Server (default 127.0.0.1:6742).
 /// Enables automatic RGB control of any future mice, headsets, keyboards, or strips
 /// supported by OpenRGB without writing device-specific drivers.
@@ -384,21 +402,8 @@ impl OpenRgbClient {
         Ok(dev)
     }
 
-    pub fn scan(host: &str, port: u16) -> OpenRgbStatus {
-        let (mut stream, proto) = match Self::connect_and_handshake(host, port) {
-            Ok(pair) => pair,
-            Err(err) => {
-                return OpenRgbStatus {
-                    connected: false,
-                    host: host.into(),
-                    port,
-                    devices: vec![],
-                    message: err,
-                };
-            }
-        };
-
-        if Self::send_packet(&mut stream, 0, PKT_REQUEST_CONTROLLER_COUNT, &[]).is_err() {
+    fn scan_on_stream(stream: &mut TcpStream, host: &str, port: u16, proto: u32) -> OpenRgbStatus {
+        if Self::send_packet(stream, 0, PKT_REQUEST_CONTROLLER_COUNT, &[]).is_err() {
             return OpenRgbStatus {
                 connected: false,
                 host: host.into(),
@@ -408,19 +413,32 @@ impl OpenRgbClient {
             };
         }
 
-        let count = match Self::recv_packet(&mut stream) {
+        let raw_count = match Self::recv_packet(stream) {
             Ok((_, _, body)) if body.len() >= 4 => {
                 u32::from_le_bytes([body[0], body[1], body[2], body[3]])
             }
             Ok(_) | Err(_) => {
                 log::warn!("OpenRGB failed to read controller count");
-                0
+                return OpenRgbStatus {
+                    connected: false,
+                    host: host.into(),
+                    port,
+                    devices: vec![],
+                    message: "Failed to read OpenRGB controller count".into(),
+                };
             }
         };
 
+        if raw_count > MAX_CONTROLLERS {
+            log::warn!(
+                "OpenRGB reported {raw_count} controllers; capping scan at {MAX_CONTROLLERS}"
+            );
+        }
+        let count = raw_count.min(MAX_CONTROLLERS);
+
         let mut devices = Vec::new();
         for idx in 0..count {
-            match Self::fetch_controller(&mut stream, idx, proto) {
+            match Self::fetch_controller(stream, idx, proto) {
                 Ok(dev) => devices.push(dev),
                 Err(e) => log::warn!("Skipping OpenRGB controller #{idx}: {e}"),
             }
@@ -435,6 +453,22 @@ impl OpenRgbClient {
         }
     }
 
+    pub fn scan(host: &str, port: u16) -> OpenRgbStatus {
+        let (mut stream, proto) = match Self::connect_and_handshake(host, port) {
+            Ok(pair) => pair,
+            Err(err) => {
+                return OpenRgbStatus {
+                    connected: false,
+                    host: host.into(),
+                    port,
+                    devices: vec![],
+                    message: err,
+                };
+            }
+        };
+        Self::scan_on_stream(&mut stream, host, port, proto)
+    }
+
     pub fn set_device_color(
         host: &str,
         port: u16,
@@ -442,8 +476,11 @@ impl OpenRgbClient {
         led_count: u32,
         color: RgbColor,
     ) -> Result<(), String> {
+        if led_count == 0 {
+            return Err("Device reports 0 LEDs".into());
+        }
         let (mut stream, _proto) = Self::connect_and_handshake(host, port)?;
-        let count = led_count.clamp(1, MAX_UPDATE_LEDS) as u16;
+        let count = led_count.min(MAX_UPDATE_LEDS) as u16;
         let payload = build_update_leds_payload(count, count, color, color);
         Self::send_packet(
             &mut stream,
@@ -464,10 +501,8 @@ impl OpenRgbClient {
         color1: RgbColor,
         color2: RgbColor,
     ) -> Result<(), String> {
+        let payload = build_single_or_split_payload(led_count, zone_led_counts, color1, color2)?;
         let (mut stream, _proto) = Self::connect_and_handshake(host, port)?;
-        let count = led_count.clamp(2, MAX_UPDATE_LEDS) as u16;
-        let split = compute_split_point(count as u32, zone_led_counts);
-        let payload = build_update_leds_payload(count, split, color1, color2);
         Self::send_packet(
             &mut stream,
             device_index,
@@ -498,9 +533,7 @@ impl OpenRgbClient {
             }
         };
 
-        let count = effective_leds.clamp(2, MAX_UPDATE_LEDS) as u16;
-        let split = compute_split_point(count as u32, &zones);
-        let payload = build_update_leds_payload(count, split, color1, color2);
+        let payload = build_single_or_split_payload(effective_leds, &zones, color1, color2)?;
         Self::send_packet(
             &mut stream,
             device_index,
@@ -510,7 +543,8 @@ impl OpenRgbClient {
     }
 
     pub fn sync_all_color(host: &str, port: u16, color: RgbColor) -> Result<usize, String> {
-        let status = Self::scan(host, port);
+        let (mut stream, proto) = Self::connect_and_handshake(host, port)?;
+        let status = Self::scan_on_stream(&mut stream, host, port, proto);
         if !status.connected {
             return Err(status.message);
         }
@@ -519,7 +553,16 @@ impl OpenRgbClient {
             if dev.led_count == 0 {
                 continue;
             }
-            if Self::set_device_color(host, port, dev.index, dev.led_count, color).is_ok() {
+            let count = dev.led_count.min(MAX_UPDATE_LEDS) as u16;
+            let payload = build_update_leds_payload(count, count, color, color);
+            if Self::send_packet(
+                &mut stream,
+                dev.index,
+                PKT_RGBCONTROLLER_UPDATELEDS,
+                &payload,
+            )
+            .is_ok()
+            {
                 updated += 1;
             }
         }
@@ -762,5 +805,18 @@ mod tests {
         assert_eq!(&payload[10..14], &[0, 0, 255, 0]); // LED 1 = c2
         assert_eq!(&payload[14..18], &[0, 0, 255, 0]); // LED 2 = c2
         assert_eq!(&payload[18..22], &[0, 0, 255, 0]); // LED 3 = c2
+    }
+
+    #[test]
+    fn single_or_split_payload_rejects_zero_and_handles_one_led() {
+        let c1 = RgbColor::new(10, 20, 30);
+        let c2 = RgbColor::new(40, 50, 60);
+
+        assert!(build_single_or_split_payload(0, &[], c1, c2).is_err());
+
+        let single = build_single_or_split_payload(1, &[1], c1, c2).expect("1 LED valid");
+        assert_eq!(single.len(), 4 + 2 + 4);
+        assert_eq!(&single[4..6], &1u16.to_le_bytes());
+        assert_eq!(&single[6..10], &[10, 20, 30, 0]);
     }
 }

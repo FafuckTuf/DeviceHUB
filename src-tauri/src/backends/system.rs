@@ -318,6 +318,15 @@ fn format_hex_lower(bytes: &[u8]) -> String {
     out
 }
 
+fn is_expected_exe_name(raw: &str) -> bool {
+    let name = raw
+        .trim_start_matches('*')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(raw);
+    name.eq_ignore_ascii_case(EXPECTED_EXE_ASSET) || name.eq_ignore_ascii_case(LEGACY_EXE_ASSET)
+}
+
 fn extract_expected_sha256_token(expected_hex: &str) -> Result<&str, String> {
     let lines: Vec<&str> = expected_hex
         .lines()
@@ -330,10 +339,17 @@ fn extract_expected_sha256_token(expected_hex: &str) -> Result<&str, String> {
     }
 
     if lines.len() == 1 {
-        let token = lines[0]
-            .split_whitespace()
+        let mut parts = lines[0].split_whitespace();
+        let token = parts
             .next()
             .ok_or_else(|| "SHA-256 checksum line is empty".to_string())?;
+        if let Some(name_raw) = parts.next() {
+            if !is_expected_exe_name(name_raw) {
+                return Err(format!(
+                    "Checksum file targets unexpected file {name_raw:?} (expected {EXPECTED_EXE_ASSET} or {LEGACY_EXE_ASSET})"
+                ));
+            }
+        }
         return Ok(token);
     }
 
@@ -345,14 +361,7 @@ fn extract_expected_sha256_token(expected_hex: &str) -> Result<&str, String> {
         let Some(name_raw) = parts.next() else {
             continue;
         };
-        let name = name_raw
-            .trim_start_matches('*')
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(name_raw);
-        if name.eq_ignore_ascii_case(EXPECTED_EXE_ASSET)
-            || name.eq_ignore_ascii_case(LEGACY_EXE_ASSET)
-        {
+        if is_expected_exe_name(name_raw) {
             return Ok(hash);
         }
     }
@@ -360,6 +369,23 @@ fn extract_expected_sha256_token(expected_hex: &str) -> Result<&str, String> {
     Err(format!(
         "Checksum file does not contain an entry for {EXPECTED_EXE_ASSET} or {LEGACY_EXE_ASSET}"
     ))
+}
+
+fn compare_sha256_digests(actual: &[u8], expected: &[u8; 32]) -> Result<(), String> {
+    let mut diff: u8 = 0;
+    for (&a, &b) in actual.iter().zip(expected.iter()) {
+        diff |= a ^ b;
+    }
+
+    if diff != 0 {
+        return Err(format!(
+            "SHA-256 mismatch: expected {}, got {}",
+            format_hex_lower(expected),
+            format_hex_lower(actual)
+        ));
+    }
+
+    Ok(())
 }
 
 /// Verifies that `bytes` matches `expected_hex`, accepting either a plain 64-character hex digest
@@ -370,22 +396,80 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<(), String> {
         .ok_or_else(|| format!("Malformed SHA-256 digest: expected 64 hex chars, got {token:?}"))?;
 
     let actual_digest = Sha256::digest(bytes);
-    let actual: &[u8] = actual_digest.as_ref();
+    compare_sha256_digests(actual_digest.as_ref(), &expected)
+}
 
-    let mut diff: u8 = 0;
-    for (&a, &b) in actual.iter().zip(expected.iter()) {
-        diff |= a ^ b;
+/// Streams `path` through SHA-256 in 64 KiB chunks while validating the PE `MZ` header.
+fn verify_exe_file_sha256(path: &std::path::Path, expected_hex: &str) -> Result<(), String> {
+    use std::io::Read;
+
+    let token = extract_expected_sha256_token(expected_hex)?;
+    let expected = decode_sha256_hex(token)
+        .ok_or_else(|| format!("Malformed SHA-256 digest: expected 64 hex chars, got {token:?}"))?;
+
+    let file = std::fs::File::open(path)
+        .map_err(|e| format!("Failed to open OTA binary for verification: {e}"))?;
+    let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut magic = [0u8; 2];
+    let mut magic_len = 0usize;
+
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("Failed to read OTA binary: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        if magic_len < 2 {
+            let take = (2 - magic_len).min(n);
+            magic[magic_len..magic_len + take].copy_from_slice(&buf[..take]);
+            magic_len += take;
+        }
+        hasher.update(&buf[..n]);
     }
 
-    if diff != 0 {
-        return Err(format!(
-            "SHA-256 mismatch: expected {}, got {}",
-            format_hex_lower(&expected),
-            format_hex_lower(actual)
-        ));
+    if magic_len < 2 || &magic != b"MZ" {
+        return Err("Downloaded OTA file is not a valid Windows executable".into());
     }
 
-    Ok(())
+    let actual_digest = hasher.finalize();
+    compare_sha256_digests(actual_digest.as_ref(), &expected)
+}
+
+/// Validates that an [`UpdateCheckResult`] represents an installable OTA update with both
+/// an executable download URL and a SHA-256 checksum URL.
+pub fn update_is_installable(check: &UpdateCheckResult) -> Result<(&str, &str), String> {
+    if !check.update_available {
+        return Err("No update is currently available".into());
+    }
+    let download_url = check
+        .download_url
+        .as_deref()
+        .ok_or_else(|| "Release does not provide an executable download URL".to_string())?;
+    let sha256_url = check.sha256_url.as_deref().ok_or_else(|| {
+        "Refusing unverified OTA update: release does not provide a SHA-256 checksum asset"
+            .to_string()
+    })?;
+    Ok((download_url, sha256_url))
+}
+
+#[cfg(windows)]
+fn choose_ota_stage_dir(current_exe: &std::path::Path, current_pid: u32) -> std::path::PathBuf {
+    if let Some(parent) = current_exe.parent() {
+        let probe = parent.join(format!(".devicehub_ota_probe_{current_pid}.tmp"));
+        if std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+            .is_ok()
+        {
+            let _ = std::fs::remove_file(&probe);
+            return parent.to_path_buf();
+        }
+    }
+    std::env::temp_dir()
 }
 
 /// Reads the real PC / laptop model name once from Windows BIOS Registry and caches it via `OnceLock`.
@@ -649,9 +733,10 @@ pub fn download_and_install_update_verified(
         let current_exe =
             std::env::current_exe().map_err(|e| format!("Failed to locate current exe: {e}"))?;
         let current_pid = std::process::id();
-        let temp_dir = std::env::temp_dir();
-        let temp_exe = temp_dir.join(format!("DeviceHUB_ota_{current_pid}.exe"));
-        let temp_sha = temp_dir.join(format!("DeviceHUB_ota_{current_pid}.sha256"));
+        // Stage next to `current_exe` when writable so `fs::rename` is atomic on the same volume.
+        let stage_dir = choose_ota_stage_dir(&current_exe, current_pid);
+        let temp_exe = stage_dir.join(format!("DeviceHUB_ota_{current_pid}.exe"));
+        let temp_sha = stage_dir.join(format!("DeviceHUB_ota_{current_pid}.sha256"));
 
         let cleanup_temps = || {
             let _ = std::fs::remove_file(&temp_exe);
@@ -721,19 +806,10 @@ Invoke-WebRequest -Uri $env:LH_OTA_SHA_URL -OutFile $env:LH_OTA_SHA_TMP -UseBasi
             ));
         }
 
-        let exe_bytes = std::fs::read(&temp_exe).map_err(|e| {
-            let _ = std::fs::remove_file(&temp_exe);
-            format!("Failed to read OTA binary: {e}")
-        })?;
-        if exe_bytes.len() < 2 || &exe_bytes[..2] != b"MZ" {
-            let _ = std::fs::remove_file(&temp_exe);
-            return Err("Downloaded OTA file is not a valid Windows executable".into());
-        }
-        if let Err(err) = verify_sha256(&exe_bytes, &sha_text) {
+        if let Err(err) = verify_exe_file_sha256(&temp_exe, &sha_text) {
             let _ = std::fs::remove_file(&temp_exe);
             return Err(format!("OTA integrity verification failed: {err}"));
         }
-        drop(exe_bytes);
 
         // 4. Atomic-style in-place swap with immediate rollback on any failure.
         let old_exe = current_exe.with_extension("exe.old");
@@ -767,8 +843,8 @@ Invoke-WebRequest -Uri $env:LH_OTA_SHA_URL -OutFile $env:LH_OTA_SHA_TMP -UseBasi
             return Err(err);
         }
 
-        // 5. Relaunch updated binary; rollback if spawning fails.
-        if let Err(spawn_err) = Command::new(&current_exe).spawn() {
+        // 5. Relaunch updated binary with --after-ota so it waits for our mutex release; rollback if spawning fails.
+        if let Err(spawn_err) = Command::new(&current_exe).arg("--after-ota").spawn() {
             let _ = std::fs::rename(&current_exe, &temp_exe);
             if let Err(rb_err) = std::fs::rename(&old_exe, &current_exe) {
                 log::error!("OTA relaunch rollback failed: {rb_err}");
@@ -792,12 +868,6 @@ Invoke-WebRequest -Uri $env:LH_OTA_SHA_URL -OutFile $env:LH_OTA_SHA_TMP -UseBasi
     }
 }
 
-/// Compatibility wrapper for callers that have not yet switched to
-/// [`download_and_install_update_verified`]. Always fails closed because no checksum URL is supplied.
-pub fn download_and_schedule_ota(download_url: &str) -> Result<(), String> {
-    download_and_install_update_verified(download_url, None)
-}
-
 /// Removes stale `*.exe.old` backups next to the current executable and temporary
 /// `DeviceHUB_ota_*` / legacy `ASUSlightHub_ota_*` files left behind by previous update attempts.
 pub fn cleanup_ota_artifacts() {
@@ -818,6 +888,11 @@ pub fn cleanup_ota_artifacts() {
     }
 
     let mut candidate_dirs = vec![std::env::temp_dir()];
+    if let Ok(current_exe) = std::env::current_exe() {
+        if let Some(dir) = current_exe.parent() {
+            candidate_dirs.push(dir.to_path_buf());
+        }
+    }
     if let Some(cfg_dir) = dirs::config_dir() {
         candidate_dirs.push(cfg_dir.join("DeviceHUB"));
         candidate_dirs.push(cfg_dir.join("ASUSlightHub"));
@@ -1049,6 +1124,71 @@ mod tests {
 
         assert!(verify_sha256(payload, "not-a-valid-hash").is_err());
         assert!(verify_sha256(payload, "").is_err());
+        assert!(verify_sha256(payload, &format!("{expected_lower}  other.exe")).is_err());
+        assert!(verify_sha256(payload, &format!("{expected_lower}  *other.exe")).is_err());
+    }
+
+    #[test]
+    fn verify_exe_file_sha256_streams_and_checks_magic() {
+        let pid = std::process::id();
+        let valid_path = std::env::temp_dir().join(format!("devicehub_stream_valid_{pid}.exe"));
+        let bad_magic_path = std::env::temp_dir().join(format!("devicehub_stream_bad_{pid}.exe"));
+
+        let mut valid_payload = b"MZ".to_vec();
+        valid_payload.extend(vec![0x5Au8; 100_000]);
+        std::fs::write(&valid_path, &valid_payload).expect("write valid exe");
+        let valid_hash = format_hex_lower(Sha256::digest(&valid_payload).as_ref());
+
+        assert!(
+            verify_exe_file_sha256(&valid_path, &format!("{valid_hash}  DeviceHUB.exe")).is_ok()
+        );
+        assert!(verify_exe_file_sha256(&valid_path, &format!("{valid_hash}  other.exe")).is_err());
+
+        let bad_payload = b"NO-MZ-HEADER";
+        std::fs::write(&bad_magic_path, bad_payload).expect("write bad magic file");
+        let bad_hash = format_hex_lower(Sha256::digest(bad_payload).as_ref());
+        assert!(verify_exe_file_sha256(&bad_magic_path, &bad_hash).is_err());
+
+        let _ = std::fs::remove_file(&valid_path);
+        let _ = std::fs::remove_file(&bad_magic_path);
+    }
+
+    #[test]
+    fn update_is_installable_requires_flag_and_both_urls() {
+        let mut check = UpdateCheckResult {
+            current_version: "0.7.0".into(),
+            latest_version: Some("0.8.0".into()),
+            update_available: false,
+            release_url: "https://github.com/FafuckTuf/DeviceHUB/releases".into(),
+            download_url: Some(
+                "https://github.com/FafuckTuf/DeviceHUB/releases/download/v0.8.0/DeviceHUB.exe"
+                    .into(),
+            ),
+            sha256_url: Some(
+                "https://github.com/FafuckTuf/DeviceHUB/releases/download/v0.8.0/DeviceHUB.exe.sha256"
+                    .into(),
+            ),
+            expected_sha256: None,
+            message: String::new(),
+        };
+        assert!(update_is_installable(&check).is_err());
+
+        check.update_available = true;
+        assert_eq!(
+            update_is_installable(&check).unwrap(),
+            (
+                "https://github.com/FafuckTuf/DeviceHUB/releases/download/v0.8.0/DeviceHUB.exe",
+                "https://github.com/FafuckTuf/DeviceHUB/releases/download/v0.8.0/DeviceHUB.exe.sha256"
+            )
+        );
+
+        let mut no_sha = check.clone();
+        no_sha.sha256_url = None;
+        assert!(update_is_installable(&no_sha).is_err());
+
+        let mut no_dl = check;
+        no_dl.download_url = None;
+        assert!(update_is_installable(&no_dl).is_err());
     }
 
     #[test]

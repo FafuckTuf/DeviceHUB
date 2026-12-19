@@ -108,26 +108,75 @@ pub fn is_supported_device(vid: u16, pid: u16, interface_number: i32, usage_page
         && SUPPORTED_VID_PIDS.contains(&(vid, pid))
 }
 
+/// Verified EVision V1 (`EVISION_KB_MODE_*`) hardware lighting modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotospeedMode {
+    WaveShort,
+    WaveLong,
+    Wheel,
+    Spectrum,
+    Breathing,
+    Static,
+    Reactive,
+    Ripple,
+    ReactiveLine,
+    StarlightFast,
+    Blooming,
+    RainbowVertical,
+    Hurricane,
+    Visor,
+    RainbowCircle,
+}
+
+impl MotospeedMode {
+    /// Returns the verified OpenRGB `EVISION_KB_MODE_*` wire byte.
+    pub const fn as_byte(self) -> u8 {
+        match self {
+            Self::WaveShort => 0x01,
+            Self::WaveLong => 0x02,
+            Self::Wheel => 0x03,
+            Self::Spectrum => 0x04,
+            Self::Breathing => 0x05,
+            Self::Static => 0x06,
+            Self::Reactive => 0x07,
+            Self::Ripple => 0x08,
+            Self::ReactiveLine => 0x09,
+            Self::StarlightFast => 0x0A,
+            Self::Blooming => 0x0B,
+            Self::RainbowVertical => 0x0C,
+            Self::Hurricane => 0x0D,
+            Self::Visor => 0x10,
+            Self::RainbowCircle => 0x12,
+        }
+    }
+
+    /// Parses a `snake_case` mode name into a typed [`MotospeedMode`].
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "wave_short" => Ok(Self::WaveShort),
+            "wave_long" => Ok(Self::WaveLong),
+            "wheel" => Ok(Self::Wheel),
+            "spectrum" => Ok(Self::Spectrum),
+            "breathing" => Ok(Self::Breathing),
+            "static" => Ok(Self::Static),
+            "reactive" => Ok(Self::Reactive),
+            "ripple" => Ok(Self::Ripple),
+            "reactive_line" => Ok(Self::ReactiveLine),
+            "starlight_fast" => Ok(Self::StarlightFast),
+            "blooming" => Ok(Self::Blooming),
+            "rainbow_vertical" => Ok(Self::RainbowVertical),
+            "hurricane" => Ok(Self::Hurricane),
+            "visor" => Ok(Self::Visor),
+            "rainbow_circle" => Ok(Self::RainbowCircle),
+            other => Err(format!("Unsupported Motospeed/EVision RGB mode: '{other}'")),
+        }
+    }
+}
+
 /// Maps a mode name to its verified OpenRGB `EVISION_KB_MODE_*` byte value.
 pub fn mode_to_byte(mode: &str) -> Result<u8, String> {
-    match mode {
-        "wave_short" => Ok(0x01),
-        "wave_long" => Ok(0x02),
-        "wheel" => Ok(0x03),
-        "spectrum" => Ok(0x04),
-        "breathing" => Ok(0x05),
-        "static" => Ok(0x06),
-        "reactive" => Ok(0x07),
-        "ripple" => Ok(0x08),
-        "reactive_line" => Ok(0x09),
-        "starlight_fast" => Ok(0x0A),
-        "blooming" => Ok(0x0B),
-        "rainbow_vertical" => Ok(0x0C),
-        "hurricane" => Ok(0x0D),
-        "visor" => Ok(0x10),
-        "rainbow_circle" => Ok(0x12),
-        other => Err(format!("Unsupported Motospeed/EVision RGB mode: '{other}'")),
-    }
+    MotospeedMode::parse(mode).map(MotospeedMode::as_byte)
 }
 
 fn write_checksum(buf: &mut [u8; PACKET_LEN]) {
@@ -204,9 +253,18 @@ fn send_lighting_sequence(dev: &HidDevice, mode_ex: &[u8; PACKET_LEN]) -> Result
     let begin = build_begin_packet();
     let end = build_end_packet();
     send_packet(dev, &begin, "begin")?;
-    send_packet(dev, mode_ex, "mode_ex")?;
-    send_packet(dev, &end, "end")?;
-    Ok(())
+    let mode_ex_res = send_packet(dev, mode_ex, "mode_ex");
+    // Always send `end` once `begin` succeeded so the keyboard is never left in packet-receiving mode.
+    let end_res = send_packet(dev, &end, "end");
+    match (mode_ex_res, end_res) {
+        (Err(mode_err), Err(end_err)) => {
+            log::debug!("EVision end packet also failed after mode_ex error: {end_err}");
+            Err(mode_err)
+        }
+        (Err(mode_err), Ok(())) => Err(mode_err),
+        (Ok(()), Err(end_err)) => Err(end_err),
+        (Ok(()), Ok(())) => Ok(()),
+    }
 }
 
 /// Native USB HID controller for Motospeed / EVision / Sonix V1 keyboards
@@ -543,5 +601,34 @@ mod tests {
         assert_eq!(format_device_name(None), DEFAULT_MODEL_NAME);
         assert_eq!(format_vid_pid(0x0C45, 0x5004), "0C45:5004");
         assert_eq!(format_vid_pid(0x320F, 0x502A), "320F:502A");
+    }
+
+    #[test]
+    fn motospeed_mode_enum_serde_and_byte_mapping() {
+        let cases = [
+            ("wave_short", MotospeedMode::WaveShort, 0x01),
+            ("wave_long", MotospeedMode::WaveLong, 0x02),
+            ("wheel", MotospeedMode::Wheel, 0x03),
+            ("spectrum", MotospeedMode::Spectrum, 0x04),
+            ("breathing", MotospeedMode::Breathing, 0x05),
+            ("static", MotospeedMode::Static, 0x06),
+            ("reactive", MotospeedMode::Reactive, 0x07),
+            ("ripple", MotospeedMode::Ripple, 0x08),
+            ("reactive_line", MotospeedMode::ReactiveLine, 0x09),
+            ("starlight_fast", MotospeedMode::StarlightFast, 0x0A),
+            ("blooming", MotospeedMode::Blooming, 0x0B),
+            ("rainbow_vertical", MotospeedMode::RainbowVertical, 0x0C),
+            ("hurricane", MotospeedMode::Hurricane, 0x0D),
+            ("visor", MotospeedMode::Visor, 0x10),
+            ("rainbow_circle", MotospeedMode::RainbowCircle, 0x12),
+        ];
+        for (name, variant, byte) in cases {
+            assert_eq!(MotospeedMode::parse(name), Ok(variant));
+            assert_eq!(variant.as_byte(), byte);
+            let json = serde_json::to_string(&variant).unwrap();
+            assert_eq!(json, format!("\"{name}\""));
+            let back: MotospeedMode = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, variant);
+        }
     }
 }

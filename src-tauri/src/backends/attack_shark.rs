@@ -72,6 +72,7 @@ const GRANT_LEN: usize = 0x08;
 const DPI_MIN: u16 = 50;
 const DPI_MAX: u16 = 26000;
 const DPI_MAGIC: u16 = 20100;
+const MAX_DPI_STAGES: usize = 8;
 
 /// PAW3311 optical sensor DPI lookup table (shared across Attack Shark X11 / X6 / X3).
 const DPI_3311: [u8; 220] = [
@@ -147,7 +148,7 @@ pub fn bytes_to_dpi(x_byte: u8, y_byte: u8, is_double: bool) -> u16 {
         }
     };
     if is_double {
-        if x_byte == 0xEB {
+        if x_byte == 0xEB && y_byte == 0x01 {
             return DPI_MAGIC;
         }
         val = val.saturating_mul(2);
@@ -438,7 +439,7 @@ pub fn build_dpi_report(cfg: &MouseDpiConfig) -> [u8; DPI_LEN] {
     let mut active_mask = 0u8;
     let mut double_mask = 0u8;
 
-    for (i, st) in cfg.stages.iter().take(8).enumerate() {
+    for (i, st) in cfg.stages.iter().take(MAX_DPI_STAGES).enumerate() {
         if st.enabled {
             active_mask |= 1 << i;
         }
@@ -457,7 +458,7 @@ pub fn build_dpi_report(cfg: &MouseDpiConfig) -> [u8; DPI_LEN] {
     buf[5] = if active_mask == 0 { 0x3F } else { active_mask };
     buf[6] = double_mask;
     buf[7] = 0x20;
-    buf[24] = cfg.current_stage.min(7);
+    buf[24] = cfg.current_stage.min((MAX_DPI_STAGES - 1) as u8);
     buf[49] = 0x02; // confirmation flash
 
     let sum = checksum16(&buf, 3, 50);
@@ -793,12 +794,15 @@ impl AttackSharkController {
         let raw = Self::read_feature_with_grant(dev, RID_DPI, DPI_LEN, 1)?;
         let active_mask = raw[5];
         let double_mask = raw[6];
-        let mut stages = Vec::with_capacity(6);
-        for i in 0..6 {
+        let mut stages = Vec::with_capacity(MAX_DPI_STAGES);
+        for i in 0..MAX_DPI_STAGES {
+            let base = 25 + 3 * i;
+            if 16 + i >= raw.len() || base + 2 >= raw.len() {
+                break;
+            }
             let x = raw[8 + i];
             let y = raw[16 + i];
             let is_double = ((double_mask >> i) & 1) != 0;
-            let base = 25 + 3 * i;
             stages.push(MouseDpiStage {
                 stage: (i + 1) as u8,
                 dpi: bytes_to_dpi(x, y, is_double),
@@ -812,7 +816,7 @@ impl AttackSharkController {
             angle_snap: (raw[3] & 0x0F) == 1,
             motion_sync: (raw[4] >> 4) == 1,
             ripple_control: (raw[4] & 0x0F) == 1,
-            current_stage: raw[24].min(5),
+            current_stage: raw[24].min((MAX_DPI_STAGES - 1) as u8),
             stages,
         })
     }
@@ -887,9 +891,6 @@ impl AttackSharkController {
             for info in sorted_candidates(&cache.api) {
                 if info.interface_number() == 2 || info.usage_page() >= 0xFF00 {
                     if let Ok(dev) = info.open_device(&cache.api) {
-                        if let Err(e) = dev.set_blocking_mode(false) {
-                            log::debug!("Failed to set Attack Shark collection non-blocking: {e}");
-                        }
                         out.push(dev);
                     }
                 }
@@ -911,41 +912,6 @@ impl AttackSharkController {
             return Some((buf[4].min(100), state.into()));
         }
         None
-    }
-
-    /// Lightweight background probe across ALL vendor HID collections for Report 0x03 battery events.
-    pub fn probe_battery(&self) -> MouseBatteryInfo {
-        let devices = Self::open_all_vendor_collections();
-        if devices.is_empty() {
-            return MouseBatteryInfo {
-                connected: false,
-                percent: None,
-                state: None,
-            };
-        }
-
-        // Listen for ~600ms across all vendor collections
-        let mut buf = [0u8; 16];
-        for _ in 0..12 {
-            for dev in &devices {
-                if let Ok(n) = dev.read(&mut buf) {
-                    if let Some((pct, st)) = Self::parse_battery_event(&buf[..n]) {
-                        return MouseBatteryInfo {
-                            connected: true,
-                            percent: Some(pct),
-                            state: Some(st),
-                        };
-                    }
-                }
-            }
-            thread::sleep(Duration::from_millis(50));
-        }
-
-        MouseBatteryInfo {
-            connected: true,
-            percent: None,
-            state: None,
-        }
     }
 
     pub fn apply_dpi(&self, cfg: &MouseDpiConfig) -> Result<(), String> {
@@ -1373,5 +1339,13 @@ mod tests {
             AttackSharkController::parse_battery_event(&[0x01, 0x00]),
             None
         );
+    }
+
+    #[test]
+    fn bytes_to_dpi_magic_requires_y_byte_one() {
+        // True magic encoding (20100 DPI)
+        assert_eq!(bytes_to_dpi(0xEB, 0x01, true), 20100);
+        // Same x_byte with y_byte == 0 must NOT trigger DPI_MAGIC (index 199 -> 10000 * 2 = 20000)
+        assert_eq!(bytes_to_dpi(0xEB, 0x00, true), 20000);
     }
 }

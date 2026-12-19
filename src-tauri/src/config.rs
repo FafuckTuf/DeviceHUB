@@ -2,7 +2,7 @@ use crate::backends::attack_shark::{
     default_button_bindings, MouseButtonBinding, MouseDpiConfig, MouseLightingConfig,
 };
 use crate::backends::motospeed::MotospeedConfig;
-use crate::traits::{RgbColor, RgbEffect, RgbSpeed};
+use crate::traits::{Language, RgbColor, RgbEffect, RgbSpeed, Theme};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
@@ -352,6 +352,14 @@ fn migrate_legacy_config(legacy_path: &Path, new_path: &Path) {
 }
 
 impl AppConfig {
+    pub fn language_enum(&self) -> Language {
+        Language::from_str_lossy(&self.language)
+    }
+
+    pub fn theme_enum(&self) -> Theme {
+        Theme::from_str_lossy(&self.theme)
+    }
+
     pub fn config_path() -> PathBuf {
         let base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
         let dir = base.join("DeviceHUB");
@@ -388,9 +396,16 @@ impl AppConfig {
                     }
                     cfg.config_version = 2;
                 }
-                if cfg.profiles.len() < 3 {
-                    cfg.profiles = default_profiles();
+                let defaults = default_profiles();
+                if cfg.profiles.len() < defaults.len() {
+                    let have = cfg.profiles.len();
+                    cfg.profiles.extend(defaults.into_iter().skip(have));
                 }
+                if cfg.active_profile >= cfg.profiles.len() {
+                    cfg.active_profile = 0;
+                }
+                cfg.language = Language::from_str_lossy(&cfg.language).as_str().to_string();
+                cfg.theme = Theme::from_str_lossy(&cfg.theme).as_str().to_string();
                 cfg
             }
             Err(e) => {
@@ -524,6 +539,7 @@ fn saver_loop(path: PathBuf, rx: mpsc::Receiver<SaverMsg>) {
 
 /// Coalescing background writer that debounces rapid config updates onto a single thread.
 pub struct ConfigSaver {
+    path: PathBuf,
     tx: Mutex<mpsc::Sender<SaverMsg>>,
     handle: Mutex<Option<thread::JoinHandle<()>>>,
 }
@@ -535,9 +551,10 @@ impl ConfigSaver {
 
     pub fn start_with_path(path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
+        let thread_path = path.clone();
         let handle = match thread::Builder::new()
             .name("config-saver".into())
-            .spawn(move || saver_loop(path, rx))
+            .spawn(move || saver_loop(thread_path, rx))
         {
             Ok(h) => Some(h),
             Err(e) => {
@@ -546,15 +563,28 @@ impl ConfigSaver {
             }
         };
         Self {
+            path,
             tx: Mutex::new(tx),
             handle: Mutex::new(handle),
         }
     }
 
     pub fn schedule(&self, cfg: AppConfig) {
-        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
-        if let Err(e) = tx.send(SaverMsg::Schedule(Box::new(cfg))) {
-            log::warn!("ConfigSaver channel closed; dropping scheduled save: {e}");
+        let send_err = {
+            let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+            tx.send(SaverMsg::Schedule(Box::new(cfg))).err()
+        };
+        if let Some(mpsc::SendError(SaverMsg::Schedule(fallback_cfg))) = send_err {
+            log::warn!(
+                "ConfigSaver channel closed; falling back to synchronous save to {}",
+                self.path.display()
+            );
+            if let Err(e) = fallback_cfg.save_to(&self.path) {
+                log::error!(
+                    "Synchronous fallback config save to {} failed: {e}",
+                    self.path.display()
+                );
+            }
         }
     }
 
@@ -863,5 +893,58 @@ mod tests {
         fs::write(&legacy, r#"{"openrgb_port":8888}"#).expect("update legacy config");
         migrate_legacy_config(&legacy, &target);
         assert_eq!(AppConfig::load_from(&target).openrgb_port, 7777);
+    }
+
+    #[test]
+    fn preserves_partial_profiles_and_clamps_active_profile() {
+        let dir = TempDir::new("partial_profiles");
+        let path = dir.join("config.json");
+        let json = r#"{
+            "config_version": 2,
+            "active_profile": 5,
+            "profiles": [
+                {
+                    "color": { "r": 11, "g": 22, "b": 33 },
+                    "brightness": 44
+                }
+            ]
+        }"#;
+        fs::write(&path, json).unwrap();
+
+        let cfg = AppConfig::load_from(&path);
+        assert_eq!(cfg.profiles.len(), 3);
+        assert_eq!(cfg.profiles[0].color, RgbColor::new(11, 22, 33));
+        assert_eq!(cfg.profiles[0].brightness, 44);
+        assert_eq!(cfg.active_profile, 0);
+    }
+
+    #[test]
+    fn normalizes_language_and_theme_on_load() {
+        let dir = TempDir::new("normalize_enums");
+        let path = dir.join("config.json");
+        let json = r#"{
+            "config_version": 2,
+            "language": "  EN ",
+            "theme": " CYBER "
+        }"#;
+        fs::write(&path, json).unwrap();
+
+        let cfg = AppConfig::load_from(&path);
+        assert_eq!(cfg.language, "en");
+        assert_eq!(cfg.language_enum(), Language::En);
+        assert_eq!(cfg.theme, "cyber");
+        assert_eq!(cfg.theme_enum(), Theme::Cyber);
+
+        let fallback_path = dir.join("fallback.json");
+        fs::write(
+            &fallback_path,
+            r#"{ "config_version": 2, "language": "xx", "theme": "nope" }"#,
+        )
+        .unwrap();
+        let fallback = AppConfig::load_from(&fallback_path);
+        assert_eq!(fallback.language, "uk");
+        assert_eq!(fallback.language_enum(), Language::Uk);
+        assert_eq!(fallback.theme, "fusion");
+        assert_eq!(fallback.theme_enum(), Theme::Fusion);
     }
 }
