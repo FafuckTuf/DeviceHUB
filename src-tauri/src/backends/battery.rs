@@ -287,6 +287,13 @@ pub(crate) fn score_name_match(device_name: &str, preferred_audio_name: Option<&
     }
 }
 
+/// Returns `true` only when `DEVPKEY_Device_IsConnected` is explicitly `true`.
+/// Disconnected or indeterminate Bluetooth entries often retain stale cached battery values.
+#[cfg(any(windows, test))]
+fn should_accept_bt_battery_device(is_connected: Option<bool>) -> bool {
+    matches!(is_connected, Some(true))
+}
+
 /// Queries Windows PnP `DEVPKEY_Bluetooth_Battery` (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`)
 /// natively via SetupAPI with zero subprocess spawns.
 pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<HeadsetBatteryInfo> {
@@ -333,6 +340,12 @@ pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<Hea
                 continue;
             };
 
+            let connected_prop =
+                get_device_bool_property(guard.0, &dev_data, &DEVPKEY_DEVICE_IS_CONNECTED);
+            if !should_accept_bt_battery_device(connected_prop) {
+                continue;
+            }
+
             let raw_name =
                 get_device_string_property(guard.0, &dev_data, &DEVPKEY_Device_FriendlyName)
                     .or_else(|| {
@@ -346,17 +359,11 @@ pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<Hea
                 clean_name
             };
 
-            let is_connected =
-                get_device_bool_property(guard.0, &dev_data, &DEVPKEY_DEVICE_IS_CONNECTED)
-                    .unwrap_or(false);
             let is_hfp_ag = get_device_instance_id(guard.0, &dev_data)
                 .map(|id| id.to_ascii_uppercase().starts_with("BTHENUM\\{0000111E-"))
                 .unwrap_or(false);
 
             let mut score = score_name_match(&display_name, preferred_audio_name);
-            if is_connected {
-                score += 50;
-            }
             if is_hfp_ag {
                 score += 10;
             }
@@ -559,5 +566,12 @@ mod tests {
         let empty = select_best_headset_battery(None, None, None);
         assert!(!empty.detected);
         assert!(empty.connection_type.is_none());
+    }
+
+    #[test]
+    fn rejects_disconnected_and_unknown_bt_battery_devices() {
+        assert!(should_accept_bt_battery_device(Some(true)));
+        assert!(!should_accept_bt_battery_device(Some(false)));
+        assert!(!should_accept_bt_battery_device(None));
     }
 }
