@@ -78,6 +78,7 @@ impl Default for BloodyStatus {
 pub fn known_model_name(pid: u16) -> Option<&'static str> {
     match pid {
         0x7E36 => Some("Bloody A7 / A70"),
+        0x1BDD => Some("Bloody A70"),
         0x1003 => Some("Bloody A9 / A90"),
         0x7F1B => Some("Bloody RT5"),
         0xFEE3 => Some("Bloody J95S"),
