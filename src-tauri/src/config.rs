@@ -134,6 +134,10 @@ pub struct AppConfig {
     pub taskbar_strip_show_bt_extras: bool,
     #[serde(default = "default_true")]
     pub taskbar_strip_show_laptop: bool,
+    #[serde(default = "default_strip_bg")]
+    pub taskbar_strip_bg: String, // "dark", "transparent", "light", "accent", "auto"
+    #[serde(default)]
+    pub taskbar_strip_pos: Option<(i32, i32)>,
     #[serde(default = "default_true")]
     pub check_updates_on_startup: bool,
     #[serde(default = "default_lang")]
@@ -172,6 +176,10 @@ fn default_config_version() -> u32 {
 
 fn default_theme() -> String {
     "fusion".into()
+}
+
+fn default_strip_bg() -> String {
+    "dark".into()
 }
 
 fn migrate_v1_brightness(brightness: u8) -> u8 {
@@ -325,6 +333,8 @@ impl Default for AppConfig {
             taskbar_strip_enabled: true,
             taskbar_strip_show_bt_extras: true,
             taskbar_strip_show_laptop: true,
+            taskbar_strip_bg: "dark".into(),
+            taskbar_strip_pos: None,
             check_updates_on_startup: true,
             language: "uk".into(),
             theme: "fusion".into(),

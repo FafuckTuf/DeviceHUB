@@ -21,7 +21,7 @@ use crate::commands::{
     HotkeyStatus,
 };
 use crate::config::{AppConfig, ConfigSaver};
-use crate::taskbar_widget::TaskbarWidgetHandle;
+use crate::taskbar_widget::{StripBackground, TaskbarWidgetHandle};
 use crate::traits::{Language, TrayDeviceKind};
 use crate::tray_badge::render_battery_badge;
 use std::fmt::Write as _;
@@ -481,7 +481,7 @@ pub fn sync_taskbar_strip(app: &tauri::AppHandle) {
     let Some(runtime) = app.try_state::<TaskbarStripRuntime>() else {
         return;
     };
-    let (enabled, show_bt_extras, show_laptop, lang, batt) = {
+    let (enabled, show_bt_extras, show_laptop, bg, theme, saved_pos, lang, batt) = {
         let st = app.state::<AppState>();
         let cfg = lock_unpoisoned(&st.config);
         let batt = lock_unpoisoned(&st.battery_summary).clone();
@@ -489,13 +489,18 @@ pub fn sync_taskbar_strip(app: &tauri::AppHandle) {
             cfg.taskbar_strip_enabled,
             cfg.taskbar_strip_show_bt_extras,
             cfg.taskbar_strip_show_laptop,
+            StripBackground::from_str_lossy(&cfg.taskbar_strip_bg),
+            cfg.theme_enum(),
+            cfg.taskbar_strip_pos,
             cfg.language_enum(),
             batt,
         )
     };
 
     if !enabled {
-        runtime.widget.update(false, lang, Vec::new());
+        runtime
+            .widget
+            .update(false, lang, bg, theme, saved_pos, Vec::new());
         return;
     }
 
@@ -599,7 +604,9 @@ pub fn sync_taskbar_strip(app: &tauri::AppHandle) {
     }
 
     drop(history);
-    runtime.widget.update(true, lang, items);
+    runtime
+        .widget
+        .update(true, lang, bg, theme, saved_pos, items);
 }
 
 pub fn run() {
@@ -987,9 +994,21 @@ pub fn run() {
 
             // Spawn native Win32 taskbar battery strip + 12h hover card
             let app_for_widget = app.handle().clone();
-            let strip_widget = TaskbarWidgetHandle::spawn(Arc::new(move || {
-                show_main_window(&app_for_widget);
-            }));
+            let app_for_pos = app.handle().clone();
+            let strip_widget = TaskbarWidgetHandle::spawn(
+                Arc::new(move || {
+                    show_main_window(&app_for_widget);
+                }),
+                Arc::new(move |new_pos| {
+                    let st = app_for_pos.state::<AppState>();
+                    let cfg_snapshot = {
+                        let mut cfg = lock_unpoisoned(&st.config);
+                        cfg.taskbar_strip_pos = new_pos;
+                        cfg.clone()
+                    };
+                    st.schedule_save(cfg_snapshot);
+                }),
+            );
             app.manage(TaskbarStripRuntime {
                 history: Mutex::new(BatteryHistoryStore::new()),
                 extra_bt: Mutex::new(Vec::new()),

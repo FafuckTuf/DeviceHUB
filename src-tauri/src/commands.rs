@@ -1559,6 +1559,8 @@ pub async fn update_app_preferences(
     taskbar_strip_enabled: Option<bool>,
     taskbar_strip_show_bt_extras: Option<bool>,
     taskbar_strip_show_laptop: Option<bool>,
+    taskbar_strip_bg: Option<String>,
+    reset_taskbar_strip_pos: Option<bool>,
     language: Option<String>,
     theme: Option<String>,
     preferred_headset_id: Option<String>,
@@ -1582,6 +1584,14 @@ pub async fn update_app_preferences(
         }
         if let Some(v) = taskbar_strip_show_laptop {
             cfg.taskbar_strip_show_laptop = v;
+        }
+        if let Some(bg) = taskbar_strip_bg {
+            cfg.taskbar_strip_bg = crate::taskbar_widget::StripBackground::from_str_lossy(&bg)
+                .as_str()
+                .to_string();
+        }
+        if reset_taskbar_strip_pos == Some(true) {
+            cfg.taskbar_strip_pos = None;
         }
         let mut lang_changed = false;
         if let Some(lang) = language {

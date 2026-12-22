@@ -2491,6 +2491,8 @@ async function savePrefs(options = {}) {
       taskbarStripEnabled: $("prefTaskbarStrip").checked,
       taskbarStripShowBtExtras: $("prefTaskbarStripBtExtras").checked,
       taskbarStripShowLaptop: $("prefTaskbarStripLaptop").checked,
+      taskbarStripBg: $("prefTaskbarStripBg") ? $("prefTaskbarStripBg").value : "dark",
+      resetTaskbarStripPos: Boolean(options.resetStripPos),
       checkUpdatesOnStartup,
       language: lang,
       theme: theme,
@@ -2644,6 +2646,8 @@ $("prefHeadsetLowNotify").addEventListener("change", () => savePrefs());
 $("prefHeadsetLowThreshold").addEventListener("change", () => savePrefs());
 $("prefShowWidget").addEventListener("change", () => savePrefs());
 $("prefTaskbarStrip").addEventListener("change", () => savePrefs());
+$("prefTaskbarStripBg").addEventListener("change", () => savePrefs());
+$("btnResetStripPos").addEventListener("click", () => savePrefs({ resetStripPos: true }));
 $("prefTaskbarStripBtExtras").addEventListener("change", () => savePrefs());
 $("prefTaskbarStripLaptop").addEventListener("change", () => savePrefs());
 $("settingCheckUpdatesOnStartup").addEventListener("change", () => savePrefs());
@@ -2760,6 +2764,9 @@ async function init() {
     );
     $("prefShowWidget").checked = overview.config.show_taskbar_widget ?? true;
     $("prefTaskbarStrip").checked = overview.config.taskbar_strip_enabled ?? true;
+    if ($("prefTaskbarStripBg")) {
+      $("prefTaskbarStripBg").value = overview.config.taskbar_strip_bg || "dark";
+    }
     $("prefTaskbarStripBtExtras").checked = overview.config.taskbar_strip_show_bt_extras ?? true;
     $("prefTaskbarStripLaptop").checked = overview.config.taskbar_strip_show_laptop ?? true;
     $("settingCheckUpdatesOnStartup").checked = overview.config.check_updates_on_startup !== false;

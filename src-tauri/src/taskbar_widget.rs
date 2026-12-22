@@ -1,16 +1,53 @@
 use crate::battery_history::{BatteryDeviceKind, TaskbarBatteryItem, HISTORY_WINDOW_SECS};
-use crate::traits::Language;
+use crate::traits::{Language, Theme};
 use std::sync::{Arc, Mutex};
 
 #[cfg(windows)]
 use std::sync::atomic::{AtomicIsize, Ordering};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StripBackground {
+    #[default]
+    Dark,
+    Transparent,
+    Light,
+    Accent,
+    Auto,
+}
+
+impl StripBackground {
+    pub fn from_str_lossy(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "transparent" | "none" | "clear" => Self::Transparent,
+            "light" => Self::Light,
+            "accent" | "theme" => Self::Accent,
+            "auto" | "system" => Self::Auto,
+            _ => Self::Dark,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Transparent => "transparent",
+            Self::Light => "light",
+            Self::Accent => "accent",
+            Self::Auto => "auto",
+        }
+    }
+}
+
 #[derive(Default)]
 struct WidgetSnapshot {
     enabled: bool,
     lang: Language,
+    bg: StripBackground,
+    theme: Theme,
+    saved_pos: Option<(i32, i32)>,
     items: Vec<TaskbarBatteryItem>,
 }
+
+pub type PosChangedCallback = Arc<dyn Fn(Option<(i32, i32)>) + Send + Sync>;
 
 /// Handle to the native Win32 taskbar battery strip + 12h hover card thread.
 /// Safe to share across threads; updates are non-blocking.
@@ -21,7 +58,10 @@ pub struct TaskbarWidgetHandle {
 }
 
 impl TaskbarWidgetHandle {
-    pub fn spawn(on_open_main: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub fn spawn(
+        on_open_main: Arc<dyn Fn() + Send + Sync>,
+        on_pos_changed: PosChangedCallback,
+    ) -> Self {
         let snapshot = Arc::new(Mutex::new(WidgetSnapshot::default()));
         #[cfg(windows)]
         {
@@ -31,7 +71,12 @@ impl TaskbarWidgetHandle {
             std::thread::Builder::new()
                 .name("devicehub-taskbar-widget".into())
                 .spawn(move || {
-                    win32_impl::run_widget_loop(snap_clone, hwnd_clone, on_open_main);
+                    win32_impl::run_widget_loop(
+                        snap_clone,
+                        hwnd_clone,
+                        on_open_main,
+                        on_pos_changed,
+                    );
                 })
                 .ok();
             Self {
@@ -41,16 +86,27 @@ impl TaskbarWidgetHandle {
         }
         #[cfg(not(windows))]
         {
-            let _ = on_open_main;
+            let _ = (on_open_main, on_pos_changed);
             Self { snapshot }
         }
     }
 
-    pub fn update(&self, enabled: bool, lang: Language, items: Vec<TaskbarBatteryItem>) {
+    pub fn update(
+        &self,
+        enabled: bool,
+        lang: Language,
+        bg: StripBackground,
+        theme: Theme,
+        saved_pos: Option<(i32, i32)>,
+        items: Vec<TaskbarBatteryItem>,
+    ) {
         {
             let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
             guard.enabled = enabled;
             guard.lang = lang;
+            guard.bg = bg;
+            guard.theme = theme;
+            guard.saved_pos = saved_pos;
             guard.items = items;
         }
         #[cfg(windows)]
@@ -191,6 +247,7 @@ mod win32_impl {
     struct StripState {
         snapshot: Arc<Mutex<WidgetSnapshot>>,
         on_open_main: Arc<dyn Fn() + Send + Sync>,
+        on_pos_changed: PosChangedCallback,
         uia: Option<IUIAutomation>,
         strip_hwnd: HWND,
         card_hwnd: HWND,
@@ -198,6 +255,8 @@ mod win32_impl {
         item_rects: Vec<(i32, i32)>, // (x0, x1) in strip client px
         enabled: bool,
         lang: Language,
+        bg: StripBackground,
+        theme: Theme,
         dpi: u32,
         light_theme: bool,
         hovered_idx: Option<usize>,
@@ -719,12 +778,15 @@ mod win32_impl {
         let layout = find_taskbar_layout(st.uia.as_ref());
         let dpi = layout.as_ref().map(|l| l.dpi).unwrap_or(st.dpi.max(96));
         st.dpi = dpi;
-        st.light_theme = is_taskbar_light_theme();
+        let sys_light = is_taskbar_light_theme();
+        st.light_theme = match st.bg {
+            StripBackground::Light => true,
+            StripBackground::Dark | StripBackground::Accent | StripBackground::Transparent => false,
+            StripBackground::Auto => sys_light,
+        };
 
-        // Always draw a crisp rounded pill capsule when floating dock, dragged, or taskbar hidden
-        // so the overlay stays clearly readable even on top of games or desktop wallpaper.
-        let draw_capsule = layout.as_ref().map(|l| l.is_floating_dock).unwrap_or(true)
-            || st.user_pos_override.is_some();
+        let is_transparent = st.bg == StripBackground::Transparent;
+        let draw_capsule = !is_transparent;
 
         let bar_h = layout
             .as_ref()
@@ -734,7 +796,7 @@ mod win32_impl {
         let outer_pad = if draw_capsule {
             scale(6, dpi)
         } else {
-            scale(2, dpi)
+            scale(4, dpi)
         };
         let pad_x = scale(8, dpi);
         let gap = scale(4, dpi);
@@ -827,10 +889,16 @@ mod win32_impl {
                     pixels.fill(0);
 
                     if draw_capsule {
-                        let (br, bg, bb, ba) = if st.light_theme {
-                            (242u8, 243u8, 247u8, 232u8)
-                        } else {
-                            (34u8, 34u8, 38u8, 232u8)
+                        let (br, bg_c, bb, ba) = match st.bg {
+                            StripBackground::Light => (242u8, 243u8, 247u8, 236u8),
+                            StripBackground::Accent => match st.theme {
+                                Theme::Fusion => (54u8, 26u8, 12u8, 232u8),
+                                Theme::Cyber => (10u8, 42u8, 52u8, 232u8),
+                                Theme::Crimson => (56u8, 14u8, 24u8, 232u8),
+                                Theme::Violet => (38u8, 20u8, 58u8, 232u8),
+                            },
+                            StripBackground::Auto if sys_light => (242u8, 243u8, 247u8, 236u8),
+                            _ => (34u8, 34u8, 38u8, 232u8),
                         };
                         fill_round_rect_argb(
                             pixels,
@@ -842,21 +910,35 @@ mod win32_impl {
                             strip_h,
                             strip_h / 2,
                             br,
-                            bg,
+                            bg_c,
                             bb,
                             ba,
+                        );
+                    } else {
+                        // Transparent mode: fill with minimal alpha (1/255) across the full capsule
+                        // so the user can always grab and drag it anywhere with LMB (no click-through).
+                        let drag_alpha = if st.dragging { 72u8 } else { 1u8 };
+                        fill_round_rect_argb(
+                            pixels,
+                            strip_w,
+                            strip_h,
+                            0,
+                            0,
+                            strip_w,
+                            strip_h,
+                            strip_h / 2,
+                            20,
+                            20,
+                            24,
+                            drag_alpha,
                         );
                     }
 
                     for (i, item) in st.items.iter().enumerate() {
                         let (ix0, ix1) = st.item_rects[i];
                         let is_active = st.hovered_idx == Some(i) || st.pinned_idx == Some(i);
-                        let pill_pad_y = if draw_capsule { scale(3, dpi) } else { 0 };
-                        let pill_r = if draw_capsule {
-                            (strip_h - pill_pad_y * 2) / 2
-                        } else {
-                            scale(5, dpi)
-                        };
+                        let pill_pad_y = scale(3, dpi);
+                        let pill_r = (strip_h - pill_pad_y * 2) / 2;
                         if is_active {
                             fill_round_rect_argb(
                                 pixels,
@@ -872,22 +954,6 @@ mod win32_impl {
                                 hov_b,
                                 hov_a,
                             );
-                        } else if !draw_capsule {
-                            // Tiny alpha (1/255) so WM_MOUSEMOVE hit-tests the entire pill smoothly
-                            fill_round_rect_argb(
-                                pixels,
-                                strip_w,
-                                strip_h,
-                                ix0,
-                                0,
-                                ix1,
-                                strip_h,
-                                scale(5, dpi),
-                                0,
-                                0,
-                                0,
-                                1,
-                            );
                         }
 
                         let (gr, gg, gb) = if item.percent <= 20 || item.charging {
@@ -898,6 +964,20 @@ mod win32_impl {
 
                         let gcx = ix0 + pad_x + glyph_w / 2;
                         let gcy = strip_h / 2;
+                        if is_transparent {
+                            draw_device_glyph_argb(
+                                pixels,
+                                strip_w,
+                                strip_h,
+                                gcx + 1,
+                                gcy + 1,
+                                dpi,
+                                item.kind,
+                                0,
+                                0,
+                                0,
+                            );
+                        }
                         draw_device_glyph_argb(
                             pixels, strip_w, strip_h, gcx, gcy, dpi, item.kind, gr, gg, gb,
                         );
@@ -908,6 +988,22 @@ mod win32_impl {
                         } else {
                             (fg_r, fg_g, fg_b)
                         };
+                        if is_transparent {
+                            draw_text_argb(
+                                pixels,
+                                strip_w,
+                                strip_h,
+                                &labels[i],
+                                font,
+                                tx0 + 1,
+                                1,
+                                ix1 - pad_x + scale(3, dpi),
+                                strip_h + 1,
+                                0,
+                                0,
+                                0,
+                            );
+                        }
                         draw_text_argb(
                             pixels,
                             strip_w,
@@ -1368,12 +1464,24 @@ mod win32_impl {
             WM_APP_SYNC => {
                 STATE.with(|cell| {
                     if let Some(st) = cell.borrow_mut().as_mut() {
-                        let (enabled, lang, items) = {
+                        let (enabled, lang, bg, theme, saved_pos, items) = {
                             let guard = st.snapshot.lock().unwrap_or_else(|e| e.into_inner());
-                            (guard.enabled, guard.lang, guard.items.clone())
+                            (
+                                guard.enabled,
+                                guard.lang,
+                                guard.bg,
+                                guard.theme,
+                                guard.saved_pos,
+                                guard.items.clone(),
+                            )
                         };
                         st.enabled = enabled;
                         st.lang = lang;
+                        st.bg = bg;
+                        st.theme = theme;
+                        if !st.dragging {
+                            st.user_pos_override = saved_pos;
+                        }
                         st.items = items;
                         render_strip(st);
                     }
@@ -1512,7 +1620,12 @@ mod win32_impl {
                             let was_drag = st.drag_moved;
                             st.dragging = false;
                             st.drag_moved = false;
-                            if !was_drag {
+                            if was_drag {
+                                let final_pos = (st.last_bounds.0, st.last_bounds.1);
+                                st.user_pos_override = Some(final_pos);
+                                (st.on_pos_changed)(Some(final_pos));
+                                render_strip(st);
+                            } else {
                                 let hit = hit_test(st, x);
                                 if st.pinned_idx == hit {
                                     st.pinned_idx = None;
@@ -1582,6 +1695,7 @@ mod win32_impl {
         snapshot: Arc<Mutex<WidgetSnapshot>>,
         strip_hwnd_out: Arc<AtomicIsize>,
         on_open_main: Arc<dyn Fn() + Send + Sync>,
+        on_pos_changed: PosChangedCallback,
     ) {
         // SAFETY: Registers two private window classes and creates hidden popup windows on
         // this dedicated Win32 GUI thread.
@@ -1665,6 +1779,7 @@ mod win32_impl {
                 *cell.borrow_mut() = Some(StripState {
                     snapshot,
                     on_open_main,
+                    on_pos_changed,
                     uia,
                     strip_hwnd,
                     card_hwnd,
@@ -1672,6 +1787,8 @@ mod win32_impl {
                     item_rects: Vec::new(),
                     enabled: false,
                     lang: Language::Uk,
+                    bg: StripBackground::Dark,
+                    theme: Theme::Fusion,
                     dpi: 96,
                     light_theme: false,
                     hovered_idx: None,

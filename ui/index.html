@@ -794,6 +794,22 @@
               </div>
               <input type="checkbox" id="prefTaskbarStrip" checked />
             </label>
+            <div class="pref-row">
+              <div class="pref-copy">
+                <strong data-i18n="pref_taskbar_strip_bg">Battery overlay background &amp; position</strong>
+                <span data-i18n="pref_taskbar_strip_bg_sub">Drag the overlay anywhere with LMB; position is saved automatically</span>
+              </div>
+              <div class="inline-form">
+                <select id="prefTaskbarStripBg" aria-label="Battery overlay background" data-i18n-aria-label="pref_taskbar_strip_bg">
+                  <option value="dark" data-i18n="strip_bg_dark">Dark</option>
+                  <option value="transparent" data-i18n="strip_bg_transparent">Transparent</option>
+                  <option value="light" data-i18n="strip_bg_light">Light</option>
+                  <option value="accent" data-i18n="strip_bg_accent">Theme Accent</option>
+                  <option value="auto" data-i18n="strip_bg_auto">Auto (Windows)</option>
+                </select>
+                <button type="button" class="f-btn ghost" id="btnResetStripPos" data-i18n="strip_reset_pos">↺ Reset</button>
+              </div>
+            </div>
             <label class="pref-row">
               <div class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_bt">Show extra Bluetooth devices on strip</strong>
