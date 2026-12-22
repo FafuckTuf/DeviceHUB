@@ -1,22 +1,27 @@
 pub mod backends;
+pub mod battery_history;
 pub mod commands;
 pub mod config;
 pub mod drivers;
 pub mod logging;
+pub mod taskbar_widget;
 pub mod traits;
 pub mod tray_badge;
 
 use crate::backends::attack_shark::{AttackSharkController, MouseBatteryInfo};
 use crate::backends::audio::active_headset_name;
 use crate::backends::battery::{
-    read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
+    query_all_bluetooth_battery_devices, query_laptop_battery, read_headset_battery,
+    send_windows_notification, BluetoothBatteryDevice, HeadsetBatteryInfo,
 };
 use crate::backends::system::APP_VERSION;
+use crate::battery_history::{BatteryDeviceKind, BatteryHistoryStore, TaskbarBatteryItem};
 use crate::commands::{
     apply_keyboard_config, lock_unpoisoned, AppState, BatterySummary, DualEffectEngine,
     HotkeyStatus,
 };
 use crate::config::{AppConfig, ConfigSaver};
+use crate::taskbar_widget::TaskbarWidgetHandle;
 use crate::traits::{Language, TrayDeviceKind};
 use crate::tray_badge::render_battery_badge;
 use std::fmt::Write as _;
@@ -414,6 +419,143 @@ pub fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &
             c.mouse_state = Some(m_key);
         }
     }
+
+    sync_taskbar_strip(app);
+}
+
+struct TaskbarStripRuntime {
+    history: Mutex<BatteryHistoryStore>,
+    extra_bt: Mutex<Vec<BluetoothBatteryDevice>>,
+    laptop: Mutex<Option<(u8, bool)>>,
+    widget: TaskbarWidgetHandle,
+}
+
+/// Rebuilds the live multi-device battery list (mouse, headset, extra Bluetooth devices,
+/// laptop battery), records 12-hour history samples, and pushes the snapshot to the native
+/// Win32 taskbar strip + hover card.
+pub fn sync_taskbar_strip(app: &tauri::AppHandle) {
+    let Some(runtime) = app.try_state::<TaskbarStripRuntime>() else {
+        return;
+    };
+    let (enabled, show_bt_extras, show_laptop, lang, batt) = {
+        let st = app.state::<AppState>();
+        let cfg = lock_unpoisoned(&st.config);
+        let batt = lock_unpoisoned(&st.battery_summary).clone();
+        (
+            cfg.taskbar_strip_enabled,
+            cfg.taskbar_strip_show_bt_extras,
+            cfg.taskbar_strip_show_laptop,
+            cfg.language_enum(),
+            batt,
+        )
+    };
+
+    if !enabled {
+        runtime.widget.update(false, lang, Vec::new());
+        return;
+    }
+
+    let mut history = lock_unpoisoned(&runtime.history);
+    let mut items: Vec<TaskbarBatteryItem> = Vec::new();
+
+    // 1. Wireless Mouse (Attack Shark)
+    if batt.mouse.connected {
+        if let Some(pct) = batt.mouse.percent {
+            let charging = batt.mouse.state.as_deref() == Some("charging");
+            let key = "mouse:attack_shark".to_string();
+            history.record(&key, pct, charging);
+            items.push(TaskbarBatteryItem {
+                name: "Attack Shark X11".to_string(),
+                kind: BatteryDeviceKind::Mouse,
+                percent: pct,
+                charging,
+                connection: "2.4 GHz".to_string(),
+                samples: history.samples_for(&key),
+                estimated_minutes: history.estimate_minutes(&key, charging),
+                key,
+            });
+        }
+    }
+
+    // 2. Primary Headset (2.4 GHz USB HID or Bluetooth)
+    let mut primary_headset_lower: Option<String> = None;
+    if batt.headset.detected {
+        if let Some(pct) = batt.headset.percent {
+            let name = batt
+                .headset
+                .device_name
+                .clone()
+                .unwrap_or_else(|| tr(lang.as_str(), "headset").to_string());
+            primary_headset_lower = Some(name.to_lowercase());
+            let key = format!("headset:{}", name.to_lowercase());
+            let conn = batt
+                .headset
+                .connection_type
+                .clone()
+                .unwrap_or_else(|| batt.headset.source.clone());
+            history.record(&key, pct, batt.headset.is_charging);
+            items.push(TaskbarBatteryItem {
+                name,
+                kind: BatteryDeviceKind::Headset,
+                percent: pct,
+                charging: batt.headset.is_charging,
+                connection: conn,
+                samples: history.samples_for(&key),
+                estimated_minutes: history.estimate_minutes(&key, batt.headset.is_charging),
+                key,
+            });
+        }
+    }
+
+    // 3. Extra Bluetooth devices (gamepads, phones, speakers, keyboards, secondary audio)
+    if show_bt_extras {
+        let extras = lock_unpoisoned(&runtime.extra_bt).clone();
+        for dev in extras {
+            let lower = dev.name.to_lowercase();
+            if primary_headset_lower.as_deref() == Some(lower.as_str()) {
+                continue;
+            }
+            let key = format!("bt:{lower}");
+            history.record(&key, dev.percent, false);
+            items.push(TaskbarBatteryItem {
+                name: dev.name,
+                kind: dev.kind,
+                percent: dev.percent,
+                charging: false,
+                connection: "Bluetooth".to_string(),
+                samples: history.samples_for(&key),
+                estimated_minutes: history.estimate_minutes(&key, false),
+                key,
+            });
+        }
+    }
+
+    // 4. Laptop system battery
+    if show_laptop {
+        if let Some((pct, charging)) = *lock_unpoisoned(&runtime.laptop) {
+            let key = "laptop:system".to_string();
+            let name = match lang {
+                Language::En => "Laptop Battery",
+                Language::Ru => "Батарея ноутбука",
+                Language::Uk => "Батарея ноутбука",
+            };
+            let conn = if charging { "AC Power" } else { "Battery" };
+            history.record(&key, pct, charging);
+            items.push(TaskbarBatteryItem {
+                name: name.to_string(),
+                kind: BatteryDeviceKind::Laptop,
+                percent: pct,
+                charging,
+                connection: conn.to_string(),
+                samples: history.samples_for(&key),
+                estimated_minutes: history.estimate_minutes(&key, charging),
+                key,
+            });
+        }
+    }
+
+    drop(history);
+    runtime.widget.update(true, lang, items);
 }
 
 pub fn run() {
@@ -777,7 +919,20 @@ pub fn run() {
                 }
             });
 
-            // B1: Thread 2 — Headset battery monitor (Bluetooth + 2.4GHz USB HID) with adaptive backoff
+            // Spawn native Win32 taskbar battery strip + 12h hover card
+            let app_for_widget = app.handle().clone();
+            let strip_widget = TaskbarWidgetHandle::spawn(Arc::new(move || {
+                show_main_window(&app_for_widget);
+            }));
+            app.manage(TaskbarStripRuntime {
+                history: Mutex::new(BatteryHistoryStore::new()),
+                extra_bt: Mutex::new(Vec::new()),
+                laptop: Mutex::new(query_laptop_battery()),
+                widget: strip_widget,
+            });
+            sync_taskbar_strip(app.handle());
+
+            // B1: Thread 2 — Headset, extra Bluetooth & laptop battery monitor with adaptive backoff
             let app_headset = app.handle().clone();
             thread::spawn(move || {
                 let mut alerted_low = false;
@@ -792,6 +947,13 @@ pub fn run() {
                     };
                     let preferred_name = active_headset_name(preferred_id.as_deref());
                     let h_info = read_headset_battery(preferred_name.as_deref());
+                    let all_bt = query_all_bluetooth_battery_devices();
+                    let laptop_batt = query_laptop_battery();
+
+                    if let Some(runtime) = app_headset.try_state::<TaskbarStripRuntime>() {
+                        *lock_unpoisoned(&runtime.extra_bt) = all_bt;
+                        *lock_unpoisoned(&runtime.laptop) = laptop_batt;
+                    }
 
                     let (notify_enabled, threshold, lang, changed, summary) = {
                         let st = app_headset.state::<AppState>();
@@ -827,6 +989,8 @@ pub fn run() {
                         }
                         update_tray_displays(&app_headset, &summary.headset, &summary.mouse);
                         last_headset_info = Some(h_info.clone());
+                    } else {
+                        sync_taskbar_strip(&app_headset);
                     }
 
                     if let Some(pct) = h_info.percent {
@@ -934,6 +1098,9 @@ pub fn run() {
             app_handle.state::<AppState>().flush_config();
         }
         RunEvent::Exit => {
+            if let Some(runtime) = app_handle.try_state::<TaskbarStripRuntime>() {
+                runtime.widget.shutdown();
+            }
             app_handle.state::<AppState>().shutdown_config();
             logging::flush_logs();
         }

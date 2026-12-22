@@ -1556,6 +1556,9 @@ pub async fn update_app_preferences(
     headset_low_battery_notify: bool,
     headset_low_battery_threshold: u8,
     show_taskbar_widget: Option<bool>,
+    taskbar_strip_enabled: Option<bool>,
+    taskbar_strip_show_bt_extras: Option<bool>,
+    taskbar_strip_show_laptop: Option<bool>,
     language: Option<String>,
     theme: Option<String>,
     preferred_headset_id: Option<String>,
@@ -1570,6 +1573,15 @@ pub async fn update_app_preferences(
         cfg.headset_low_battery_threshold = headset_low_battery_threshold.clamp(5, 50);
         if let Some(v) = show_taskbar_widget {
             cfg.show_taskbar_widget = v;
+        }
+        if let Some(v) = taskbar_strip_enabled {
+            cfg.taskbar_strip_enabled = v;
+        }
+        if let Some(v) = taskbar_strip_show_bt_extras {
+            cfg.taskbar_strip_show_bt_extras = v;
+        }
+        if let Some(v) = taskbar_strip_show_laptop {
+            cfg.taskbar_strip_show_laptop = v;
         }
         let mut lang_changed = false;
         if let Some(lang) = language {
@@ -1598,6 +1610,7 @@ pub async fn update_app_preferences(
     let batt = lock_unpoisoned(&state.battery_summary).clone();
     state.schedule_save(cfg_snapshot);
     crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
+    crate::sync_taskbar_strip(&app);
     if language_changed {
         if let Err(e) = app.emit("preferences-updated", ()) {
             log::warn!("Failed to emit preferences-updated event: {e}");

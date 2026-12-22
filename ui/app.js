@@ -2488,6 +2488,9 @@ async function savePrefs(options = {}) {
       headsetLowBatteryNotify: $("prefHeadsetLowNotify").checked,
       headsetLowBatteryThreshold: Number($("prefHeadsetLowThreshold").value) || 20,
       showTaskbarWidget: $("prefShowWidget").checked,
+      taskbarStripEnabled: $("prefTaskbarStrip").checked,
+      taskbarStripShowBtExtras: $("prefTaskbarStripBtExtras").checked,
+      taskbarStripShowLaptop: $("prefTaskbarStripLaptop").checked,
       checkUpdatesOnStartup,
       language: lang,
       theme: theme,
@@ -2640,6 +2643,9 @@ $("prefHideDisconnected").addEventListener("change", () => savePrefs());
 $("prefHeadsetLowNotify").addEventListener("change", () => savePrefs());
 $("prefHeadsetLowThreshold").addEventListener("change", () => savePrefs());
 $("prefShowWidget").addEventListener("change", () => savePrefs());
+$("prefTaskbarStrip").addEventListener("change", () => savePrefs());
+$("prefTaskbarStripBtExtras").addEventListener("change", () => savePrefs());
+$("prefTaskbarStripLaptop").addEventListener("change", () => savePrefs());
 $("settingCheckUpdatesOnStartup").addEventListener("change", () => savePrefs());
 $("prefLanguage").addEventListener("change", () => savePrefs({ explicitLangChange: true }));
 $("prefTheme").addEventListener("change", () => savePrefs());
@@ -2753,6 +2759,9 @@ async function init() {
       overview.config.headset_low_battery_threshold ?? 20
     );
     $("prefShowWidget").checked = overview.config.show_taskbar_widget ?? true;
+    $("prefTaskbarStrip").checked = overview.config.taskbar_strip_enabled ?? true;
+    $("prefTaskbarStripBtExtras").checked = overview.config.taskbar_strip_show_bt_extras ?? true;
+    $("prefTaskbarStripLaptop").checked = overview.config.taskbar_strip_show_laptop ?? true;
     $("settingCheckUpdatesOnStartup").checked = overview.config.check_updates_on_startup !== false;
     $("prefAutostart").checked = Boolean(overview.autostart_enabled);
 

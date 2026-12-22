@@ -1,5 +1,7 @@
 use crate::backends::usb_headset;
+use crate::battery_history::BatteryDeviceKind;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::process::Command;
 
 #[cfg(windows)]
@@ -294,9 +296,108 @@ fn should_accept_bt_battery_device(is_connected: Option<bool>) -> bool {
     matches!(is_connected, Some(true))
 }
 
-/// Queries Windows PnP `DEVPKEY_Bluetooth_Battery` (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`)
-/// natively via SetupAPI with zero subprocess spawns.
-pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<HeadsetBatteryInfo> {
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BluetoothBatteryDevice {
+    pub name: String,
+    pub percent: u8,
+    pub kind: BatteryDeviceKind,
+    pub is_hfp_ag: bool,
+}
+
+/// Classifies a Bluetooth PnP device into an icon category for the taskbar battery strip.
+pub fn classify_bt_device_kind(name: &str, is_hfp_ag: bool) -> BatteryDeviceKind {
+    let lower = name.to_ascii_lowercase();
+    let lower_uni = name.to_lowercase();
+
+    for kw in [
+        "xbox",
+        "dualsense",
+        "dualshock",
+        "wireless controller",
+        "gamepad",
+        "8bitdo",
+        "pro controller",
+        "joy-con",
+        "геймпад",
+    ] {
+        if lower.contains(kw) || lower_uni.contains(kw) {
+            return BatteryDeviceKind::Gamepad;
+        }
+    }
+    for kw in [
+        "iphone",
+        "pixel",
+        "galaxy s",
+        "galaxy a",
+        "galaxy z",
+        "redmi",
+        "xiaomi",
+        "poco",
+        "oneplus",
+        "huawei",
+        "honor",
+        "realme",
+        "oppo",
+        "vivo",
+        "nothing phone",
+        "smartphone",
+        "телефон",
+    ] {
+        if lower.contains(kw) || lower_uni.contains(kw) {
+            return BatteryDeviceKind::Phone;
+        }
+    }
+    for kw in [
+        "mouse",
+        "mx master",
+        "mx anywhere",
+        "basilisk",
+        "superlight",
+        "deathadder",
+        "attack shark",
+        "миш",
+        "мыш",
+    ] {
+        if lower.contains(kw) || lower_uni.contains(kw) {
+            return BatteryDeviceKind::Mouse;
+        }
+    }
+    for kw in ["keyboard", "keychron", "клавіатур", "клавиатур"] {
+        if lower.contains(kw) || lower_uni.contains(kw) {
+            return BatteryDeviceKind::Keyboard;
+        }
+    }
+    if is_hfp_ag {
+        return BatteryDeviceKind::Headset;
+    }
+    for kw in [
+        "headset",
+        "headphone",
+        "airpod",
+        "buds",
+        "earbud",
+        "wh-",
+        "wf-",
+        "arctis",
+        "barracuda",
+        "kraken",
+        "hyperx",
+        "onikuma",
+        "навушник",
+        "наушник",
+        "гарнітур",
+        "гарнитур",
+    ] {
+        if lower.contains(kw) || lower_uni.contains(kw) {
+            return BatteryDeviceKind::Headset;
+        }
+    }
+    BatteryDeviceKind::Other
+}
+
+/// Queries ALL currently connected Bluetooth PnP devices exposing `DEVPKEY_Bluetooth_Battery`,
+/// deduplicated by cleaned device name.
+pub fn query_all_bluetooth_battery_devices() -> Vec<BluetoothBatteryDevice> {
     #[cfg(windows)]
     {
         // SAFETY: Querying only present Bluetooth-enumerated PnP devices (`BTHENUM`) with no
@@ -312,12 +413,12 @@ pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<Hea
             Ok(h) => h,
             Err(e) => {
                 log::warn!("SetupDiGetClassDevsW failed while querying Bluetooth battery: {e}");
-                return None;
+                return Vec::new();
             }
         };
         let guard = DevInfoGuard(handle);
 
-        let mut best: Option<(i32, HeadsetBatteryInfo)> = None;
+        let mut dedup: HashMap<String, BluetoothBatteryDevice> = HashMap::new();
         let mut idx: u32 = 0;
 
         loop {
@@ -351,10 +452,10 @@ pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<Hea
                     .or_else(|| {
                         get_device_string_property(guard.0, &dev_data, &DEVPKEY_Device_DeviceDesc)
                     })
-                    .unwrap_or_else(|| "Bluetooth Headset".to_string());
+                    .unwrap_or_else(|| "Bluetooth Device".to_string());
             let clean_name = clean_bt_device_name(&raw_name);
             let display_name = if clean_name.is_empty() {
-                "Bluetooth Headset".to_string()
+                "Bluetooth Device".to_string()
             } else {
                 clean_name
             };
@@ -363,32 +464,98 @@ pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<Hea
                 .map(|id| id.to_ascii_uppercase().starts_with("BTHENUM\\{0000111E-"))
                 .unwrap_or(false);
 
-            let mut score = score_name_match(&display_name, preferred_audio_name);
-            if is_hfp_ag {
-                score += 10;
-            }
-
-            let candidate = HeadsetBatteryInfo {
-                detected: true,
-                device_name: Some(display_name),
-                percent: Some(pct),
-                source: "Bluetooth".into(),
-                connection_type: Some("Bluetooth".into()),
-                is_charging: false,
+            let kind = classify_bt_device_kind(&display_name, is_hfp_ag);
+            let key = display_name.to_lowercase();
+            let entry = BluetoothBatteryDevice {
+                name: display_name,
+                percent: pct,
+                kind,
+                is_hfp_ag,
             };
 
-            if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
-                best = Some((score, candidate));
+            match dedup.get_mut(&key) {
+                Some(existing) => {
+                    // Prefer HFP AG node if both exist for the same headset
+                    if entry.is_hfp_ag && !existing.is_hfp_ag {
+                        *existing = entry;
+                    }
+                }
+                None => {
+                    dedup.insert(key, entry);
+                }
             }
         }
 
-        best.map(|(_, info)| info)
+        let mut list: Vec<BluetoothBatteryDevice> = dedup.into_values().collect();
+        list.sort_by_key(|a| a.name.to_lowercase());
+        list
     }
     #[cfg(not(windows))]
     {
-        let _ = preferred_audio_name;
+        Vec::new()
+    }
+}
+
+/// Queries the system laptop battery via Win32 `GetSystemPowerStatus`.
+/// Returns `None` on desktop PCs without a battery (`BatteryFlag == 128`).
+pub fn query_laptop_battery() -> Option<(u8, bool)> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+        let mut sps = SYSTEM_POWER_STATUS::default();
+        // SAFETY: `sps` is a valid mutable `SYSTEM_POWER_STATUS` out-pointer.
+        if unsafe { GetSystemPowerStatus(&mut sps) }.is_ok() {
+            // 128 = No system battery, 255 = Unknown
+            if sps.BatteryFlag == 128 || sps.BatteryLifePercent > 100 {
+                return None;
+            }
+            let charging = sps.ACLineStatus == 1 || (sps.BatteryFlag & 8) != 0;
+            return Some((sps.BatteryLifePercent, charging));
+        }
         None
     }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Queries Windows PnP `DEVPKEY_Bluetooth_Battery` (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`)
+/// natively via SetupAPI with zero subprocess spawns.
+pub fn query_bluetooth_battery(preferred_audio_name: Option<&str>) -> Option<HeadsetBatteryInfo> {
+    let all = query_all_bluetooth_battery_devices();
+    let mut best: Option<(i32, HeadsetBatteryInfo)> = None;
+
+    for dev in all {
+        // Only consider audio/headset or unclassified devices as the primary headset battery
+        if !matches!(
+            dev.kind,
+            BatteryDeviceKind::Headset | BatteryDeviceKind::Other
+        ) && !dev.is_hfp_ag
+        {
+            continue;
+        }
+        let mut score = score_name_match(&dev.name, preferred_audio_name);
+        if dev.is_hfp_ag {
+            score += 10;
+        }
+        if dev.kind == BatteryDeviceKind::Headset {
+            score += 5;
+        }
+        let candidate = HeadsetBatteryInfo {
+            detected: true,
+            device_name: Some(dev.name),
+            percent: Some(dev.percent),
+            source: "Bluetooth".into(),
+            connection_type: Some("Bluetooth".into()),
+            is_charging: false,
+        };
+        if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+            best = Some((score, candidate));
+        }
+    }
+
+    best.map(|(_, info)| info)
 }
 
 /// Selects the best available headset battery reading between 2.4 GHz USB HID and Bluetooth.

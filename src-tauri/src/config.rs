@@ -129,6 +129,12 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub show_taskbar_widget: bool,
     #[serde(default = "default_true")]
+    pub taskbar_strip_enabled: bool,
+    #[serde(default = "default_true")]
+    pub taskbar_strip_show_bt_extras: bool,
+    #[serde(default = "default_true")]
+    pub taskbar_strip_show_laptop: bool,
+    #[serde(default = "default_true")]
     pub check_updates_on_startup: bool,
     #[serde(default = "default_lang")]
     pub language: String, // "uk", "ru", "en"
@@ -316,6 +322,9 @@ impl Default for AppConfig {
             headset_low_battery_notify: true,
             headset_low_battery_threshold: 20,
             show_taskbar_widget: true,
+            taskbar_strip_enabled: true,
+            taskbar_strip_show_bt_extras: true,
+            taskbar_strip_show_laptop: true,
             check_updates_on_startup: true,
             language: "uk".into(),
             theme: "fusion".into(),
