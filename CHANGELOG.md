@@ -5,6 +5,25 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-22
+
+### Added
+- **Native Win32 Taskbar Battery Overlay + 12h Hover Card** (`src-tauri/src/taskbar_widget.rs`, `src-tauri/src/battery_history.rs`):
+  - Per-pixel alpha native Windows 11/10 overlay near the clock (UI Automation `SystemTray.*` bounds detection for both standard Windows 11 and Windhawk / floating dock taskbars).
+  - Hover or click any device for a rounded Windows 11 card showing device name, connection badge (`2.4 GHz` / `Bluetooth` / `AC Power`), large %, progress bar, estimated time remaining (UA/RU/EN), and a 12-hour battery history chart.
+  - Supports Attack Shark mice, 2.4 GHz & Bluetooth headsets, extra Bluetooth devices (gamepads, phones, speakers, keyboards), and laptop system battery.
+  - Persistent in borderless games, freely draggable in X/Y with auto-saved position (`config.json`), **5 background modes** (Dark, Transparent with drop-shadow, Light, Theme Accent, Auto), Reset Position button, tray menu toggle, and global hotkey **`Ctrl + Alt + B`**.
+
+### Fixed
+- **Attack Shark X11 Button Remapping** (`src-tauri/src/backends/attack_shark.rs`, `src-tauri/src/config.rs`):
+  - Fixed Report `0x08` write checksum to single-byte at offset `58` (`buf[57] = 0x00`) per firmware spec.
+  - Validated `GET_FEATURE 0x08` responses with a clean 18-slot vendor-default fallback (`default_buttons_raw`) so uninitialized dongle memory is never written back.
+  - Fixed DPI Cycle button hardware slot (`#6` instead of `#4`) with automatic `config.json` migration.
+
+### Security & Polish
+- Resolved `%SystemRoot%` absolute paths for `powershell.exe` and `explorer.exe` to prevent Windows binary planting; switched OTA PowerShell TLS to `-bor [Net.SecurityProtocolType]::Tls12`; removed unused `global-shortcut:default` WebView capability; added `persist-credentials: false` across CI/Release workflows.
+- Landing page (`landing/`): `impeccable` UI polish, `no-ai-slop` copy pass across EN/UA/RU, strict CSP & `safeReleaseUrl` validation, and `vite` upgraded to `6.4.6` (`0` npm vulnerabilities).
+
 ## [0.8.1] - 2026-12-19
 
 ### Fixed
