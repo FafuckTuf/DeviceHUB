@@ -1,24 +1,24 @@
-# AGENTS-INFO.md — Технический справочник DeviceHUB v0.8.1
+# AGENTS-INFO.md — Технический справочник DeviceHUB v0.9.0
 
-> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.8.1** (ранее **ASUSlightHub**).
+> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.9.0** (ранее **ASUSlightHub**).
 
 ---
 
-## 1. Общая сводка проекта (Snapshot v0.8.1)
+## 1. Общая сводка проекта (Snapshot v0.9.0)
 
 | Параметр | Значение |
 |---|---|
 | Название / crate | `DeviceHUB` (`device-hub`, bin `DeviceHUB`, lib `device_hub_lib`) |
-| Версия | `0.8.1` (единственный источник: `src-tauri/Cargo.toml`) |
+| Версия | `0.9.0` (единственный источник: `src-tauri/Cargo.toml`) |
 | Платформа | **Windows-only** (Win32 ACPI, SetupAPI, WASAPI, Registry, USB HID) |
 | Стек | Rust (`edition = "2021"`, `rust-version = "1.88"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера) |
 | Лицензия | `GPL-3.0-only` |
 | Identifier | `io.github.devicehub` |
 | Репозиторий | `https://github.com/FafuckTuf/DeviceHUB` (OTA-валидатор также принимает legacy `FafuckTuf/ASUSlightHub`) |
-| Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — **~4.1 MB** (`4,280,320` байт / `4.08 MB`) |
+| Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — **4.23 MB** (`4,430,336` байт) |
 | Release profile | `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` |
 | IPC-команды | **41** `#[tauri::command]` эндпоинт |
-| Покрытие тестами | **136** Rust unit-тестов (`cargo test --locked`: **134** lib + **2** bin в `src/main.rs`), 0 failures |
+| Покрытие тестами | **141** Rust unit-тест (`cargo test --locked`: **139** lib + **2** bin в `src/main.rs`), 0 failures |
 | Static analysis | 0 предупреждений Clippy под `-D warnings -W clippy::undocumented_unsafe_blocks` |
 | Локализация | 3 языка (`uk`, `ru`, `en`), по **408** ключей в `ui/i18n/{uk,ru,en}.json` (0 diff, 0 Cyrillic в `en.json` и `app.js`) |
 | Гигиена UI | **0** `innerHTML` в `ui/app.js`, **0** `transition: all` в `ui/styles.css` |
@@ -485,8 +485,8 @@ Stop-Process -Name DeviceHUB -ErrorAction SilentlyContinue
 
 ## 10. Матрица аппаратной верификации и открытые задачи
 
-### Проверено автоматически (v0.8.1)
-- Релизная сборка `DeviceHUB.exe` (`4,280,320` байт / `4.08 MB`), `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks` (0 warnings), **136** unit-тестов (**134** lib + **2** bin), `node --check ui/app.js`.
+### Проверено автоматически (v0.9.0)
+- Релизная сборка `DeviceHUB.exe` (`4,430,336` байт / `4.23 MB`), `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks` (0 warnings), **141** unit-тест (**139** lib + **2** bin), `node --check ui/app.js`, `vite build` (`vite 6.4.6`, 0 npm vulnerabilities).
 - Локализация `ui/i18n/{en,ru,uk}.json`: по **408** ключей, 0 diff, 0 Cyrillic в `en.json` и `app.js`, 0 `innerHTML`, 0 `transition: all`.
 - Golden-byte тесты для `attack_shark.rs`, `bloody.rs` (вкл. A70 `09DA:1BDD`), `motospeed.rs` (14 PID), `usb_headset.rs` (80 PID + `0x0065`), `openrgb.rs`, и всех 5 модульных драйверов в `src-tauri/src/drivers/` (**84** PID).
 

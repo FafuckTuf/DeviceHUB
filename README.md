@@ -16,7 +16,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ---
 
-### What it can do right now (v0.8.1)
+### What it can do right now (v0.9.0)
 
 #### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
@@ -26,7 +26,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
   - Hardware: `Static`, `Pulse` (Breathing), `Flash` (Strobe), `Color Cycle`, `Off`.
   - Software Dual-Color: `Dual Fade` and `Dual Pulse` — smooth crossfade or alternating pulse between Color 1 and Color 2.
   - **Audio Pulse (Audio-Reactive RGB)**: live WASAPI peak metering that pulses the keyboard in real time to your music and games (0% CPU when switched back to hardware modes).
-- **Power states, Autostart, Auto-Update & Global Hotkeys**: 1-click **Start with Windows**, built-in **GitHub update checker**, backlight power states (`Awake / Boot / Sleep / Shutdown`), and global hotkeys `Ctrl + Alt + ↑ / ↓` (±10%) and `Ctrl + Alt + L` (toggle On/Off).
+- **Power states, Autostart, Auto-Update & Global Hotkeys**: 1-click **Start with Windows**, built-in **GitHub update checker**, backlight power states (`Awake / Boot / Sleep / Shutdown`), and global hotkeys `Ctrl + Alt + ↑ / ↓` (±10%), `Ctrl + Alt + L` (toggle keyboard On/Off), and `Ctrl + Alt + B` (toggle battery overlay On/Off in games).
 
 #### 2. Gaming Mice — Universal Windows Controls, Attack Shark & Bloody
 - **Universal Native Mode (ANY mouse)** (`win_mouse.rs`): control Windows pointer speed (`1–20`), Enhance Pointer Precision (mouse acceleration), wheel scroll lines (`1–20`), and double-click interval (`200–900 ms`) via native Win32 APIs (`SystemParametersInfoW` / `SetDoubleClickTime`) — works out of the box with every USB/Bluetooth mouse.
@@ -43,7 +43,8 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 - **Windows WASAPI audio mixer**: instant volume sliders and mute buttons for all active headphones, speakers, and microphones.
 - **Bluetooth & 2.4 GHz USB HID headset battery monitor**: automatically reads battery % from Windows PnP (`DEVPKEY_Bluetooth_Battery`) for Bluetooth headsets (works with realme Buds, Onikuma GT808 in BT mode, etc.) and over native USB HID (`usb_headset.rs`) for 2.4 GHz wireless dongles (SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer, and standard HID Battery devices), including charging state.
 - **Low-battery Windows notifications**: native Windows Toast alerts when your headset drops below a chosen threshold (`10%–30%`), with a toggle to turn them on/off anytime.
-- **Native Windows Taskbar numeric battery icons**: crisp numeric icons rendered in Rust directly inside the Windows system tray (next to the clock) — separate icons for your headset and mouse, no annoying floating windows.
+- **Native Windows Taskbar Battery Overlay + 12h Hover Card (`taskbar_widget.rs`, `battery_history.rs`)**: per-pixel alpha Win32 overlay near the clock (UI Automation tray detection for both standard Windows 11 and Windhawk / floating docks) showing mouse, headset, extra Bluetooth devices (gamepads, phones, speakers, keyboards), and laptop battery. Hover or click for a rounded Windows 11 card with a **12-hour battery chart** and ETA. Stays visible in borderless games, freely draggable in X/Y with saved position, **5 background modes** (`Dark`, `Transparent`, `Light`, `Theme Accent`, `Auto`), and instant toggle via `Ctrl + Alt + B` or tray menu.
+- **Native Windows Taskbar numeric battery icons**: optional crisp numeric icons rendered in Rust directly inside the Windows system tray (next to the clock).
 
 #### 4. Future Peripherals & Sync (`OpenRGB SDK`)
 - Built-in TCP client for **OpenRGB SDK Server** (`127.0.0.1:6742`).
@@ -102,7 +103,7 @@ The project is actively evolving! Planned future updates include:
 
 ---
 
-### Что уже умеет программа (v0.8.1)
+### Что уже умеет программа (v0.9.0)
 
 #### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
@@ -112,7 +113,7 @@ The project is actively evolving! Planned future updates include:
   - Аппаратные: `Static`, `Pulse` (дыхание), `Flash` (стробоскоп), `Color Cycle`, `Off`.
   - Программные двухцветные: `Dual Fade` и `Dual Pulse` — плавный перелив или чередование между **Цветом 1** и **Цветом 2**.
   - **Audio Pulse (аудио-реактивная подсветка)**: пульсация клавиатуры в реальном времени в такт музыке и звукам в играх (через Windows WASAPI; при переключении на обычные режимы фоновый поток полностью засыпает с 0% CPU).
-- **Автозапуск, автопроверка обновлений и хоткеи**: **автозапуск вместе с Windows** в один клик, **проверка обновлений с GitHub**, режимы питания (`Awake / Boot / Sleep / Shutdown`) и глобальные хоткеи `Ctrl + Alt + ↑ / ↓` (±10%) и `Ctrl + Alt + L` (вкл/выкл).
+- **Автозапуск, автопроверка обновлений и хоткеи**: **автозапуск вместе с Windows** в один клик, **проверка обновлений с GitHub**, режимы питания (`Awake / Boot / Sleep / Shutdown`) и глобальные хоткеи `Ctrl + Alt + ↑ / ↓` (±10%), `Ctrl + Alt + L` (вкл/выкл клавиатуры) и `Ctrl + Alt + B` (вкл/выкл виджета заряда прямо в игре).
 
 #### 2. Игровые мышки (универсальный режим Windows + Attack Shark + Bloody)
 - **Universal Native Mode (любая мышь)** (`win_mouse.rs`): настройка скорости указателя Windows (`1–20`), акселерации (Enhance Pointer Precision), строк прокрутки колеса (`1–20`) и интервала двойного клика (`200–900 мс`) напрямую через Win32 (`SystemParametersInfoW` / `SetDoubleClickTime`).
@@ -129,7 +130,8 @@ The project is actively evolving! Planned future updates include:
 - **Быстрый микшер Windows (WASAPI)**: плавная громкость и быстрый Mute для всех подключённых наушников, колонок и микрофонов.
 - **Отслеживание заряда Bluetooth и 2.4 GHz USB HID гарнитур**: программа читает процент заряда Bluetooth-наушников из Windows (проверено на *realme Buds T310*, работает с *Onikuma GT808* в BT-режиме и другими BT-гарнитурами) и беспроводных 2.4 GHz донглов через нативный USB HID (`usb_headset.rs`: SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer и стандартные HID Battery), включая статус зарядки.
 - **Уведомления о низком заряде**: нативные уведомления Windows при падении заряда ниже выбранного порога (`10%–30%`), с возможностью включить/выключить и кнопкой теста.
-- **Цифровые иконки заряда прямо в трее Windows (возле часов)**: никаких лишних плавающих окошек поверх игр — аккуратные иконки с цифрой заряда и цветной полоской отдельно для гарнитуры и мышки прямо в системной панели Windows (достаточно вытащить их из стрелочки `^` на панель).
+- **Нативный виджет заряда возле часов + карточка с 12-часовым графиком (`taskbar_widget.rs`, `battery_history.rs`)**: лёгкий Win32-оверлей с UI Automation (работает и на стандартной Windows 11, и с Windhawk / док-панелью) для мышки, гарнитуры, других Bluetooth-устройств (геймпады, телефоны, колонки) и батареи ноутбука. При наведении/клике открывается карточка с уровнем заряда, типом подключения, прогнозом времени и 12-часовым графиком. Работает поверх borderless-игр, свободно перетаскивается мышкой (позиция сохраняется), поддерживает **5 режимов фона** (`Тёмный`, `Прозрачный`, `Светлый`, `Цвет темы`, `Авто`) и быстрое переключение по `Ctrl + Alt + B`.
+- **Цифровые иконки заряда в трее Windows**: опциональные иконки с цифрой заряда отдельно для гарнитуры и мышки в системном трее.
 
 #### 4. Будущая периферия и синхронизация (`OpenRGB SDK`)
 - Встроенный лёгкий клиент **OpenRGB SDK** (`127.0.0.1:6742`) — если поменяешь мышку, наушники или добавишь LED-ленту, программа подхватит их без переписывания кода.
