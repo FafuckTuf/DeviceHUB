@@ -343,7 +343,7 @@ pub fn default_button_bindings() -> Vec<MouseButtonBinding> {
             read_only: false,
         },
         MouseButtonBinding {
-            slot: 4,
+            slot: 6,
             label: "DPI Cycle".into(),
             action: "dpi-cycle".into(),
             read_only: false,
@@ -514,17 +514,69 @@ pub fn build_polling_report(profile: u8, hz: u16) -> Result<[u8; POLL_LEN], Stri
     Ok(buf)
 }
 
-/// Applies button binding edits onto an existing Feature Report `0x08` buffer
-/// (read-modify-write) and recomputes the trailing u16 BE checksum.
+/// Builds a clean 59-byte vendor-default Feature Report `0x08` buffer containing all 18
+/// button slots (1=left, 2=right, 3=middle, 4..5=disabled, 6=dpi-cycle, 7=forward,
+/// 8=backward, 9..16=disabled, 17=scroll-up, 18=scroll-down) with the single-byte write checksum.
+pub fn default_buttons_raw(profile: u8) -> Vec<u8> {
+    let mut buf = vec![0u8; BUTTON_LEN];
+    buf[0] = RID_BUTTONS;
+    buf[1] = BUTTON_LEN as u8;
+    buf[2] = profile.clamp(1, 5);
+
+    const VENDOR_DEFAULT_ACTIONS: [u8; 18] = [
+        0x02, // 1: left-click
+        0x03, // 2: right-click
+        0x04, // 3: middle-click
+        0x01, // 4: disabled
+        0x01, // 5: disabled (read-only)
+        0x0D, // 6: dpi-cycle
+        0x06, // 7: forward
+        0x05, // 8: backward
+        0x01, // 9: disabled
+        0x01, // 10: disabled
+        0x01, // 11: disabled
+        0x01, // 12: disabled
+        0x01, // 13: disabled
+        0x01, // 14: disabled
+        0x01, // 15: disabled
+        0x01, // 16: disabled
+        0x09, // 17: scroll-up
+        0x0A, // 18: scroll-down
+    ];
+
+    for (idx, &action) in VENDOR_DEFAULT_ACTIONS.iter().enumerate() {
+        let off = 3 + 3 * idx;
+        buf[off] = action;
+    }
+
+    let sum = checksum16(&buf, 3, 57);
+    buf[57] = 0x00;
+    buf[58] = (sum & 0xFF) as u8;
+    buf
+}
+
+/// Validates that a raw buffer returned by `GET_FEATURE 0x08` actually contains a button report
+/// (and not stale/garbage dongle memory such as `[0xA0, 0x00, ...]`).
+fn is_valid_buttons_frame(raw: &[u8]) -> bool {
+    if raw.len() < BUTTON_LEN || raw[0] != RID_BUTTONS {
+        return false;
+    }
+    let actual = checksum16(raw, 3, 57);
+    let as_u16_be = ((raw[57] as u16) << 8) | (raw[58] as u16);
+    as_u16_be == actual || (raw[57] == 0x00 && raw[58] == (actual & 0xFF) as u8)
+}
+
+/// Applies button binding edits onto a Feature Report `0x08` buffer and writes the firmware's
+/// single-byte trailing checksum at byte 58 (`buf[57] = 0x00`).
 pub fn build_buttons_report(
     mut buf: Vec<u8>,
     profile: u8,
     bindings: &[MouseButtonBinding],
 ) -> Vec<u8> {
+    let prof = profile.clamp(1, 5);
     if buf.len() < BUTTON_LEN {
         buf.resize(BUTTON_LEN, 0);
     }
-    let prof = profile.clamp(1, 5);
     buf[0] = RID_BUTTONS;
     buf[1] = BUTTON_LEN as u8;
     buf[2] = prof;
@@ -541,10 +593,10 @@ pub fn build_buttons_report(
         }
     }
 
-    // Trailing checksum at bytes 57..59 (u16 BE sum of bytes 3..57)
+    // Attack Shark X11 Report 0x08 write checksum is a single low byte at offset 58 (byte 57 = 0x00).
     if buf.len() >= 59 {
         let sum = checksum16(&buf, 3, 57);
-        buf[57] = (sum >> 8) as u8;
+        buf[57] = 0x00;
         buf[58] = (sum & 0xFF) as u8;
     }
     buf
@@ -749,6 +801,12 @@ impl AttackSharkController {
                 "Short read for 0x{rid:02X}: got {read}/{len} bytes"
             ));
         }
+        if payload[0] != rid {
+            return Err(format!(
+                "Unexpected report ID for 0x{rid:02X}: got 0x{:02X}",
+                payload[0]
+            ));
+        }
         // Zero-pad if descriptor returned trimmed transfer size (e.g. 52 vs 56, 13 vs 15)
         payload.resize(len, 0);
         Ok(payload)
@@ -943,7 +1001,11 @@ impl AttackSharkController {
             Self::read_feature_with_grant(&dev, RID_BUTTONS, BUTTON_LEN, prof)
         });
         let raw = match res {
-            Ok(raw) => raw,
+            Ok(raw) if is_valid_buttons_frame(&raw) => raw,
+            Ok(_) => {
+                log::warn!("Attack Shark read_buttons returned invalid frame for profile {prof}");
+                return default_button_bindings();
+            }
             Err(e) => {
                 log::warn!("Attack Shark read_buttons failed for profile {prof}: {e}");
                 return default_button_bindings();
@@ -959,8 +1021,9 @@ impl AttackSharkController {
         out
     }
 
-    /// Writes custom button mappings (Report 0x08) using read-modify-write.
-    /// Returns an error if reading the existing bindings fails rather than wiping untouched slots with zeros.
+    /// Writes custom button mappings (Report 0x08).
+    /// Uses read-modify-write when the dongle returns a valid 0x08 frame, and otherwise starts
+    /// from the clean vendor-default 18-slot table so uninitialized dongle memory is never written.
     pub fn apply_buttons(
         &self,
         profile: u8,
@@ -969,8 +1032,22 @@ impl AttackSharkController {
         let prof = profile.clamp(1, 5);
         with_hid_cache(|cache| {
             let (dev, _) = Self::open_feature_device_cached(cache)?;
-            let raw = Self::read_feature_with_grant(&dev, RID_BUTTONS, BUTTON_LEN, prof)?;
-            let buf = build_buttons_report(raw, prof, bindings);
+            let base = match Self::read_feature_with_grant(&dev, RID_BUTTONS, BUTTON_LEN, prof) {
+                Ok(raw) if is_valid_buttons_frame(&raw) => raw,
+                Ok(_) => {
+                    log::debug!(
+                        "Attack Shark 0x08 read returned non-button frame; using clean vendor defaults"
+                    );
+                    default_buttons_raw(prof)
+                }
+                Err(e) => {
+                    log::debug!(
+                        "Attack Shark 0x08 read unavailable ({e}); using clean vendor defaults"
+                    );
+                    default_buttons_raw(prof)
+                }
+            };
+            let buf = build_buttons_report(base, prof, bindings);
             if Self::try_send_feature(&dev, &buf, Some(59)).is_ok() {
                 return Ok(());
             }
@@ -1241,20 +1318,20 @@ mod tests {
 
     #[test]
     fn golden_buttons_report_rmw_and_skips_readonly() {
-        let mut base = vec![0u8; BUTTON_LEN];
-        // Pre-populate slot 5 (offset 15) and slot 6 (offset 18) to verify they are preserved.
+        let mut base = default_buttons_raw(1);
+        // Pre-populate slot 5 (offset 15) and slot 9 (offset 27) to verify read-only/untouched slots stay intact.
         base[15] = 0xAA;
-        base[18] = 0xBB;
+        base[27] = 0xBB;
 
         let mut bindings = default_button_bindings();
         bindings.push(MouseButtonBinding {
             slot: 5,
-            label: "Scroll".into(),
+            label: "Side 2".into(),
             action: "disabled".into(),
             read_only: false,
         });
         bindings.push(MouseButtonBinding {
-            slot: 6,
+            slot: 9,
             label: "Locked".into(),
             action: "disabled".into(),
             read_only: true,
@@ -1268,14 +1345,28 @@ mod tests {
         assert_eq!(out[3], 0x02); // slot 1 left-click
         assert_eq!(out[6], 0x03); // slot 2 right-click
         assert_eq!(out[9], 0x04); // slot 3 middle-click
-        assert_eq!(out[12], 0x0D); // slot 4 dpi-cycle
-        assert_eq!(out[15], 0xAA); // slot 5 untouched
-        assert_eq!(out[18], 0xBB); // slot 6 read-only untouched
+        assert_eq!(out[12], 0x01); // slot 4 vendor default disabled
+        assert_eq!(out[15], 0xAA); // slot 5 untouched (hardcoded read-only)
+        assert_eq!(out[18], 0x0D); // slot 6 dpi-cycle
         assert_eq!(out[21], 0x06); // slot 7 forward
         assert_eq!(out[24], 0x05); // slot 8 backward
-        let expected_sum: u16 = 0x0021 + 0xAA + 0xBB;
-        assert_eq!(out[57], (expected_sum >> 8) as u8);
+        assert_eq!(out[27], 0xBB); // slot 9 read-only untouched
+        assert_eq!(out[51], 0x09); // slot 17 scroll-up preserved
+        assert_eq!(out[54], 0x0A); // slot 18 scroll-down preserved
+        let expected_sum = checksum16(&out, 3, 57);
+        assert_eq!(out[57], 0x00);
         assert_eq!(out[58], (expected_sum & 0xFF) as u8);
+        assert!(is_valid_buttons_frame(&out));
+    }
+
+    #[test]
+    fn rejects_non_button_or_corrupt_button_frames() {
+        let garbage = vec![0xA0u8; BUTTON_LEN];
+        assert!(!is_valid_buttons_frame(&garbage));
+
+        let mut bad_sum = default_buttons_raw(1);
+        bad_sum[58] ^= 0xFF;
+        assert!(!is_valid_buttons_frame(&bad_sum));
     }
 
     #[test]

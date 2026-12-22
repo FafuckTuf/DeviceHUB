@@ -409,6 +409,15 @@ impl AppConfig {
                 }
                 cfg.language = Language::from_str_lossy(&cfg.language).as_str().to_string();
                 cfg.theme = Theme::from_str_lossy(&cfg.theme).as_str().to_string();
+                // Migrate legacy Attack Shark DPI Cycle binding from wrong slot 4 to hardware slot 6
+                let has_slot_6 = cfg.mouse.buttons.iter().any(|b| b.slot == 6);
+                if !has_slot_6 {
+                    for b in &mut cfg.mouse.buttons {
+                        if b.slot == 4 && b.label.eq_ignore_ascii_case("DPI Cycle") {
+                            b.slot = 6;
+                        }
+                    }
+                }
                 cfg
             }
             Err(e) => {
