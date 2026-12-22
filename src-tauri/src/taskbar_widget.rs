@@ -151,31 +151,37 @@ mod win32_impl {
     };
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreatePen, CreateSolidBrush,
-        DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC, InvalidateRect, LineTo,
-        MoveToEx, ReleaseDC, RoundRect, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA,
-        AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLEARTYPE_QUALITY,
-        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_LEFT, DT_NOPREFIX,
-        DT_RIGHT, DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_NORMAL, FW_SEMIBOLD, HBRUSH, HDC, HFONT,
-        HPEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
+        DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetDC, InvalidateRect,
+        LineTo, MoveToEx, ReleaseDC, RoundRect, SelectObject, SetBkMode, SetTextColor,
+        AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
+        CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS,
+        DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, FF_SWISS,
+        FW_NORMAL, FW_SEMIBOLD, HBRUSH, HDC, HFONT, HPEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+        PS_SOLID, TRANSPARENT,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+        ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
     };
     use windows::Win32::UI::Shell::{
         SHQueryUserNotificationState, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW,
-        FindWindowW, GetMessageW, GetSystemMetrics, GetWindowRect, IsWindowVisible, KillTimer,
-        PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowPos, ShowWindow,
-        TranslateMessage, UpdateLayeredWindow, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, HWND_TOPMOST,
-        MSG, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
-        ULW_ALPHA, WM_APP, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT,
-        WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_POPUP,
+        FindWindowW, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowRect, IsWindowVisible,
+        KillTimer, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowPos,
+        ShowWindow, TranslateMessage, UpdateLayeredWindow, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW,
+        HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+        SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+        WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -188,6 +194,7 @@ mod win32_impl {
     struct StripState {
         snapshot: Arc<Mutex<WidgetSnapshot>>,
         on_open_main: Arc<dyn Fn() + Send + Sync>,
+        uia: Option<IUIAutomation>,
         strip_hwnd: HWND,
         card_hwnd: HWND,
         items: Vec<TaskbarBatteryItem>,
@@ -201,6 +208,11 @@ mod win32_impl {
         tracking_mouse: bool,
         last_bounds: (i32, i32, i32, i32),
         visible: bool,
+        user_x_override: Option<i32>,
+        dragging: bool,
+        drag_moved: bool,
+        drag_start_cursor_x: i32,
+        drag_start_win_x: i32,
     }
 
     thread_local! {
@@ -249,7 +261,62 @@ mod win32_impl {
         }
     }
 
-    fn find_taskbar_rects() -> Option<(RECT, RECT, u32)> {
+    struct TaskbarLayout {
+        tray_rc: RECT,
+        real_tray_left: i32,
+        real_tray_right: i32,
+        is_floating_dock: bool,
+        dpi: u32,
+    }
+
+    /// Inspects Windows 11 XAML `SystemTray.*` elements via UI Automation so we know the
+    /// exact visual bounds of the system tray even when Windhawk / dock mods reshape it.
+    fn query_uia_system_tray_bounds(uia: &IUIAutomation, tray: HWND) -> Option<(i32, i32)> {
+        // SAFETY: All COM calls use valid `uia` instance and `tray` HWND on this STA thread.
+        unsafe {
+            let root = uia.ElementFromHandle(tray).ok()?;
+            let cond = uia.CreateTrueCondition().ok()?;
+            let elements = root.FindAll(TreeScope_Descendants, &cond).ok()?;
+            let count = elements.Length().ok()?;
+
+            let mut min_left = i32::MAX;
+            let mut max_right = i32::MIN;
+
+            for i in 0..count {
+                let Ok(el) = elements.GetElement(i) else {
+                    continue;
+                };
+                let Ok(cls) = el.CurrentClassName() else {
+                    continue;
+                };
+                let cls_str = cls.to_string();
+                if !cls_str.starts_with("SystemTray.") {
+                    continue;
+                }
+                let Ok(rc) = el.CurrentBoundingRectangle() else {
+                    continue;
+                };
+                let w = rc.right - rc.left;
+                let h = rc.bottom - rc.top;
+                if w > 0 && w < 800 && h > 0 && h < 120 {
+                    if rc.left < min_left {
+                        min_left = rc.left;
+                    }
+                    if rc.right > max_right {
+                        max_right = rc.right;
+                    }
+                }
+            }
+
+            if min_left < max_right {
+                Some((min_left, max_right))
+            } else {
+                None
+            }
+        }
+    }
+
+    fn find_taskbar_layout(uia: Option<&IUIAutomation>) -> Option<TaskbarLayout> {
         // SAFETY: Standard Win32 shell window lookup by class name.
         let tray = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.ok()?;
         // SAFETY: `tray` is a valid HWND returned by `FindWindowW`.
@@ -276,7 +343,42 @@ mod win32_impl {
         if tray_rc.right - tray_rc.left < 200 || tray_rc.bottom - tray_rc.top < 24 {
             return None;
         }
-        Some((tray_rc, notify_rc, dpi))
+
+        let (real_tray_left, real_tray_right) = uia
+            .and_then(|u| query_uia_system_tray_bounds(u, tray))
+            .unwrap_or((notify_rc.left, notify_rc.right));
+
+        let is_floating_dock = real_tray_right < tray_rc.right - scale(24, dpi);
+
+        Some(TaskbarLayout {
+            tray_rc,
+            real_tray_left,
+            real_tray_right,
+            is_floating_dock,
+            dpi,
+        })
+    }
+
+    fn measure_text_width(font: HFONT, text: &str) -> i32 {
+        // SAFETY: Measuring text width on a temporary memory DC using `DT_CALCRECT`.
+        unsafe {
+            let dc = CreateCompatibleDC(HDC::default());
+            if dc.is_invalid() {
+                return (text.len() as i32) * 8;
+            }
+            let old = SelectObject(dc, font);
+            let mut wide = to_wide_chars(text);
+            let mut rc = RECT::default();
+            DrawTextW(
+                dc,
+                &mut wide,
+                &mut rc,
+                DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+            );
+            SelectObject(dc, old);
+            let _ = DeleteDC(dc);
+            (rc.right - rc.left).max(16)
+        }
     }
 
     fn accent_rgb(pct: u8, charging: bool, light_theme: bool) -> (u8, u8, u8) {
@@ -617,7 +719,7 @@ mod win32_impl {
             return;
         }
 
-        let Some((tray_rc, notify_rc, dpi)) = find_taskbar_rects() else {
+        let Some(layout) = find_taskbar_layout(st.uia.as_ref()) else {
             if st.visible {
                 // SAFETY: Valid HWNDs owned by this thread.
                 unsafe {
@@ -629,32 +731,61 @@ mod win32_impl {
             return;
         };
 
+        let dpi = layout.dpi;
+        let tray_rc = layout.tray_rc;
         st.dpi = dpi;
         st.light_theme = is_taskbar_light_theme();
 
         let item_h =
-            (tray_rc.bottom - tray_rc.top - scale(8, dpi)).clamp(scale(26, dpi), scale(40, dpi));
-        let pad_x = scale(7, dpi);
-        let gap = scale(2, dpi);
-        let glyph_w = scale(16, dpi);
-        let glyph_gap = scale(5, dpi);
+            (tray_rc.bottom - tray_rc.top - scale(6, dpi)).clamp(scale(28, dpi), scale(42, dpi));
+        let outer_pad = if layout.is_floating_dock {
+            scale(6, dpi)
+        } else {
+            scale(2, dpi)
+        };
+        let pad_x = scale(8, dpi);
+        let gap = scale(4, dpi);
+        let glyph_w = scale(15, dpi);
+        let glyph_gap = scale(6, dpi);
 
-        // Compute per-item widths
+        let font = create_font(w!("Segoe UI Variable Text"), -scale(13, dpi), false);
+
+        // Compute exact per-item widths using GDI text measurement so text never overlaps
+        let mut labels: Vec<String> = Vec::with_capacity(st.items.len());
         st.item_rects.clear();
-        let mut cursor_x = scale(2, dpi);
+        let mut cursor_x = outer_pad;
         for item in &st.items {
-            let pct_chars = if item.percent >= 100 { 4 } else { 3 };
-            let bolt_extra = if item.charging { scale(8, dpi) } else { 0 };
-            let text_w = scale(pct_chars * 8 + 4, dpi) + bolt_extra;
+            let label = if item.charging {
+                format!("{}%⚡", item.percent)
+            } else {
+                format!("{}%", item.percent)
+            };
+            let text_w = measure_text_width(font, &label) + scale(3, dpi);
             let iw = pad_x + glyph_w + glyph_gap + text_w + pad_x;
             st.item_rects.push((cursor_x, cursor_x + iw));
+            labels.push(label);
             cursor_x += iw + gap;
         }
-        let strip_w = (cursor_x + scale(2, dpi)).max(scale(48, dpi));
+        let strip_w = (cursor_x - gap + outer_pad).max(scale(56, dpi));
         let strip_h = item_h;
 
-        let margin_right = scale(4, dpi);
-        let x = (notify_rc.left - strip_w - margin_right).max(tray_rc.left + scale(8, dpi));
+        let margin = scale(10, dpi);
+        let auto_x = if layout.is_floating_dock {
+            let right_candidate = layout.real_tray_right + margin;
+            if right_candidate + strip_w <= tray_rc.right - margin {
+                right_candidate
+            } else {
+                (layout.real_tray_left - strip_w - margin).max(tray_rc.left + margin)
+            }
+        } else {
+            (layout.real_tray_left - strip_w - scale(8, dpi)).max(tray_rc.left + margin)
+        };
+
+        let max_x = (tray_rc.right - strip_w - scale(4, dpi)).max(tray_rc.left + scale(4, dpi));
+        let x = st
+            .user_x_override
+            .unwrap_or(auto_x)
+            .clamp(tray_rc.left + scale(4, dpi), max_x);
         let y = tray_rc.top + ((tray_rc.bottom - tray_rc.top) - strip_h) / 2;
 
         // Render ARGB surface
@@ -677,12 +808,10 @@ mod win32_impl {
             (245u8, 245u8, 245u8)
         };
         let (hov_r, hov_g, hov_b, hov_a) = if st.light_theme {
-            (0u8, 0u8, 0u8, 18u8)
+            (0u8, 0u8, 0u8, 20u8)
         } else {
-            (255u8, 255u8, 255u8, 26u8)
+            (255u8, 255u8, 255u8, 28u8)
         };
-
-        let font = create_font(w!("Segoe UI Variable Text"), -scale(13, dpi), false);
 
         // SAFETY: Creating offscreen DIB, drawing into it, and pushing via `UpdateLayeredWindow`.
         unsafe {
@@ -698,25 +827,57 @@ mod win32_impl {
                     );
                     pixels.fill(0);
 
+                    if layout.is_floating_dock {
+                        let (br, bg, bb, ba) = if st.light_theme {
+                            (242u8, 243u8, 247u8, 232u8)
+                        } else {
+                            (34u8, 34u8, 38u8, 232u8)
+                        };
+                        fill_round_rect_argb(
+                            pixels,
+                            strip_w,
+                            strip_h,
+                            0,
+                            0,
+                            strip_w,
+                            strip_h,
+                            strip_h / 2,
+                            br,
+                            bg,
+                            bb,
+                            ba,
+                        );
+                    }
+
                     for (i, item) in st.items.iter().enumerate() {
                         let (ix0, ix1) = st.item_rects[i];
                         let is_active = st.hovered_idx == Some(i) || st.pinned_idx == Some(i);
+                        let pill_pad_y = if layout.is_floating_dock {
+                            scale(3, dpi)
+                        } else {
+                            0
+                        };
+                        let pill_r = if layout.is_floating_dock {
+                            (strip_h - pill_pad_y * 2) / 2
+                        } else {
+                            scale(5, dpi)
+                        };
                         if is_active {
                             fill_round_rect_argb(
                                 pixels,
                                 strip_w,
                                 strip_h,
                                 ix0,
-                                0,
+                                pill_pad_y,
                                 ix1,
-                                strip_h,
-                                scale(5, dpi),
+                                strip_h - pill_pad_y,
+                                pill_r,
                                 hov_r,
                                 hov_g,
                                 hov_b,
                                 hov_a,
                             );
-                        } else {
+                        } else if !layout.is_floating_dock {
                             // Tiny alpha (1/255) so WM_MOUSEMOVE hit-tests the entire pill smoothly
                             fill_round_rect_argb(
                                 pixels,
@@ -746,11 +907,6 @@ mod win32_impl {
                             pixels, strip_w, strip_h, gcx, gcy, dpi, item.kind, gr, gg, gb,
                         );
 
-                        let label = if item.charging {
-                            format!("{}%⚡", item.percent)
-                        } else {
-                            format!("{}%", item.percent)
-                        };
                         let tx0 = ix0 + pad_x + glyph_w + glyph_gap;
                         let (tr, tg, tb) = if item.percent <= 20 {
                             (255u8, 86u8, 86u8)
@@ -761,11 +917,11 @@ mod win32_impl {
                             pixels,
                             strip_w,
                             strip_h,
-                            &label,
+                            &labels[i],
                             font,
                             tx0,
                             0,
-                            ix1 - pad_x + scale(4, dpi),
+                            ix1 - pad_x + scale(2, dpi),
                             strip_h,
                             tr,
                             tg,
@@ -1111,7 +1267,15 @@ mod win32_impl {
                 let line_pen = CreatePen(PS_SOLID, scale(2, dpi).max(2), acc_col);
                 SelectObject(hdc, line_pen);
 
-                if item.samples.len() >= 2 {
+                let span_secs = item
+                    .samples
+                    .first()
+                    .zip(item.samples.last())
+                    .map(|(a, b)| b.timestamp_secs.saturating_sub(a.timestamp_secs))
+                    .unwrap_or(0);
+                let cur_y = py_bottom - ((item.percent as i32 * plot_h) / 100);
+
+                if item.samples.len() >= 2 && span_secs >= 900 {
                     let mut first = true;
                     for s in &item.samples {
                         let rel = s
@@ -1127,15 +1291,25 @@ mod win32_impl {
                             let _ = LineTo(hdc, px, py);
                         }
                     }
-                    // Extend to "Now" at current percent
-                    let cur_y = py_bottom - ((item.percent as i32 * plot_h) / 100);
                     let _ = LineTo(hdc, px_left + plot_w, cur_y);
                 } else {
-                    // Single point so far: draw clean horizontal reference bar at current %
-                    let cur_y = py_bottom - ((item.percent as i32 * plot_h) / 100);
+                    // Less than 15 minutes of history yet: draw a clean full-width reference line
                     let _ = MoveToEx(hdc, px_left, cur_y, None);
                     let _ = LineTo(hdc, px_left + plot_w, cur_y);
                 }
+                // Highlight current-level dot at the right edge ("Now")
+                let dot_r = scale(3, dpi).max(3);
+                let dot_br = CreateSolidBrush(acc_col);
+                let old_dot_br = SelectObject(hdc, dot_br);
+                let _ = Ellipse(
+                    hdc,
+                    px_left + plot_w - dot_r,
+                    cur_y - dot_r,
+                    px_left + plot_w + dot_r,
+                    cur_y + dot_r,
+                );
+                SelectObject(hdc, old_dot_br);
+                let _ = DeleteObject(dot_br);
                 let _ = DeleteObject(line_pen);
 
                 // Chart axis footer labels (-12h .. Now)
@@ -1251,6 +1425,21 @@ mod win32_impl {
                 let x = (lparam.0 & 0xFFFF) as i16 as i32;
                 STATE.with(|cell| {
                     if let Some(st) = cell.borrow_mut().as_mut() {
+                        if st.dragging {
+                            let mut pt = POINT::default();
+                            // SAFETY: Retrieving global cursor position during active LMB drag.
+                            if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+                                let dx = pt.x - st.drag_start_cursor_x;
+                                if dx.abs() >= 5 {
+                                    st.drag_moved = true;
+                                }
+                                if st.drag_moved {
+                                    st.user_x_override = Some(st.drag_start_win_x + dx);
+                                    render_strip(st);
+                                }
+                            }
+                            return;
+                        }
                         if !st.tracking_mouse {
                             let mut tme = TRACKMOUSEEVENT {
                                 cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
@@ -1298,22 +1487,50 @@ mod win32_impl {
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
+                STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        let mut pt = POINT::default();
+                        // SAFETY: Capture mouse to distinguish click vs horizontal drag.
+                        unsafe {
+                            let _ = GetCursorPos(&mut pt);
+                            SetCapture(hwnd);
+                        }
+                        st.dragging = true;
+                        st.drag_moved = false;
+                        st.drag_start_cursor_x = pt.x;
+                        st.drag_start_win_x = st.last_bounds.0;
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
                 let x = (lparam.0 & 0xFFFF) as i16 as i32;
                 STATE.with(|cell| {
                     if let Some(st) = cell.borrow_mut().as_mut() {
-                        let hit = hit_test(st, x);
-                        if st.pinned_idx == hit {
-                            st.pinned_idx = None;
-                            if st.hovered_idx.is_none() {
-                                hide_card(st);
+                        if st.dragging {
+                            // SAFETY: Releases mouse capture acquired in `WM_LBUTTONDOWN`.
+                            unsafe {
+                                let _ = ReleaseCapture();
                             }
-                        } else {
-                            st.pinned_idx = hit;
-                            if let Some(idx) = hit {
-                                show_card_for(st, idx);
+                            let was_drag = st.drag_moved;
+                            st.dragging = false;
+                            st.drag_moved = false;
+                            if !was_drag {
+                                let hit = hit_test(st, x);
+                                if st.pinned_idx == hit {
+                                    st.pinned_idx = None;
+                                    if st.hovered_idx.is_none() {
+                                        hide_card(st);
+                                    }
+                                } else {
+                                    st.pinned_idx = hit;
+                                    if let Some(idx) = hit {
+                                        show_card_for(st, idx);
+                                    }
+                                }
+                                render_strip(st);
                             }
                         }
-                        render_strip(st);
                     }
                 });
                 LRESULT(0)
@@ -1372,6 +1589,10 @@ mod win32_impl {
         // SAFETY: Registers two private window classes and creates hidden popup windows on
         // this dedicated Win32 GUI thread.
         unsafe {
+            let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let uia: Option<IUIAutomation> =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
+
             let hinst = GetModuleHandleW(PCWSTR::null()).unwrap_or_default();
 
             let strip_class = w!("DeviceHUB_TaskbarStrip_v1");
@@ -1447,6 +1668,7 @@ mod win32_impl {
                 *cell.borrow_mut() = Some(StripState {
                     snapshot,
                     on_open_main,
+                    uia,
                     strip_hwnd,
                     card_hwnd,
                     items: Vec::new(),
@@ -1460,6 +1682,11 @@ mod win32_impl {
                     tracking_mouse: false,
                     last_bounds: (0, 0, 0, 0),
                     visible: false,
+                    user_x_override: None,
+                    dragging: false,
+                    drag_moved: false,
+                    drag_start_cursor_x: 0,
+                    drag_start_win_x: 0,
                 });
             });
 
@@ -1478,6 +1705,9 @@ mod win32_impl {
             STATE.with(|cell| {
                 *cell.borrow_mut() = None;
             });
+            if com_ok {
+                CoUninitialize();
+            }
         }
     }
 }
