@@ -2859,6 +2859,10 @@ async function init() {
       $("prefShowWidget").checked = Boolean(event.payload);
     });
 
+    listen("taskbar-strip-changed", (event) => {
+      if ($("prefTaskbarStrip")) $("prefTaskbarStrip").checked = Boolean(event.payload);
+    });
+
     listen("window-visibility-changed", (event) => {
       windowVisible = Boolean(event.payload);
       handleVisibilityChange(isAppVisible());

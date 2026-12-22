@@ -52,6 +52,10 @@ fn tr(lang: &str, key: &str) -> &'static str {
         (Language::Ru, "menu_tray_icons") => "Иконки заряда в трее",
         (Language::Uk, "menu_tray_icons") => "Іконки заряду в панелі задач",
 
+        (Language::En, "menu_battery_strip") => "Battery overlay (Ctrl+Alt+B)",
+        (Language::Ru, "menu_battery_strip") => "Оверлей заряда (Ctrl+Alt+B)",
+        (Language::Uk, "menu_battery_strip") => "Віджет заряду (Ctrl+Alt+B)",
+
         (Language::En, "menu_bright_100") => "Keyboard: 100%",
         (Language::Ru, "menu_bright_100") => "Клавиатура: 100%",
         (Language::Uk, "menu_bright_100") => "Клавіатура: 100%",
@@ -132,6 +136,7 @@ struct TrayRenderCache {
 
 struct TrayMenuHandles {
     open: MenuItem<Wry>,
+    battery_strip: CheckMenuItem<Wry>,
     tray_icons: CheckMenuItem<Wry>,
     bright_100: MenuItem<Wry>,
     bright_66: MenuItem<Wry>,
@@ -140,11 +145,12 @@ struct TrayMenuHandles {
     quit: MenuItem<Wry>,
     last_lang: Mutex<String>,
     last_checked: Mutex<bool>,
+    last_strip_checked: Mutex<bool>,
     render_cache: Mutex<TrayRenderCache>,
 }
 
 impl TrayMenuHandles {
-    fn sync(&self, lang: &str, show_tray_icons: bool) {
+    fn sync(&self, lang: &str, show_tray_icons: bool, show_strip: bool) {
         let norm = normalize_lang(lang);
         let lang_changed = {
             let mut last = lock_unpoisoned(&self.last_lang);
@@ -159,6 +165,9 @@ impl TrayMenuHandles {
         if lang_changed {
             if let Err(e) = self.open.set_text(tr(norm, "menu_open")) {
                 log::debug!("Failed to update tray menu text (open): {e}");
+            }
+            if let Err(e) = self.battery_strip.set_text(tr(norm, "menu_battery_strip")) {
+                log::debug!("Failed to update tray menu text (battery_strip): {e}");
             }
             if let Err(e) = self.tray_icons.set_text(tr(norm, "menu_tray_icons")) {
                 log::debug!("Failed to update tray menu text (tray_icons): {e}");
@@ -193,6 +202,22 @@ impl TrayMenuHandles {
         if checked_changed {
             if let Err(e) = self.tray_icons.set_checked(show_tray_icons) {
                 log::debug!("Failed to update tray checkbox state: {e}");
+            }
+        }
+
+        let strip_changed = {
+            let mut last = lock_unpoisoned(&self.last_strip_checked);
+            if *last != show_strip {
+                *last = show_strip;
+                true
+            } else {
+                false
+            }
+        };
+
+        if strip_changed {
+            if let Err(e) = self.battery_strip.set_checked(show_strip) {
+                log::debug!("Failed to update battery strip checkbox state: {e}");
             }
         }
     }
@@ -246,6 +271,21 @@ where
     });
 }
 
+fn toggle_taskbar_battery_strip(app: &tauri::AppHandle) {
+    let (next, cfg_snapshot) = {
+        let st = app.state::<AppState>();
+        let mut cfg = lock_unpoisoned(&st.config);
+        cfg.taskbar_strip_enabled = !cfg.taskbar_strip_enabled;
+        (cfg.taskbar_strip_enabled, cfg.clone())
+    };
+    let batt = lock_unpoisoned(&app.state::<AppState>().battery_summary).clone();
+    app.state::<AppState>().schedule_save(cfg_snapshot);
+    update_tray_displays(app, &batt.headset, &batt.mouse);
+    if let Err(e) = app.emit("taskbar-strip-changed", next) {
+        log::debug!("Failed to emit taskbar-strip-changed: {e}");
+    }
+}
+
 fn toggle_tray_battery_icons(app: &tauri::AppHandle) {
     let (next, cfg_snapshot) = {
         let st = app.state::<AppState>();
@@ -266,15 +306,19 @@ fn toggle_tray_battery_icons(app: &tauri::AppHandle) {
 }
 
 pub fn update_tray_displays(app: &tauri::AppHandle, h: &HeadsetBatteryInfo, m: &MouseBatteryInfo) {
-    let (show_tray_icons, lang) = {
+    let (show_tray_icons, show_strip, lang) = {
         let st = app.state::<AppState>();
         let cfg = lock_unpoisoned(&st.config);
-        (cfg.show_taskbar_widget, cfg.language.clone())
+        (
+            cfg.show_taskbar_widget,
+            cfg.taskbar_strip_enabled,
+            cfg.language.clone(),
+        )
     };
 
     let menus = app.try_state::<TrayMenuHandles>();
     if let Some(m_handles) = &menus {
-        m_handles.sync(&lang, show_tray_icons);
+        m_handles.sync(&lang, show_tray_icons, show_strip);
     }
 
     let headset_label = tr(&lang, "headset");
@@ -575,6 +619,7 @@ pub fn run() {
     let loaded_cfg = AppConfig::load();
     let initial_lang = loaded_cfg.language.clone();
     let initial_show_icons = loaded_cfg.show_taskbar_widget;
+    let initial_show_strip = loaded_cfg.taskbar_strip_enabled;
 
     let config_saver = ConfigSaver::start();
     let dual_engine = DualEffectEngine::start();
@@ -607,6 +652,8 @@ pub fn run() {
                         Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowDown);
                     let toggle =
                         Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL);
+                    let toggle_strip =
+                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyB);
 
                     if shortcut == &up {
                         spawn_brightness_action(app, "hotkey_up", |st| {
@@ -622,6 +669,8 @@ pub fn run() {
                             "hotkey_toggle",
                             commands::toggle_keyboard_backlight_shared,
                         );
+                    } else if shortcut == &toggle_strip {
+                        toggle_taskbar_battery_strip(app);
                     }
                 })
                 .build(),
@@ -653,6 +702,10 @@ pub fn run() {
                     "Ctrl+Alt+L",
                     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL),
                 ),
+                (
+                    "Ctrl+Alt+B",
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyB),
+                ),
             ];
             let gs = app.global_shortcut();
             let mut hotkey_statuses = Vec::with_capacity(shortcuts.len());
@@ -681,6 +734,14 @@ pub fn run() {
             // D2: Localized main System Tray menu with CheckMenuItem
             let lang = normalize_lang(&initial_lang);
             let open_i = MenuItem::with_id(app, "open", tr(lang, "menu_open"), true, None::<&str>)?;
+            let strip_i = CheckMenuItem::with_id(
+                app,
+                "toggle_battery_strip",
+                tr(lang, "menu_battery_strip"),
+                true,
+                initial_show_strip,
+                None::<&str>,
+            )?;
             let icons_i = CheckMenuItem::with_id(
                 app,
                 "toggle_tray_icons",
@@ -721,11 +782,14 @@ pub fn run() {
 
             let menu = Menu::with_items(
                 app,
-                &[&open_i, &icons_i, &b_100, &b_66, &b_33, &b_0, &quit_i],
+                &[
+                    &open_i, &strip_i, &icons_i, &b_100, &b_66, &b_33, &b_0, &quit_i,
+                ],
             )?;
 
             app.manage(TrayMenuHandles {
                 open: open_i,
+                battery_strip: strip_i,
                 tray_icons: icons_i,
                 bright_100: b_100,
                 bright_66: b_66,
@@ -734,6 +798,7 @@ pub fn run() {
                 quit: quit_i,
                 last_lang: Mutex::new(lang.to_string()),
                 last_checked: Mutex::new(initial_show_icons),
+                last_strip_checked: Mutex::new(initial_show_strip),
                 render_cache: Mutex::new(TrayRenderCache::default()),
             });
 
@@ -742,6 +807,7 @@ pub fn run() {
                 .tooltip(tr(lang, "tooltip_main"))
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main_window(app),
+                    "toggle_battery_strip" => toggle_taskbar_battery_strip(app),
                     "toggle_tray_icons" => toggle_tray_battery_icons(app),
                     "bright_100" => spawn_brightness_action(app, "bright_100", |st| {
                         commands::set_keyboard_brightness_shared(st, 100)

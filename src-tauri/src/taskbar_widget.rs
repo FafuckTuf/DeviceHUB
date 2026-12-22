@@ -170,9 +170,6 @@ mod win32_impl {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
     };
-    use windows::Win32::UI::Shell::{
-        SHQueryUserNotificationState, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN,
-    };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW,
         FindWindowW, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowRect, IsWindowVisible,
@@ -208,11 +205,11 @@ mod win32_impl {
         tracking_mouse: bool,
         last_bounds: (i32, i32, i32, i32),
         visible: bool,
-        user_x_override: Option<i32>,
+        user_pos_override: Option<(i32, i32)>,
         dragging: bool,
         drag_moved: bool,
-        drag_start_cursor_x: i32,
-        drag_start_win_x: i32,
+        drag_start_cursor: (i32, i32),
+        drag_start_win: (i32, i32),
     }
 
     thread_local! {
@@ -251,14 +248,6 @@ mod win32_impl {
             )
         };
         status.is_ok() && val == 1
-    }
-
-    fn is_fullscreen_active() -> bool {
-        // SAFETY: `SHQueryUserNotificationState` takes no pointers and returns a shell state enum.
-        match unsafe { SHQueryUserNotificationState() } {
-            Ok(state) => state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_BUSY,
-            Err(_) => false,
-        }
     }
 
     struct TaskbarLayout {
@@ -705,7 +694,7 @@ mod win32_impl {
     }
 
     fn render_strip(st: &mut StripState) {
-        if !st.enabled || st.items.is_empty() || is_fullscreen_active() {
+        if !st.enabled || st.items.is_empty() {
             if st.visible {
                 // SAFETY: Valid HWNDs owned by this thread.
                 unsafe {
@@ -719,26 +708,30 @@ mod win32_impl {
             return;
         }
 
-        let Some(layout) = find_taskbar_layout(st.uia.as_ref()) else {
-            if st.visible {
-                // SAFETY: Valid HWNDs owned by this thread.
-                unsafe {
-                    let _ = ShowWindow(st.strip_hwnd, SW_HIDE);
-                    let _ = ShowWindow(st.card_hwnd, SW_HIDE);
-                }
-                st.visible = false;
-            }
-            return;
+        // SAFETY: Standard Win32 screen dimension queries.
+        let (scr_w, scr_h) = unsafe {
+            (
+                GetSystemMetrics(SM_CXSCREEN).max(640),
+                GetSystemMetrics(SM_CYSCREEN).max(480),
+            )
         };
 
-        let dpi = layout.dpi;
-        let tray_rc = layout.tray_rc;
+        let layout = find_taskbar_layout(st.uia.as_ref());
+        let dpi = layout.as_ref().map(|l| l.dpi).unwrap_or(st.dpi.max(96));
         st.dpi = dpi;
         st.light_theme = is_taskbar_light_theme();
 
-        let item_h =
-            (tray_rc.bottom - tray_rc.top - scale(6, dpi)).clamp(scale(28, dpi), scale(42, dpi));
-        let outer_pad = if layout.is_floating_dock {
+        // Always draw a crisp rounded pill capsule when floating dock, dragged, or taskbar hidden
+        // so the overlay stays clearly readable even on top of games or desktop wallpaper.
+        let draw_capsule = layout.as_ref().map(|l| l.is_floating_dock).unwrap_or(true)
+            || st.user_pos_override.is_some();
+
+        let bar_h = layout
+            .as_ref()
+            .map(|l| l.tray_rc.bottom - l.tray_rc.top)
+            .unwrap_or_else(|| scale(48, dpi));
+        let item_h = (bar_h - scale(6, dpi)).clamp(scale(28, dpi), scale(42, dpi));
+        let outer_pad = if draw_capsule {
             scale(6, dpi)
         } else {
             scale(2, dpi)
@@ -770,23 +763,29 @@ mod win32_impl {
         let strip_h = item_h;
 
         let margin = scale(10, dpi);
-        let auto_x = if layout.is_floating_dock {
-            let right_candidate = layout.real_tray_right + margin;
-            if right_candidate + strip_w <= tray_rc.right - margin {
-                right_candidate
+        let (auto_x, auto_y) = if let Some(ref l) = layout {
+            let ax = if l.is_floating_dock {
+                let right_candidate = l.real_tray_right + margin;
+                if right_candidate + strip_w <= l.tray_rc.right - margin {
+                    right_candidate
+                } else {
+                    (l.real_tray_left - strip_w - margin).max(l.tray_rc.left + margin)
+                }
             } else {
-                (layout.real_tray_left - strip_w - margin).max(tray_rc.left + margin)
-            }
+                (l.real_tray_left - strip_w - scale(8, dpi)).max(l.tray_rc.left + margin)
+            };
+            let ay = l.tray_rc.top + ((l.tray_rc.bottom - l.tray_rc.top) - strip_h) / 2;
+            (ax, ay)
         } else {
-            (layout.real_tray_left - strip_w - scale(8, dpi)).max(tray_rc.left + margin)
+            // Taskbar auto-hidden or fullscreen game: stay anchored in bottom-right corner
+            (scr_w - strip_w - margin, scr_h - strip_h - margin)
         };
 
-        let max_x = (tray_rc.right - strip_w - scale(4, dpi)).max(tray_rc.left + scale(4, dpi));
-        let x = st
-            .user_x_override
-            .unwrap_or(auto_x)
-            .clamp(tray_rc.left + scale(4, dpi), max_x);
-        let y = tray_rc.top + ((tray_rc.bottom - tray_rc.top) - strip_h) / 2;
+        let (raw_x, raw_y) = st.user_pos_override.unwrap_or((auto_x, auto_y));
+        let max_x = (scr_w - strip_w - scale(4, dpi)).max(scale(4, dpi));
+        let max_y = (scr_h - strip_h - scale(4, dpi)).max(scale(4, dpi));
+        let x = raw_x.clamp(scale(4, dpi), max_x);
+        let y = raw_y.clamp(scale(4, dpi), max_y);
 
         // Render ARGB surface
         let bmi = BITMAPINFO {
@@ -827,7 +826,7 @@ mod win32_impl {
                     );
                     pixels.fill(0);
 
-                    if layout.is_floating_dock {
+                    if draw_capsule {
                         let (br, bg, bb, ba) = if st.light_theme {
                             (242u8, 243u8, 247u8, 232u8)
                         } else {
@@ -852,12 +851,8 @@ mod win32_impl {
                     for (i, item) in st.items.iter().enumerate() {
                         let (ix0, ix1) = st.item_rects[i];
                         let is_active = st.hovered_idx == Some(i) || st.pinned_idx == Some(i);
-                        let pill_pad_y = if layout.is_floating_dock {
-                            scale(3, dpi)
-                        } else {
-                            0
-                        };
-                        let pill_r = if layout.is_floating_dock {
+                        let pill_pad_y = if draw_capsule { scale(3, dpi) } else { 0 };
+                        let pill_r = if draw_capsule {
                             (strip_h - pill_pad_y * 2) / 2
                         } else {
                             scale(5, dpi)
@@ -877,7 +872,7 @@ mod win32_impl {
                                 hov_b,
                                 hov_a,
                             );
-                        } else if !layout.is_floating_dock {
+                        } else if !draw_capsule {
                             // Tiny alpha (1/255) so WM_MOUSEMOVE hit-tests the entire pill smoothly
                             fill_round_rect_argb(
                                 pixels,
@@ -1429,12 +1424,14 @@ mod win32_impl {
                             let mut pt = POINT::default();
                             // SAFETY: Retrieving global cursor position during active LMB drag.
                             if unsafe { GetCursorPos(&mut pt) }.is_ok() {
-                                let dx = pt.x - st.drag_start_cursor_x;
-                                if dx.abs() >= 5 {
+                                let dx = pt.x - st.drag_start_cursor.0;
+                                let dy = pt.y - st.drag_start_cursor.1;
+                                if dx.abs() >= 5 || dy.abs() >= 5 {
                                     st.drag_moved = true;
                                 }
                                 if st.drag_moved {
-                                    st.user_x_override = Some(st.drag_start_win_x + dx);
+                                    st.user_pos_override =
+                                        Some((st.drag_start_win.0 + dx, st.drag_start_win.1 + dy));
                                     render_strip(st);
                                 }
                             }
@@ -1497,8 +1494,8 @@ mod win32_impl {
                         }
                         st.dragging = true;
                         st.drag_moved = false;
-                        st.drag_start_cursor_x = pt.x;
-                        st.drag_start_win_x = st.last_bounds.0;
+                        st.drag_start_cursor = (pt.x, pt.y);
+                        st.drag_start_win = (st.last_bounds.0, st.last_bounds.1);
                     }
                 });
                 LRESULT(0)
@@ -1682,11 +1679,11 @@ mod win32_impl {
                     tracking_mouse: false,
                     last_bounds: (0, 0, 0, 0),
                     visible: false,
-                    user_x_override: None,
+                    user_pos_override: None,
                     dragging: false,
                     drag_moved: false,
-                    drag_start_cursor_x: 0,
-                    drag_start_win_x: 0,
+                    drag_start_cursor: (0, 0),
+                    drag_start_win: (0, 0),
                 });
             });
 
