@@ -16,6 +16,32 @@ const FALLBACK_I18N = {
   toast_error: "Error: {err}",
   toast_prefs_saved: "Settings saved",
   toast_init_error: "Initialization error: {err}",
+  gp_press_hint: "Press any button or move a stick — it lights up right above",
+  gp_pressed_label: "Pressed:",
+  gp_btn_xb_a: "A",
+  gp_btn_xb_b: "B",
+  gp_btn_xb_x: "X",
+  gp_btn_xb_y: "Y",
+  gp_btn_xb_lb: "LB",
+  gp_btn_xb_rb: "RB",
+  gp_btn_xb_back: "Back",
+  gp_btn_xb_start: "Start",
+  gp_btn_xb_guide: "Guide",
+  gp_btn_ps_cross: "✕",
+  gp_btn_ps_circle: "○",
+  gp_btn_ps_square: "□",
+  gp_btn_ps_triangle: "△",
+  gp_btn_ps_l1: "L1",
+  gp_btn_ps_r1: "R1",
+  gp_btn_ps_share: "Share",
+  gp_btn_ps_options: "Options",
+  gp_btn_ps_ps: "PS",
+  gp_btn_l3: "L3",
+  gp_btn_r3: "R3",
+  gp_btn_dpad_up: "↑",
+  gp_btn_dpad_down: "↓",
+  gp_btn_dpad_left: "←",
+  gp_btn_dpad_right: "→",
 };
 
 const VALID_LANGS = new Set(["uk", "ru", "en"]);
@@ -83,23 +109,45 @@ const DEFAULT_GAMEPAD_CONFIG = {
   gyro_yaw_axis: "yaw",
 };
 
-const GAMEPAD_BUTTONS = [
-  ["a", "gp_btn_a"],
-  ["b", "gp_btn_b"],
-  ["x", "gp_btn_x"],
-  ["y", "gp_btn_y"],
-  ["lb", "gp_btn_lb"],
-  ["rb", "gp_btn_rb"],
-  ["back", "gp_btn_back"],
-  ["start", "gp_btn_start"],
-  ["guide", "gp_btn_guide"],
-  ["l3", "gp_btn_l3"],
-  ["r3", "gp_btn_r3"],
-  ["dpad_up", "gp_btn_dpad_up"],
-  ["dpad_down", "gp_btn_dpad_down"],
-  ["dpad_left", "gp_btn_dpad_left"],
-  ["dpad_right", "gp_btn_dpad_right"],
-];
+const GAMEPAD_BUTTON_SKIN_KEYS = {
+  xbox: [
+    ["a", "gp_btn_xb_a"],
+    ["b", "gp_btn_xb_b"],
+    ["x", "gp_btn_xb_x"],
+    ["y", "gp_btn_xb_y"],
+    ["lb", "gp_btn_xb_lb"],
+    ["rb", "gp_btn_xb_rb"],
+    ["back", "gp_btn_xb_back"],
+    ["start", "gp_btn_xb_start"],
+    ["guide", "gp_btn_xb_guide"],
+    ["l3", "gp_btn_l3"],
+    ["r3", "gp_btn_r3"],
+    ["dpad_up", "gp_btn_dpad_up"],
+    ["dpad_down", "gp_btn_dpad_down"],
+    ["dpad_left", "gp_btn_dpad_left"],
+    ["dpad_right", "gp_btn_dpad_right"],
+  ],
+  ps: [
+    ["a", "gp_btn_ps_cross"],
+    ["b", "gp_btn_ps_circle"],
+    ["x", "gp_btn_ps_square"],
+    ["y", "gp_btn_ps_triangle"],
+    ["lb", "gp_btn_ps_l1"],
+    ["rb", "gp_btn_ps_r1"],
+    ["back", "gp_btn_ps_share"],
+    ["start", "gp_btn_ps_options"],
+    ["guide", "gp_btn_ps_ps"],
+    ["l3", "gp_btn_l3"],
+    ["r3", "gp_btn_r3"],
+    ["dpad_up", "gp_btn_dpad_up"],
+    ["dpad_down", "gp_btn_dpad_down"],
+    ["dpad_left", "gp_btn_dpad_left"],
+    ["dpad_right", "gp_btn_dpad_right"],
+  ],
+};
+
+const GAMEPAD_SVG_TRIG_MAX_W = 102;
+const GAMEPAD_SVG_STICK_TRAVEL = 14;
 
 const i18nCache = new Map();
 let activeLang = "en";
@@ -288,7 +336,9 @@ const state = {
     circSectorsR: new Float32Array(GAMEPAD_CIRC_SECTORS),
     circVisitedL: new Uint8Array(GAMEPAD_CIRC_SECTORS),
     circVisitedR: new Uint8Array(GAMEPAD_CIRC_SECTORS),
-    buttonChipMap: new Map(),
+    skin: "xbox",
+    svgBtnMap: new Map(),
+    lastPressedSig: "",
   },
 };
 
@@ -1561,20 +1611,79 @@ function syncGamepadStream() {
   invoke("set_gamepad_stream_enabled", { enabled: shouldStream }).catch(() => {});
 }
 
-function buildGamepadButtonsGrid() {
-  const grid = $("gpButtonsGrid");
-  if (!grid) return;
-  state.gamepad.buttonChipMap.clear();
+function setGamepadSkin(skin) {
+  const normalized = skin === "ps" ? "ps" : "xbox";
+  state.gamepad.skin = normalized;
+
+  const stage = $("gpControllerStage");
+  if (stage) stage.dataset.gpSkin = normalized;
+
+  document.querySelectorAll("#gpSkinToggle .gp-skin-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.skin === normalized);
+  });
+
+  const isPs = normalized === "ps";
+  const setText = (id, text) => {
+    const el = $(id);
+    if (el) el.textContent = text;
+  };
+  setText("gpSvgLblLT", isPs ? "L2" : "LT");
+  setText("gpSvgLblRT", isPs ? "R2" : "RT");
+  setText("gpSvgLblLB", isPs ? t("gp_btn_ps_l1") : t("gp_btn_xb_lb"));
+  setText("gpSvgLblRB", isPs ? t("gp_btn_ps_r1") : t("gp_btn_xb_rb"));
+  setText("gpSvgLblBack", isPs ? t("gp_btn_ps_share") : t("gp_btn_xb_back"));
+  setText("gpSvgLblStart", isPs ? t("gp_btn_ps_options") : t("gp_btn_xb_start"));
+
+  state.gamepad.lastPressedSig = "__refresh__";
+  renderGamepadPressedStrip(state.gamepad.lastState.processed?.buttons || state.gamepad.lastState.raw?.buttons || {});
+}
+
+function bindGamepadSvgButtons() {
+  state.gamepad.svgBtnMap.clear();
+  const svg = $("gpControllerSvg");
+  if (!svg) return;
+  svg.querySelectorAll("[data-gp-btn]").forEach((el) => {
+    const key = el.dataset.gpBtn;
+    if (key) state.gamepad.svgBtnMap.set(key, el);
+  });
+}
+
+function getGamepadSkinButtonEntries() {
+  return GAMEPAD_BUTTON_SKIN_KEYS[state.gamepad.skin === "ps" ? "ps" : "xbox"];
+}
+
+function renderGamepadPressedStrip(buttons) {
+  const strip = $("gpPressedStrip");
+  if (!strip) return;
+  const activeButtons = buttons || {};
+  const entries = getGamepadSkinButtonEntries();
+  const pressed = entries.filter(([key]) => Boolean(activeButtons[key]));
+  const sig = `${state.gamepad.skin}:${activeLang}:${pressed.map(([k]) => k).join(",")}`;
+  if (sig === state.gamepad.lastPressedSig) return;
+  state.gamepad.lastPressedSig = sig;
+
+  if (!pressed.length) {
+    const hint = document.createElement("span");
+    hint.className = "gp-press-hint";
+    hint.id = "gpPressHint";
+    hint.textContent = t("gp_press_hint");
+    strip.replaceChildren(hint);
+    return;
+  }
+
   const frag = document.createDocumentFragment();
-  GAMEPAD_BUTTONS.forEach(([key, i18nKey]) => {
+  const tag = document.createElement("span");
+  tag.className = "gp-pressed-tag";
+  tag.textContent = t("gp_pressed_label");
+  frag.appendChild(tag);
+
+  pressed.forEach(([, i18nKey]) => {
     const chip = document.createElement("span");
-    chip.className = "gp-btn-chip";
-    chip.dataset.btnKey = key;
+    chip.className = "gp-pressed-chip";
     chip.textContent = t(i18nKey);
-    state.gamepad.buttonChipMap.set(key, chip);
     frag.appendChild(chip);
   });
-  grid.replaceChildren(frag);
+  strip.replaceChildren(frag);
 }
 
 function syncGamepadTileUI() {
@@ -1741,6 +1850,14 @@ function updateGamepadConfigLabels() {
   const isCustomR = cfg.curve_r === "custom";
   if (wrapR) wrapR.classList.toggle("gp-gamma-disabled", !isCustomR);
   if (gammaR) gammaR.disabled = !isCustomR;
+
+  const syncFeelGroup = (groupId, curveVal) => {
+    document.querySelectorAll(`#${groupId} .seg-btn`).forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.val === curveVal);
+    });
+  };
+  syncFeelGroup("gpFeelGroupL", cfg.curve_l);
+  syncFeelGroup("gpFeelGroupR", cfg.curve_r);
 }
 
 function writeGamepadConfigToUI(cfg) {
@@ -2096,23 +2213,47 @@ function renderGamepadGyro(gyro) {
 }
 
 function renderGamepadTriggersAndButtons(raw, processed) {
-  const toPct = (v) => Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 100)));
-  const rawLT = toPct(raw?.axes?.lt);
-  const outLT = toPct(processed?.axes?.lt);
-  const rawRT = toPct(raw?.axes?.rt);
-  const outRT = toPct(processed?.axes?.rt);
+  const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+  const clampAxis = (v) => Math.max(-1, Math.min(1, Number(v) || 0));
 
-  if ($("gpLblLT")) $("gpLblLT").textContent = t("gp_trigger_raw_out", { raw: rawLT, out: outLT });
-  if ($("gpLblRT")) $("gpLblRT").textContent = t("gp_trigger_raw_out", { raw: rawRT, out: outRT });
-  if ($("gpBarLTRaw")) $("gpBarLTRaw").style.width = `${rawLT}%`;
-  if ($("gpBarLTOut")) $("gpBarLTOut").style.width = `${outLT}%`;
-  if ($("gpBarRTRaw")) $("gpBarRTRaw").style.width = `${rawRT}%`;
-  if ($("gpBarRTOut")) $("gpBarRTOut").style.width = `${outRT}%`;
+  const rawLTNorm = clamp01(raw?.axes?.lt);
+  const rawRTNorm = clamp01(raw?.axes?.rt);
+  const rawLTPct = Math.round(rawLTNorm * 100);
+  const rawRTPct = Math.round(rawRTNorm * 100);
+
+  const ltFill = $("gpSvgLtFill");
+  const rtFill = $("gpSvgRtFill");
+  if (ltFill) ltFill.setAttribute("width", (rawLTNorm * GAMEPAD_SVG_TRIG_MAX_W).toFixed(1));
+  if (rtFill) rtFill.setAttribute("width", (rawRTNorm * GAMEPAD_SVG_TRIG_MAX_W).toFixed(1));
+
+  if ($("gpSvgLtPct")) $("gpSvgLtPct").textContent = `${rawLTPct}%`;
+  if ($("gpSvgRtPct")) $("gpSvgRtPct").textContent = `${rawRTPct}%`;
+
+  const lx = clampAxis(raw?.axes?.lx);
+  const ly = clampAxis(raw?.axes?.ly);
+  const rx = clampAxis(raw?.axes?.rx);
+  const ry = clampAxis(raw?.axes?.ry);
+
+  const capL = $("gpSvgStickLCap");
+  if (capL) {
+    const dx = (lx * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1);
+    const dy = (-ly * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1);
+    capL.setAttribute("transform", `translate(${dx}, ${dy})`);
+  }
+
+  const capR = $("gpSvgStickRCap");
+  if (capR) {
+    const dx = (rx * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1);
+    const dy = (-ry * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1);
+    capR.setAttribute("transform", `translate(${dx}, ${dy})`);
+  }
 
   const buttons = processed?.buttons || raw?.buttons || {};
-  state.gamepad.buttonChipMap.forEach((chip, key) => {
-    chip.classList.toggle("pressed", Boolean(buttons[key]));
+  state.gamepad.svgBtnMap.forEach((el, key) => {
+    el.classList.toggle("is-pressed", Boolean(buttons[key]));
   });
+
+  renderGamepadPressedStrip(buttons);
 }
 
 function handleGamepadState(payload) {
@@ -2160,12 +2301,18 @@ function handleGamepadState(payload) {
 
 function applyGamepadStatus(status) {
   if (!status) return;
+  const firstLoad = !state.gamepad.loadedOnce;
   state.gamepad.loadedOnce = true;
   state.gamepad.devices = Array.isArray(status.devices) ? status.devices : [];
   state.gamepad.vigem_installed = Boolean(status.vigem_installed);
   state.gamepad.emulation_active = Boolean(status.emulation_active);
   state.gamepad.emulation_target = status.emulation_target || status.config?.emulation_target || "off";
   state.gamepad.emulation_error = status.emulation_error || null;
+
+  if (firstLoad) {
+    if (state.gamepad.emulation_target === "ds4") setGamepadSkin("ps");
+    else if (state.gamepad.emulation_target === "x360") setGamepadSkin("xbox");
+  }
 
   writeGamepadConfigToUI(status.config);
   renderGamepadDeviceSelect();
@@ -2175,10 +2322,7 @@ function applyGamepadStatus(status) {
 }
 
 function refreshGamepadI18n() {
-  state.gamepad.buttonChipMap.forEach((chip, key) => {
-    const entry = GAMEPAD_BUTTONS.find(([k]) => k === key);
-    if (entry) chip.textContent = t(entry[1]);
-  });
+  setGamepadSkin(state.gamepad.skin);
   renderGamepadDeviceSelect();
   renderGamepadEmulationUI();
   updateGamepadConfigLabels();
@@ -2235,10 +2379,33 @@ function wireGamepadControls() {
     });
   }
 
+  document.querySelectorAll("#gpSkinToggle .gp-skin-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setGamepadSkin(btn.dataset.skin || "xbox");
+    });
+  });
+
+  const wireFeelGroup = (groupId, selectId) => {
+    document.querySelectorAll(`#${groupId} .seg-btn`).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.dataset.val || "linear";
+        const sel = $(selectId);
+        if (sel) sel.value = val;
+        state.gamepad.config = readGamepadConfigFromUI();
+        updateGamepadConfigLabels();
+        drawGamepadSticksFromState();
+      });
+    });
+  };
+  wireFeelGroup("gpFeelGroupL", "gpCurveL");
+  wireFeelGroup("gpFeelGroupR", "gpCurveR");
+
   document.querySelectorAll("#gpEmulationGroup button").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const target = btn.dataset.val || "off";
       const sourceId = $("gpDeviceSelect")?.value || null;
+      if (target === "x360") setGamepadSkin("xbox");
+      else if (target === "ds4") setGamepadSkin("ps");
       try {
         const status = await invoke("set_gamepad_emulation", { target, sourceId });
         applyGamepadStatus(status);
@@ -3613,8 +3780,9 @@ document.addEventListener("visibilitychange", () => {
 async function init() {
   buildKeyboardSvg();
   drawColorWheel();
-  buildGamepadButtonsGrid();
+  bindGamepadSvgButtons();
   wireGamepadControls();
+  setGamepadSkin(state.gamepad.skin);
   drawGamepadSticksFromState();
   renderGamepadGyro(state.gamepad.lastState.gyro);
 
@@ -3663,6 +3831,7 @@ async function init() {
     $("prefTheme").value = theme;
     applyTheme(theme);
     await applyLanguage(lang, false);
+    refreshGamepadI18n();
 
     $("prefHideDisconnected").checked = state.hideDisconnected;
     $("openrgbHost").value = overview.config.openrgb_host;

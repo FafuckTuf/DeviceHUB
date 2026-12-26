@@ -1765,16 +1765,20 @@ a:focus-visible,
   .grid-2 {
     grid-template-columns: 1fr;
   }
-  .gp-tester-grid {
+  .gp-emu-cards,
+  .gp-simple-sticks-grid {
     grid-template-columns: 1fr;
+  }
+  .gp-stick-panel {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .gp-stick-simple-controls {
+    width: 100%;
   }
   .gp-rumble-row {
     flex-direction: column;
     align-items: stretch;
-  }
-  .gp-rumble-slider {
-    width: 100%;
-    max-width: none;
   }
   .gp-imu-grid,
   .gp-gyro-selects,
@@ -1818,6 +1822,469 @@ a:focus-visible,
 .gp-device-select {
   min-width: 190px;
   max-width: 300px;
+}
+
+.gp-card-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gp-hero-panel {
+  gap: 12px;
+}
+
+/* Skin Toggle (Xbox | PlayStation) */
+.gp-skin-toggle {
+  display: inline-flex;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  gap: 2px;
+}
+
+.gp-skin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.gp-skin-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.gp-skin-btn.active[data-skin="xbox"] {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #4ade80;
+}
+
+.gp-skin-btn.active[data-skin="ps"] {
+  background: rgba(96, 165, 250, 0.16);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+}
+
+.gp-mini-ico {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* Hero Interactive Controller SVG Stage */
+.gp-controller-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(56, 189, 248, 0.07) 0%, transparent 56%),
+    radial-gradient(circle at 50% 48%, #181d29 0%, #0d1017 85%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px 12px 10px;
+  overflow: hidden;
+}
+
+.gp-controller-stage[data-gp-skin="xbox"] {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(34, 197, 94, 0.08) 0%, transparent 56%),
+    radial-gradient(circle at 50% 48%, #181d29 0%, #0d1017 85%);
+}
+
+.gp-controller-stage[data-gp-skin="ps"] {
+  background:
+    radial-gradient(circle at 50% 44%, rgba(96, 165, 250, 0.1) 0%, transparent 56%),
+    radial-gradient(circle at 50% 48%, #171c2b 0%, #0c0f18 85%);
+}
+
+.gp-controller-svg {
+  width: 100%;
+  max-width: 590px;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+/* Show/hide Xbox vs PlayStation glyphs */
+.gp-controller-stage[data-gp-skin="xbox"] .gp-skin-ps-only {
+  display: none;
+}
+
+.gp-controller-stage[data-gp-skin="ps"] .gp-skin-xb-only {
+  display: none;
+}
+
+/* Authentic Left Stick / D-Pad swap between Xbox and DualShock */
+.gp-svg-stick-wrap,
+.gp-svg-dpad-wrap {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gp-controller-stage[data-gp-skin="xbox"] .gp-pos-left-stick {
+  transform: translate(142px, 132px);
+}
+
+.gp-controller-stage[data-gp-skin="xbox"] .gp-pos-dpad {
+  transform: translate(206px, 190px);
+}
+
+.gp-controller-stage[data-gp-skin="ps"] .gp-pos-dpad {
+  transform: translate(142px, 132px);
+}
+
+.gp-controller-stage[data-gp-skin="ps"] .gp-pos-left-stick {
+  transform: translate(206px, 190px);
+}
+
+/* Triggers inside SVG */
+.gp-svg-trig-lbl {
+  font-size: 11.5px;
+  font-weight: 800;
+  fill: #cbd5e1;
+  letter-spacing: 0.4px;
+}
+
+.gp-svg-trig-pct {
+  font-size: 10.5px;
+  font-weight: 700;
+  fill: var(--muted);
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+
+/* Bumpers inside SVG */
+.gp-svg-bumper path {
+  fill: #202634;
+  stroke: #3c465d;
+  stroke-width: 1.5;
+  transition: fill 0.08s ease, stroke 0.08s ease, filter 0.08s ease;
+}
+
+.gp-svg-bumper text {
+  fill: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  pointer-events: none;
+  transition: fill 0.08s ease;
+}
+
+.gp-svg-bumper.is-pressed path {
+  fill: var(--accent);
+  stroke: #ffffff;
+  filter: url(#gpGlow);
+}
+
+.gp-svg-bumper.is-pressed text {
+  fill: #0b0c0f;
+}
+
+/* Center Menu & Guide buttons */
+.gp-svg-guide circle {
+  fill: #1b202d;
+  stroke: #404a63;
+  stroke-width: 1.8;
+  transition: fill 0.08s ease, stroke 0.08s ease, filter 0.08s ease;
+}
+
+.gp-controller-stage[data-gp-skin="xbox"] .gp-svg-guide {
+  color: #4ade80;
+}
+
+.gp-controller-stage[data-gp-skin="ps"] .gp-svg-guide text {
+  fill: #93c5fd;
+}
+
+.gp-svg-guide.is-pressed circle {
+  fill: #22c55e;
+  stroke: #ffffff;
+  filter: url(#gpGlow);
+}
+
+.gp-controller-stage[data-gp-skin="ps"] .gp-svg-guide.is-pressed circle {
+  fill: #60a5fa;
+}
+
+.gp-svg-guide.is-pressed,
+.gp-svg-guide.is-pressed text {
+  color: #0b0c0f;
+  fill: #0b0c0f;
+}
+
+.gp-svg-menu rect {
+  fill: #232938;
+  stroke: #3f4961;
+  stroke-width: 1.3;
+  transition: fill 0.08s ease, stroke 0.08s ease;
+}
+
+.gp-svg-menu.is-pressed rect {
+  fill: var(--accent);
+  stroke: #ffffff;
+  filter: url(#gpGlow);
+}
+
+.gp-svg-small-lbl {
+  fill: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+/* D-Pad arms */
+.gp-svg-dpad rect {
+  fill: #262c3b;
+  stroke: #3a4358;
+  stroke-width: 1.1;
+  transition: fill 0.07s ease, stroke 0.07s ease;
+}
+
+.gp-dpad-arrow {
+  fill: #7b869e;
+  pointer-events: none;
+  transition: fill 0.07s ease;
+}
+
+.gp-svg-dpad.is-pressed rect {
+  fill: var(--accent);
+  stroke: #ffffff;
+  filter: url(#gpGlow);
+}
+
+.gp-svg-dpad.is-pressed .gp-dpad-arrow {
+  fill: #0b0c0f;
+}
+
+/* Analog Sticks inside SVG */
+.gp-svg-stick-well circle:first-child {
+  transition: stroke 0.08s ease, stroke-width 0.08s ease;
+}
+
+.gp-svg-stick-well.is-pressed circle:first-child {
+  stroke: var(--accent);
+  stroke-width: 3;
+  filter: url(#gpGlow);
+}
+
+.gp-svg-stick-cap {
+  pointer-events: none;
+}
+
+.gp-svg-stick-lbl {
+  fill: rgba(255, 255, 255, 0.42);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+/* Face Buttons — Color-Coded Game Prompts! */
+.gp-face-btn {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.06s ease;
+}
+
+.gp-face-btn circle {
+  fill: #181c27;
+  stroke-width: 2.2;
+  transition: fill 0.07s ease, stroke 0.07s ease, filter 0.07s ease;
+}
+
+.gp-face-glyph {
+  font-size: 12.5px;
+  font-weight: 800;
+  pointer-events: none;
+  transition: fill 0.07s ease;
+}
+
+.gp-ps-shape {
+  fill: none;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: stroke 0.07s ease;
+}
+
+/* Xbox face colors */
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-a circle { stroke: #22c55e; }
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-a .gp-face-glyph { fill: #4ade80; }
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-a.is-pressed circle { fill: #22c55e; stroke: #dcfce7; filter: url(#gpGlow); }
+
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-b circle { stroke: #ef4444; }
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-b .gp-face-glyph { fill: #f87171; }
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-b.is-pressed circle { fill: #ef4444; stroke: #fee2e2; filter: url(#gpGlow); }
+
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-x circle { stroke: #3b82f6; }
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-x .gp-face-glyph { fill: #60a5fa; }
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-x.is-pressed circle { fill: #3b82f6; stroke: #dbeafe; filter: url(#gpGlow); }
+
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-y circle { stroke: #eab308; }
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-y .gp-face-glyph { fill: #facc15; }
+.gp-controller-stage[data-gp-skin="xbox"] .gp-face-y.is-pressed circle { fill: #eab308; stroke: #fef9c3; filter: url(#gpGlow); }
+
+/* PlayStation face colors */
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-a circle { stroke: #60a5fa; }
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-a .gp-ps-shape { stroke: #60a5fa; }
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-a.is-pressed circle { fill: #60a5fa; stroke: #e0f2fe; filter: url(#gpGlow); }
+
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-b circle { stroke: #f87171; }
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-b .gp-ps-shape { stroke: #f87171; }
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-b.is-pressed circle { fill: #f87171; stroke: #fee2e2; filter: url(#gpGlow); }
+
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-x circle { stroke: #f472b6; }
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-x .gp-ps-shape { stroke: #f472b6; }
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-x.is-pressed circle { fill: #f472b6; stroke: #fce7f3; filter: url(#gpGlow); }
+
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-y circle { stroke: #34d399; }
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-y .gp-ps-shape { stroke: #34d399; }
+.gp-controller-stage[data-gp-skin="ps"] .gp-face-y.is-pressed circle { fill: #34d399; stroke: #d1fae5; filter: url(#gpGlow); }
+
+.gp-face-btn.is-pressed .gp-face-glyph {
+  fill: #0b0c0f !important;
+}
+
+.gp-face-btn.is-pressed .gp-ps-shape {
+  stroke: #0b0c0f !important;
+}
+
+/* Pressed Prompt Strip below Controller */
+.gp-pressed-strip {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+}
+
+.gp-press-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.gp-pressed-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.gp-pressed-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: var(--fusion-soft);
+  border: 1px solid var(--accent);
+  color: #ffffff;
+}
+
+/* 1-Click Emulation Visual Cards */
+.gp-emu-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gp-emu-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  background: var(--surface-in);
+  border: 1.5px solid var(--border);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.gp-emu-card:hover {
+  background: var(--panel-alt);
+  border-color: var(--border-hover);
+}
+
+.gp-emu-card.active {
+  background: var(--fusion-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.gp-emu-card.active[data-val="x360"] {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: #22c55e;
+  box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.45) inset;
+}
+
+.gp-emu-card.active[data-val="ds4"] {
+  background: rgba(96, 165, 250, 0.12);
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.45) inset;
+}
+
+.gp-emu-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.gp-emu-ico.x360 {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.gp-emu-ico.ds4 {
+  background: rgba(96, 165, 250, 0.1);
+  border-color: rgba(96, 165, 250, 0.3);
+}
+
+.gp-emu-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gp-emu-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.gp-emu-copy small {
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .gp-emu-pill {
@@ -1905,30 +2372,31 @@ a:focus-visible,
   flex-shrink: 0;
 }
 
-.gp-tester-grid {
+/* Simple Paired Stick Drift Cards */
+.gp-simple-sticks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.gp-stick-panel {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 13px;
-  align-items: stretch;
-}
-
-.gp-sticks-wrap {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-.gp-stick-card {
+  gap: 14px;
+  align-items: center;
   background: var(--surface-in);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 11px 12px;
+  padding: 12px 13px;
+  min-width: 0;
+}
+
+.gp-stick-visual {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  min-width: 194px;
+  gap: 7px;
+  min-width: 162px;
 }
 
 .gp-stick-head {
@@ -1940,7 +2408,7 @@ a:focus-visible,
 }
 
 .gp-circ-badge {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--muted);
   text-align: center;
 }
@@ -1950,21 +2418,34 @@ a:focus-visible,
   font-weight: 600;
 }
 
-.gp-stick-card canvas {
+.gp-stick-visual canvas {
   display: block;
-  width: 168px;
-  height: 168px;
+  width: 156px;
+  height: 156px;
   border-radius: 50%;
   background: radial-gradient(circle at 50% 50%, #151923 0%, #0b0d12 100%);
   border: 1px solid var(--border-hover);
+}
+
+.gp-stick-simple-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+
+.gp-plain-hint {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #cbd5e1;
 }
 
 .gp-axis-readout {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 10.5px;
+  gap: 2px;
+  font-size: 10px;
   font-family: "Cascadia Code", Consolas, monospace;
   color: #cbd5e1;
 }
@@ -1972,7 +2453,7 @@ a:focus-visible,
 .gp-axis-readout > div {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .gp-axis-tag {
@@ -1982,13 +2463,6 @@ a:focus-visible,
 
 .gp-axis-tag.out {
   color: var(--accent);
-}
-
-.gp-io-col {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
 }
 
 .gp-subcard {
@@ -2002,77 +2476,14 @@ a:focus-visible,
   min-width: 0;
 }
 
-.gp-triggers-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+.gp-gyro-simple-card {
+  gap: 10px;
 }
 
-.gp-trigger-item {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.gp-bar-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.gp-bar-track {
-  height: 7px;
-  border-radius: 999px;
-  background: #1c212d;
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-
-.gp-bar-fill {
-  height: 100%;
-  width: 0%;
-  border-radius: 999px;
-  transition: width 0.04s linear;
-}
-
-.gp-bar-fill.raw {
-  background: #64748b;
-}
-
-.gp-bar-fill.out {
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--fusion-soft);
-}
-
-.gp-btn-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 6px;
-}
-
-.gp-btn-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 7px 6px;
-  border-radius: 5px;
-  background: var(--panel-alt);
-  border: 1px solid var(--border);
-  color: var(--muted);
+.gp-gyro-toggle strong {
   font-size: 11px;
-  font-weight: 700;
-  text-align: center;
-  white-space: nowrap;
-  user-select: none;
-  transition: background-color 0.06s ease, border-color 0.06s ease, color 0.06s ease, box-shadow 0.06s ease;
-}
-
-.gp-btn-chip.pressed {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #0b0c0f;
-  box-shadow: 0 0 12px var(--fusion-soft);
+  letter-spacing: 0.7px;
+  color: var(--text);
 }
 
 .gp-legend {
@@ -2129,7 +2540,7 @@ a:focus-visible,
   background: var(--surface-in);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 10px 12px;
+  padding: 9px 12px;
 }
 
 .gp-rumble-actions {
@@ -2139,22 +2550,17 @@ a:focus-visible,
   flex-wrap: wrap;
 }
 
-.gp-rumble-slider {
-  flex: 0 1 260px;
-  min-width: 190px;
-}
-
 .gp-gamma-disabled {
   opacity: 0.48;
 }
 
 /* Gyroscope / IMU Monitor */
 .gp-gyro-pill {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 5px;
-  background: var(--surface-in);
+  background: var(--panel-alt);
   border: 1px solid var(--border);
   color: var(--muted);
   white-space: nowrap;
@@ -2229,6 +2635,70 @@ a:focus-visible,
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+/* Collapsible Advanced Settings Drawer */
+.gp-advanced {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+  overflow: hidden;
+}
+
+.gp-advanced-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.14s ease;
+}
+
+.gp-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.gp-advanced-summary:hover {
+  background: var(--panel-alt);
+}
+
+.gp-advanced-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.gp-advanced-summary .muted-text {
+  flex: 1;
+  text-align: right;
+  font-size: 11px;
+}
+
+.gp-advanced-chevron {
+  font-size: 14px;
+  color: var(--muted);
+  transition: transform 0.18s ease;
+}
+
+.gp-advanced[open] .gp-advanced-chevron {
+  transform: rotate(180deg);
+}
+
+.gp-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 0 14px 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
 }
 
 .hidden {

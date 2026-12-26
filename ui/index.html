@@ -686,38 +686,291 @@
           </div>
         </div>
 
-        <!-- EMULATION PANEL -->
+        <!-- CARD 1: HERO LIVE VISUAL CONTROLLER & QUICK TEST -->
+        <div class="fusion-panel gp-hero-panel">
+          <div class="mini-head wrap-head">
+            <span class="panel-title no-margin" data-i18n="gp_live_panel_title">LIVE CONTROLLER &amp; TEST</span>
+            <div class="gp-skin-toggle" id="gpSkinToggle" role="group" aria-label="Controller visual style" data-i18n-aria-label="gp_skin_toggle_aria">
+              <button type="button" class="gp-skin-btn active" data-skin="xbox">
+                <svg class="gp-mini-ico" viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6" />
+                  <path d="M5.6 5.6 C8.4 8, 11.6 12, 14.4 14.4 M14.4 5.6 C11.6 8, 8.4 12, 5.6 14.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none" />
+                </svg>
+                <span data-i18n="gp_skin_xbox">Xbox</span>
+              </button>
+              <button type="button" class="gp-skin-btn" data-skin="ps">
+                <svg class="gp-mini-ico" viewBox="0 0 20 20" aria-hidden="true">
+                  <polygon points="10,2.8 13,7.6 7,7.6" fill="none" stroke="#34d399" stroke-width="1.5" stroke-linejoin="round" />
+                  <circle cx="15.2" cy="10" r="2.2" fill="none" stroke="#f87171" stroke-width="1.5" />
+                  <rect x="2.6" y="7.8" width="4.4" height="4.4" rx="0.6" fill="none" stroke="#f472b6" stroke-width="1.5" />
+                  <path d="M8.1 13.4 L11.9 17.2 M11.9 13.4 L8.1 17.2" stroke="#60a5fa" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+                <span data-i18n="gp_skin_ps">PlayStation</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="gp-controller-stage" id="gpControllerStage" data-gp-skin="xbox">
+            <svg id="gpControllerSvg" class="gp-controller-svg" viewBox="0 0 560 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive gamepad visualizer">
+              <defs>
+                <linearGradient id="gpShellGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#282e3d" />
+                  <stop offset="48%" stop-color="#191d27" />
+                  <stop offset="100%" stop-color="#11141b" />
+                </linearGradient>
+                <linearGradient id="gpShellRim" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0.2)" />
+                  <stop offset="100%" stop-color="rgba(255,255,255,0.03)" />
+                </linearGradient>
+                <radialGradient id="gpWellGrad" cx="50%" cy="40%" r="60%">
+                  <stop offset="0%" stop-color="#0b0d12" />
+                  <stop offset="100%" stop-color="#171b25" />
+                </radialGradient>
+                <radialGradient id="gpCapGrad" cx="38%" cy="32%" r="65%">
+                  <stop offset="0%" stop-color="#3a4256" />
+                  <stop offset="65%" stop-color="#222735" />
+                  <stop offset="100%" stop-color="#151922" />
+                </radialGradient>
+                <linearGradient id="gpTrigGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#38bdf8" />
+                  <stop offset="100%" stop-color="#22c55e" />
+                </linearGradient>
+                <filter id="gpGlow" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="4.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <clipPath id="gpClipLT">
+                  <rect x="116" y="13" width="102" height="14" rx="7" />
+                </clipPath>
+                <clipPath id="gpClipRT">
+                  <rect x="342" y="13" width="102" height="14" rx="7" />
+                </clipPath>
+              </defs>
+
+              <!-- ANALOG TRIGGER BARS (LT/L2 & RT/R2) -->
+              <g class="gp-svg-triggers">
+                <text id="gpSvgLblLT" class="gp-svg-trig-lbl" x="108" y="24" text-anchor="end">LT</text>
+                <rect x="116" y="13" width="102" height="14" rx="7" fill="#10131a" stroke="#2d3446" stroke-width="1.2" />
+                <rect id="gpSvgLtFill" x="116" y="13" width="0" height="14" rx="7" fill="url(#gpTrigGrad)" clip-path="url(#gpClipLT)" />
+                <text id="gpSvgLtPct" class="gp-svg-trig-pct num-readout" x="225" y="24" text-anchor="start">0%</text>
+
+                <text id="gpSvgRtPct" class="gp-svg-trig-pct num-readout" x="335" y="24" text-anchor="end">0%</text>
+                <rect x="342" y="13" width="102" height="14" rx="7" fill="#10131a" stroke="#2d3446" stroke-width="1.2" />
+                <rect id="gpSvgRtFill" x="342" y="13" width="0" height="14" rx="7" fill="url(#gpTrigGrad)" clip-path="url(#gpClipRT)" />
+                <text id="gpSvgLblRT" class="gp-svg-trig-lbl" x="452" y="24" text-anchor="start">RT</text>
+              </g>
+
+              <!-- BUMPERS (LB/L1 & RB/R1) -->
+              <g class="gp-svg-btn gp-svg-bumper" data-gp-btn="lb" id="gpSvgBtnLB">
+                <path d="M 106 71 C 115 47, 152 40, 200 47 L 198 63 C 158 58, 127 62, 114 77 Z" />
+                <text id="gpSvgLblLB" x="155" y="57" text-anchor="middle">LB</text>
+              </g>
+              <g class="gp-svg-btn gp-svg-bumper" data-gp-btn="rb" id="gpSvgBtnRB">
+                <path d="M 454 71 C 445 47, 408 40, 360 47 L 362 63 C 402 58, 433 62, 446 77 Z" />
+                <text id="gpSvgLblRB" x="405" y="57" text-anchor="middle">RB</text>
+              </g>
+
+              <!-- SOFT AMBIENT SHADOW UNDER SHELL -->
+              <ellipse cx="280" cy="296" rx="190" ry="18" fill="rgba(0,0,0,0.42)" />
+
+              <!-- CONTROLLER SHELL -->
+              <path
+                class="gp-shell-body"
+                d="M 148 64 C 188 54, 232 62, 280 62 C 328 62, 372 54, 412 64 C 452 74, 476 106, 488 158 C 501 212, 508 268, 482 292 C 462 310, 432 302, 412 278 L 382 248 C 366 234, 346 232, 322 232 L 238 232 C 214 232, 194 234, 178 248 L 148 278 C 128 302, 98 310, 78 292 C 52 268, 59 212, 72 158 C 84 106, 108 74, 148 64 Z"
+                fill="url(#gpShellGrad)"
+                stroke="url(#gpShellRim)"
+                stroke-width="2"
+              />
+
+              <!-- Grip Contour Details -->
+              <path d="M 106 170 C 90 210, 84 252, 98 282" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="2" stroke-linecap="round" />
+              <path d="M 454 170 C 470 210, 476 252, 462 282" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="2" stroke-linecap="round" />
+              <!-- Center glossy plate accent -->
+              <path d="M 224 63 C 254 68, 306 68, 336 63 L 330 82 C 304 86, 256 86, 230 82 Z" fill="#13161f" stroke="rgba(255,255,255,0.07)" stroke-width="1" />
+
+              <!-- CENTER BUTTONS: GUIDE / BACK / START -->
+              <g class="gp-svg-btn gp-svg-guide" data-gp-btn="guide" id="gpSvgBtnGuide">
+                <circle cx="280" cy="108" r="18" />
+                <!-- Xbox Guide glyph -->
+                <g class="gp-skin-xb-only">
+                  <path d="M 271 99 C 276 104, 284 112, 289 117 M 289 99 C 284 104, 276 112, 271 117" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" />
+                </g>
+                <!-- PlayStation Guide glyph -->
+                <g class="gp-skin-ps-only">
+                  <text x="280" y="112" text-anchor="middle" font-size="11" font-weight="800">PS</text>
+                </g>
+              </g>
+
+              <g class="gp-svg-btn gp-svg-menu" data-gp-btn="back" id="gpSvgBtnBack">
+                <rect x="219" y="102" width="28" height="15" rx="7.5" />
+                <text id="gpSvgLblBack" class="gp-svg-small-lbl" x="233" y="131" text-anchor="middle">Back</text>
+              </g>
+
+              <g class="gp-svg-btn gp-svg-menu" data-gp-btn="start" id="gpSvgBtnStart">
+                <rect x="313" y="102" width="28" height="15" rx="7.5" />
+                <text id="gpSvgLblStart" class="gp-svg-small-lbl" x="327" y="131" text-anchor="middle">Start</text>
+              </g>
+
+              <!-- LEFT STICK (moves between Xbox upper-left & PS lower-left) -->
+              <g id="gpSvgLeftStickWrap" class="gp-svg-stick-wrap gp-pos-left-stick">
+                <g class="gp-svg-btn gp-svg-stick-well" data-gp-btn="l3" id="gpSvgBtnL3">
+                  <circle cx="0" cy="0" r="33" fill="url(#gpWellGrad)" stroke="#2e3547" stroke-width="2" />
+                  <circle cx="0" cy="0" r="26" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3 3" />
+                </g>
+                <g id="gpSvgStickLCap" class="gp-svg-stick-cap">
+                  <circle cx="0" cy="0" r="20.5" fill="url(#gpCapGrad)" stroke="#475168" stroke-width="1.6" />
+                  <circle cx="0" cy="0" r="14.5" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.2" />
+                  <text x="0" y="4" text-anchor="middle" class="gp-svg-stick-lbl">L</text>
+                </g>
+              </g>
+
+              <!-- D-PAD CROSS (moves between Xbox lower-left & PS upper-left) -->
+              <g id="gpSvgDpadWrap" class="gp-svg-dpad-wrap gp-pos-dpad">
+                <circle cx="0" cy="0" r="31" fill="#13161f" stroke="#293041" stroke-width="1.2" />
+                <rect x="-10" y="-10" width="20" height="20" rx="2" fill="#1f2431" />
+                <g class="gp-svg-btn gp-svg-dpad" data-gp-btn="dpad_up" id="gpSvgDpadUp">
+                  <rect x="-10" y="-30" width="20" height="22" rx="4" />
+                  <polygon points="0,-24 4.5,-16 -4.5,-16" class="gp-dpad-arrow" />
+                </g>
+                <g class="gp-svg-btn gp-svg-dpad" data-gp-btn="dpad_down" id="gpSvgDpadDown">
+                  <rect x="-10" y="8" width="20" height="22" rx="4" />
+                  <polygon points="0,24 4.5,16 -4.5,16" class="gp-dpad-arrow" />
+                </g>
+                <g class="gp-svg-btn gp-svg-dpad" data-gp-btn="dpad_left" id="gpSvgDpadLeft">
+                  <rect x="-30" y="-10" width="22" height="20" rx="4" />
+                  <polygon points="-24,0 -16,-4.5 -16,4.5" class="gp-dpad-arrow" />
+                </g>
+                <g class="gp-svg-btn gp-svg-dpad" data-gp-btn="dpad_right" id="gpSvgDpadRight">
+                  <rect x="8" y="-10" width="22" height="20" rx="4" />
+                  <polygon points="24,0 16,-4.5 16,4.5" class="gp-dpad-arrow" />
+                </g>
+              </g>
+
+              <!-- RIGHT STICK -->
+              <g id="gpSvgRightStickWrap" class="gp-svg-stick-wrap" transform="translate(354, 190)">
+                <g class="gp-svg-btn gp-svg-stick-well" data-gp-btn="r3" id="gpSvgBtnR3">
+                  <circle cx="0" cy="0" r="33" fill="url(#gpWellGrad)" stroke="#2e3547" stroke-width="2" />
+                  <circle cx="0" cy="0" r="26" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3 3" />
+                </g>
+                <g id="gpSvgStickRCap" class="gp-svg-stick-cap">
+                  <circle cx="0" cy="0" r="20.5" fill="url(#gpCapGrad)" stroke="#475168" stroke-width="1.6" />
+                  <circle cx="0" cy="0" r="14.5" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.2" />
+                  <text x="0" y="4" text-anchor="middle" class="gp-svg-stick-lbl">R</text>
+                </g>
+              </g>
+
+              <!-- FACE BUTTONS (A/B/X/Y for Xbox & Cross/Circle/Square/Triangle for PlayStation) -->
+              <g transform="translate(418, 132)" class="gp-svg-face-cluster">
+                <circle cx="0" cy="0" r="44" fill="rgba(11,13,18,0.45)" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
+
+                <!-- Y / Triangle (Top) -->
+                <g class="gp-svg-btn gp-face-btn gp-face-y" data-gp-btn="y" id="gpSvgBtnY" transform="translate(0, -28)">
+                  <circle cx="0" cy="0" r="14" />
+                  <text class="gp-skin-xb-only gp-face-glyph" x="0" y="5" text-anchor="middle">Y</text>
+                  <polygon class="gp-skin-ps-only gp-ps-shape" points="0,-6.5 6.8,5.5 -6.8,5.5" />
+                </g>
+
+                <!-- X / Square (Left) -->
+                <g class="gp-svg-btn gp-face-btn gp-face-x" data-gp-btn="x" id="gpSvgBtnX" transform="translate(-28, 0)">
+                  <circle cx="0" cy="0" r="14" />
+                  <text class="gp-skin-xb-only gp-face-glyph" x="0" y="5" text-anchor="middle">X</text>
+                  <rect class="gp-skin-ps-only gp-ps-shape" x="-5.6" y="-5.6" width="11.2" height="11.2" rx="1.4" />
+                </g>
+
+                <!-- B / Circle (Right) -->
+                <g class="gp-svg-btn gp-face-btn gp-face-b" data-gp-btn="b" id="gpSvgBtnB" transform="translate(28, 0)">
+                  <circle cx="0" cy="0" r="14" />
+                  <text class="gp-skin-xb-only gp-face-glyph" x="0" y="5" text-anchor="middle">B</text>
+                  <circle class="gp-skin-ps-only gp-ps-shape" cx="0" cy="0" r="6" />
+                </g>
+
+                <!-- A / Cross (Bottom) -->
+                <g class="gp-svg-btn gp-face-btn gp-face-a" data-gp-btn="a" id="gpSvgBtnA" transform="translate(0, 28)">
+                  <circle cx="0" cy="0" r="14" />
+                  <text class="gp-skin-xb-only gp-face-glyph" x="0" y="5" text-anchor="middle">A</text>
+                  <path class="gp-skin-ps-only gp-ps-shape" d="M-5.5,-5.5 L5.5,5.5 M5.5,-5.5 L-5.5,5.5" />
+                </g>
+              </g>
+            </svg>
+          </div>
+
+          <!-- Compact live pressed-buttons prompt strip (100% localized, never shows raw keys) -->
+          <div class="gp-pressed-strip" id="gpPressedStrip" aria-live="polite">
+            <span class="gp-press-hint" id="gpPressHint" data-i18n="gp_press_hint">Press any button or move a stick — it lights up right above</span>
+          </div>
+
+          <!-- Compact Rumble Test Bar -->
+          <div class="gp-rumble-row">
+            <div class="gp-rumble-actions">
+              <span class="mini-title" data-i18n="gp_rumble_title">RUMBLE TEST</span>
+              <button type="button" class="f-btn ghost" id="btnGpRumbleL" data-i18n="gp_rumble_left">Test Left Motor</button>
+              <button type="button" class="f-btn ghost" id="btnGpRumbleR" data-i18n="gp_rumble_right">Test Right Motor</button>
+              <button type="button" class="f-btn primary" id="btnGpRumbleBoth" data-i18n="gp_rumble_both">Test Both</button>
+              <span class="muted-text hidden" id="gpRumbleUnsupported" data-i18n="gp_rumble_unsupported">Selected device may not support rumble</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD 2: 1-CLICK EMULATE CHINESE GAMEPAD -->
         <div class="fusion-panel">
           <div class="mini-head wrap-head">
-            <span class="panel-title no-margin" data-i18n="gp_emu_panel_title">VIRTUAL CONTROLLER EMULATION (DIRECTINPUT → XINPUT / DS4)</span>
+            <div class="gp-card-heading">
+              <span class="panel-title no-margin" data-i18n="gp_emu_panel_title">EMULATE FOR GAMES (1-CLICK)</span>
+              <span class="muted-text" data-i18n="gp_emu_simple_hint">If a game does not detect your Chinese/USB controller, pick Xbox 360.</span>
+            </div>
             <div class="inline-form wrap-row">
               <span class="badge-pill badge-ok hidden" id="gpVigemReadyPill" data-i18n="gp_vigem_ready">ViGEmBus Ready</span>
               <span class="gp-emu-pill" id="gpEmuStatusPill" data-i18n="gp_emu_status_off">Emulation Off</span>
             </div>
           </div>
 
-          <div class="segmented" id="gpEmulationGroup" role="group" aria-label="Virtual controller emulation target">
-            <button type="button" class="seg-btn active" data-val="off" data-i18n="gp_emu_off">Off</button>
-            <button type="button" class="seg-btn" data-val="x360" data-i18n="gp_emu_x360">Xbox 360 (XInput)</button>
-            <button type="button" class="seg-btn" data-val="ds4" data-i18n="gp_emu_ds4">DualShock 4 (DS4)</button>
+          <div class="gp-emu-cards" id="gpEmulationGroup" role="group" aria-label="Virtual controller emulation target">
+            <button type="button" class="gp-emu-card active" data-val="off">
+              <span class="gp-emu-ico off" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22">
+                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+                  <line x1="6.5" y1="6.5" x2="17.5" y2="17.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="gp-emu-copy">
+                <strong data-i18n="gp_emu_off">Off</strong>
+                <small data-i18n="gp_emu_off_desc">Standard mode</small>
+              </span>
+            </button>
+
+            <button type="button" class="gp-emu-card" data-val="x360">
+              <span class="gp-emu-ico x360" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22">
+                  <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+                  <path d="M6.8 6.8 C10 9.6, 14 14.4, 17.2 17.2 M17.2 6.8 C14 9.6, 10 14.4, 6.8 17.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="gp-emu-copy">
+                <strong data-i18n="gp_emu_x360">As Xbox 360</strong>
+                <small data-i18n="gp_emu_x360_desc">Best for PC &amp; Steam</small>
+              </span>
+            </button>
+
+            <button type="button" class="gp-emu-card" data-val="ds4">
+              <span class="gp-emu-ico ds4" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22">
+                  <polygon points="12,3 15.6,8.8 8.4,8.8" fill="none" stroke="#34d399" stroke-width="1.9" stroke-linejoin="round" />
+                  <circle cx="18.2" cy="12" r="2.7" fill="none" stroke="#f87171" stroke-width="1.9" />
+                  <rect x="3.1" y="9.3" width="5.4" height="5.4" rx="0.8" fill="none" stroke="#f472b6" stroke-width="1.9" />
+                  <path d="M9.6 15.8 L14.4 20.6 M14.4 15.8 L9.6 20.6" stroke="#60a5fa" stroke-width="1.9" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="gp-emu-copy">
+                <strong data-i18n="gp_emu_ds4">As DualShock 4</strong>
+                <small data-i18n="gp_emu_ds4_desc">PlayStation style</small>
+              </span>
+            </button>
           </div>
 
           <div class="gp-emu-error hidden" id="gpEmuError" role="alert"></div>
-
-          <div class="gp-emu-options">
-            <div class="slider-block gp-preset-block">
-              <div class="slider-head"><label for="gpDinputPreset" data-i18n="gp_dinput_preset_label">DIRECTINPUT MAPPING PRESET</label></div>
-              <select id="gpDinputPreset">
-                <option value="generic" data-i18n="gp_preset_generic">Generic USB</option>
-                <option value="playstation" data-i18n="gp_preset_playstation">PlayStation-style</option>
-                <option value="swapped_z" data-i18n="gp_preset_swapped_z">Swapped Z / Rz</option>
-              </select>
-            </div>
-            <div class="toggle-row gp-swap-row">
-              <label class="f-check"><input type="checkbox" id="gpSwapAbXy" /> <span data-i18n="gp_swap_ab_xy">Swap A↔B / X↔Y</span></label>
-              <label class="f-check"><input type="checkbox" id="gpSwapTriggersBumpers" /> <span data-i18n="gp_swap_triggers_bumpers">Swap LB/RB ↔ LT/RT</span></label>
-            </div>
-          </div>
 
           <div class="zone-note gp-vigem-banner" id="gpVigemBanner">
             <span class="zone-pill">ViGEmBus</span>
@@ -729,213 +982,131 @@
           </div>
         </div>
 
-        <!-- LIVE TESTER PANEL -->
+        <!-- CARD 3: SIMPLE EVERYDAY TUNING (STICK DRIFT, FEEL & GYRO) -->
         <div class="fusion-panel">
           <div class="mini-head wrap-head">
-            <span class="panel-title no-margin" data-i18n="gp_tester_panel_title">LIVE INPUT TESTER &amp; CIRCULARITY</span>
+            <span class="panel-title no-margin" data-i18n="gp_simple_tuning_title">QUICK SETUP (STICKS &amp; GYRO)</span>
             <div class="inline-form wrap-row">
               <button type="button" class="f-btn ghost" id="gpBtnCircularity" data-i18n="gp_circ_start">◎ Circularity Test</button>
               <button type="button" class="f-btn ghost" id="gpBtnCircularityReset" data-i18n="gp_circ_reset">↺ Reset</button>
+              <button type="button" class="f-btn ghost" id="btnGpResetConfig" data-i18n="gp_reset_config_btn">RESET DEFAULTS</button>
+              <button type="button" class="f-btn primary" id="btnGpApplyConfig" data-i18n="gp_apply_config_btn">APPLY &amp; SAVE</button>
             </div>
           </div>
 
-          <div class="gp-tester-grid">
-            <!-- Left & Right Sticks -->
-            <div class="gp-sticks-wrap">
-              <div class="gp-stick-card">
+          <div class="gp-simple-sticks-grid">
+            <!-- Left Stick Card -->
+            <div class="gp-stick-panel">
+              <div class="gp-stick-visual">
                 <div class="gp-stick-head">
                   <span class="mini-title" data-i18n="gp_stick_left">LEFT STICK</span>
                   <span class="gp-circ-badge num-readout" id="gpCircErrL" data-i18n="gp_circ_waiting">Rotate stick in full circle</span>
                 </div>
-                <canvas id="gpStickL" width="168" height="168" aria-label="Left analog stick visualizer"></canvas>
+                <canvas id="gpStickL" width="156" height="156" aria-label="Left analog stick visualizer"></canvas>
                 <div class="gp-axis-readout num-readout">
                   <div><span class="gp-axis-tag" data-i18n="gp_stick_raw">Raw</span> <span id="gpRawL">X 0.00 · Y 0.00</span></div>
                   <div><span class="gp-axis-tag out" data-i18n="gp_stick_processed">Out</span> <span id="gpOutL">X 0.00 · Y 0.00</span></div>
                 </div>
               </div>
 
-              <div class="gp-stick-card">
+              <div class="gp-stick-simple-controls">
+                <p class="gp-plain-hint" data-i18n="gp_stick_drift_hint_l">Left stick — drag deadzone right to stop drift</p>
+                <div class="slider-block">
+                  <div class="slider-head">
+                    <label for="gpInnerDzL" data-i18n="gp_dz_simple_label">Deadzone (stops drift)</label>
+                    <strong id="lblGpInnerDzL" class="num-readout">8%</strong>
+                  </div>
+                  <input type="range" id="gpInnerDzL" min="0" max="40" step="1" value="8" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><span data-i18n="gp_sens_preset_label">Stick feel</span></div>
+                  <div class="segmented" id="gpFeelGroupL" role="group" aria-label="Left stick feel">
+                    <button type="button" class="seg-btn" data-val="precision" data-i18n="gp_sens_smooth">Smooth</button>
+                    <button type="button" class="seg-btn active" data-val="linear" data-i18n="gp_sens_standard">Standard</button>
+                    <button type="button" class="seg-btn" data-val="aggressive" data-i18n="gp_sens_fast">Fast</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Stick Card -->
+            <div class="gp-stick-panel">
+              <div class="gp-stick-visual">
                 <div class="gp-stick-head">
                   <span class="mini-title" data-i18n="gp_stick_right">RIGHT STICK</span>
                   <span class="gp-circ-badge num-readout" id="gpCircErrR" data-i18n="gp_circ_waiting">Rotate stick in full circle</span>
                 </div>
-                <canvas id="gpStickR" width="168" height="168" aria-label="Right analog stick visualizer"></canvas>
+                <canvas id="gpStickR" width="156" height="156" aria-label="Right analog stick visualizer"></canvas>
                 <div class="gp-axis-readout num-readout">
                   <div><span class="gp-axis-tag" data-i18n="gp_stick_raw">Raw</span> <span id="gpRawR">X 0.00 · Y 0.00</span></div>
                   <div><span class="gp-axis-tag out" data-i18n="gp_stick_processed">Out</span> <span id="gpOutR">X 0.00 · Y 0.00</span></div>
                 </div>
               </div>
-            </div>
 
-            <!-- Triggers + Buttons -->
-            <div class="gp-io-col">
-              <div class="gp-subcard">
-                <div class="mini-title" data-i18n="gp_triggers_title">TRIGGERS (LT / RT)</div>
-                <div class="gp-triggers-grid">
-                  <div class="gp-trigger-item">
-                    <div class="slider-head">
-                      <span data-i18n="gp_trigger_lt">LT / L2</span>
-                      <strong id="gpLblLT" class="num-readout">Raw 0% → Out 0%</strong>
-                    </div>
-                    <div class="gp-bar-stack" aria-hidden="true">
-                      <div class="gp-bar-track"><div class="gp-bar-fill raw" id="gpBarLTRaw"></div></div>
-                      <div class="gp-bar-track"><div class="gp-bar-fill out" id="gpBarLTOut"></div></div>
-                    </div>
+              <div class="gp-stick-simple-controls">
+                <p class="gp-plain-hint" data-i18n="gp_stick_drift_hint_r">Right stick — drag deadzone right to stop drift</p>
+                <div class="slider-block">
+                  <div class="slider-head">
+                    <label for="gpInnerDzR" data-i18n="gp_dz_simple_label">Deadzone (stops drift)</label>
+                    <strong id="lblGpInnerDzR" class="num-readout">8%</strong>
                   </div>
-                  <div class="gp-trigger-item">
-                    <div class="slider-head">
-                      <span data-i18n="gp_trigger_rt">RT / R2</span>
-                      <strong id="gpLblRT" class="num-readout">Raw 0% → Out 0%</strong>
-                    </div>
-                    <div class="gp-bar-stack" aria-hidden="true">
-                      <div class="gp-bar-track"><div class="gp-bar-fill raw" id="gpBarRTRaw"></div></div>
-                      <div class="gp-bar-track"><div class="gp-bar-fill out" id="gpBarRTOut"></div></div>
-                    </div>
+                  <input type="range" id="gpInnerDzR" min="0" max="40" step="1" value="8" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><span data-i18n="gp_sens_preset_label">Stick feel</span></div>
+                  <div class="segmented" id="gpFeelGroupR" role="group" aria-label="Right stick feel">
+                    <button type="button" class="seg-btn" data-val="precision" data-i18n="gp_sens_smooth">Smooth</button>
+                    <button type="button" class="seg-btn active" data-val="linear" data-i18n="gp_sens_standard">Standard</button>
+                    <button type="button" class="seg-btn" data-val="aggressive" data-i18n="gp_sens_fast">Fast</button>
                   </div>
                 </div>
               </div>
-
-              <div class="gp-subcard">
-                <div class="mini-title" data-i18n="gp_buttons_title">BUTTONS</div>
-                <div class="gp-btn-grid" id="gpButtonsGrid"></div>
-              </div>
-
-              <div class="gp-legend">
-                <span class="gp-leg-item"><i class="gp-leg-dot raw" aria-hidden="true"></i> <span data-i18n="gp_legend_raw">Raw input</span></span>
-                <span class="gp-leg-item"><i class="gp-leg-dot out" aria-hidden="true"></i> <span data-i18n="gp_legend_output">Processed output</span></span>
-                <span class="gp-leg-item"><i class="gp-leg-ring inner" aria-hidden="true"></i> <span data-i18n="gp_legend_inner_dz">Inner deadzone</span></span>
-                <span class="gp-leg-item"><i class="gp-leg-ring outer" aria-hidden="true"></i> <span data-i18n="gp_legend_outer_dz">Outer saturation</span></span>
-              </div>
             </div>
           </div>
 
-          <!-- Rumble Test Row -->
-          <div class="gp-rumble-row">
-            <div class="gp-rumble-actions">
-              <span class="mini-title" data-i18n="gp_rumble_title">RUMBLE TEST</span>
-              <button type="button" class="f-btn ghost" id="btnGpRumbleL" data-i18n="gp_rumble_left">Test Left Motor</button>
-              <button type="button" class="f-btn ghost" id="btnGpRumbleR" data-i18n="gp_rumble_right">Test Right Motor</button>
-              <button type="button" class="f-btn primary" id="btnGpRumbleBoth" data-i18n="gp_rumble_both">Test Both</button>
-              <span class="muted-text hidden" id="gpRumbleUnsupported" data-i18n="gp_rumble_unsupported">Selected device may not support rumble</span>
-            </div>
-            <div class="slider-block gp-rumble-slider">
-              <div class="slider-head">
-                <label for="gpRumbleScale" data-i18n="gp_rumble_scale_label">RUMBLE SCALE</label>
-                <strong id="lblGpRumbleScale" class="num-readout">100%</strong>
-              </div>
-              <input type="range" id="gpRumbleScale" min="0" max="100" step="1" value="100" />
-            </div>
-          </div>
-        </div>
-
-        <!-- STICK DEADZONE, CURVE & TRIGGER TUNING PANEL -->
-        <div class="fusion-panel">
-          <div class="mini-head wrap-head">
-            <span class="panel-title no-margin" data-i18n="gp_tuning_panel_title">STICK DEADZONE, CURVE &amp; TRIGGER TUNING</span>
-            <div class="inline-form wrap-row">
-              <button type="button" class="f-btn ghost" id="btnGpResetConfig" data-i18n="gp_reset_config_btn">RESET DEFAULTS</button>
-              <button type="button" class="f-btn primary" id="btnGpApplyConfig" data-i18n="gp_apply_config_btn">APPLY &amp; SAVE</button>
-            </div>
+          <div class="gp-legend">
+            <span class="gp-leg-item"><i class="gp-leg-dot raw" aria-hidden="true"></i> <span data-i18n="gp_legend_raw">Raw input</span></span>
+            <span class="gp-leg-item"><i class="gp-leg-dot out" aria-hidden="true"></i> <span data-i18n="gp_legend_output">Processed output</span></span>
+            <span class="gp-leg-item"><i class="gp-leg-ring inner" aria-hidden="true"></i> <span data-i18n="gp_legend_inner_dz">Inner deadzone</span></span>
+            <span class="gp-leg-item"><i class="gp-leg-ring outer" aria-hidden="true"></i> <span data-i18n="gp_legend_outer_dz">Outer saturation</span></span>
           </div>
 
-          <div class="grid-2">
-            <!-- Left Stick Tuning -->
-            <div class="gp-subcard">
-              <div class="mini-head">
-                <span class="mini-title" data-i18n="gp_tuning_left_title">LEFT STICK</span>
-                <label class="f-check"><input type="checkbox" id="gpInvertLY" /> <span data-i18n="gp_invert_y">Invert Y Axis</span></label>
+          <!-- SIMPLE GYROSCOPE (GYRO AIM) -->
+          <div class="gp-subcard gp-gyro-simple-card" id="gpGyroPanel">
+            <div class="mini-head wrap-head">
+              <div class="inline-form wrap-row">
+                <label class="f-check gp-gyro-toggle">
+                  <input type="checkbox" id="gpGyroEnabled" />
+                  <strong data-i18n="gp_gyro_simple_title">GYROSCOPE (GYRO AIM)</strong>
+                </label>
+                <span class="gp-gyro-pill" id="gpGyroStatusPill" data-i18n="gp_gyro_status_unavailable">No Gyro Sensor (requires DS4 / DualSense / Switch Pro)</span>
+              </div>
+              <button type="button" class="f-btn ghost" id="gpBtnCalibrateGyro" data-i18n="gp_gyro_cal_short">◎ Calibrate Zero</button>
+            </div>
+
+            <div class="gp-gyro-selects">
+              <div class="slider-block">
+                <div class="slider-head"><label for="gpGyroMode" data-i18n="gp_gyro_mode_label">GYRO OUTPUT MODE</label></div>
+                <select id="gpGyroMode">
+                  <option value="right_stick" data-i18n="gp_gyro_mode_right_stick">Right Stick (Emulation)</option>
+                  <option value="mouse" data-i18n="gp_gyro_mode_mouse">Mouse Cursor (Gyro Aim)</option>
+                </select>
               </div>
               <div class="slider-block">
-                <div class="slider-head"><label for="gpInnerDzL" data-i18n="gp_inner_dz_label">INNER DEADZONE</label><strong id="lblGpInnerDzL" class="num-readout">8%</strong></div>
-                <input type="range" id="gpInnerDzL" min="0" max="40" step="1" value="8" />
+                <div class="slider-head"><label for="gpGyroActivation" data-i18n="gp_gyro_activation_label">ACTIVATION</label></div>
+                <select id="gpGyroActivation">
+                  <option value="lt" data-i18n="gp_gyro_act_lt">Aim Trigger (LT / L2)</option>
+                  <option value="always" data-i18n="gp_gyro_act_always">Always On</option>
+                  <option value="lb" data-i18n="gp_gyro_act_lb">Left Bumper (LB / L1)</option>
+                  <option value="rb" data-i18n="gp_gyro_act_rb">Right Bumper (RB / R1)</option>
+                </select>
               </div>
               <div class="slider-block">
-                <div class="slider-head"><label for="gpOuterDzL" data-i18n="gp_outer_dz_label">OUTER DEADZONE</label><strong id="lblGpOuterDzL" class="num-readout">98%</strong></div>
-                <input type="range" id="gpOuterDzL" min="60" max="100" step="1" value="98" />
-              </div>
-              <div class="slider-block">
-                <div class="slider-head"><label for="gpAntiDzL" data-i18n="gp_anti_dz_label">ANTI-DEADZONE</label><strong id="lblGpAntiDzL" class="num-readout">0%</strong></div>
-                <input type="range" id="gpAntiDzL" min="0" max="25" step="1" value="0" />
-              </div>
-              <div class="row-2">
-                <div class="slider-block">
-                  <div class="slider-head"><label for="gpCurveL" data-i18n="gp_curve_label">RESPONSE CURVE</label></div>
-                  <select id="gpCurveL">
-                    <option value="linear" data-i18n="gp_curve_linear">Linear</option>
-                    <option value="precision" data-i18n="gp_curve_precision">Precision</option>
-                    <option value="aggressive" data-i18n="gp_curve_aggressive">Aggressive</option>
-                    <option value="custom" data-i18n="gp_curve_custom">Custom</option>
-                  </select>
-                </div>
-                <div class="slider-block" id="gpGammaWrapL">
-                  <div class="slider-head"><label for="gpCurveGammaL" data-i18n="gp_curve_gamma_label">CUSTOM GAMMA</label><strong id="lblGpCurveGammaL" class="num-readout">1.00</strong></div>
-                  <input type="range" id="gpCurveGammaL" min="0.3" max="3.0" step="0.05" value="1.0" />
-                </div>
+                <div class="slider-head"><label for="gpGyroSens" data-i18n="gp_gyro_sens_label">GYRO SENSITIVITY</label><strong id="lblGpGyroSens" class="num-readout">1.5x</strong></div>
+                <input type="range" id="gpGyroSens" min="0.2" max="5.0" step="0.1" value="1.5" />
               </div>
             </div>
 
-            <!-- Right Stick Tuning -->
-            <div class="gp-subcard">
-              <div class="mini-head">
-                <span class="mini-title" data-i18n="gp_tuning_right_title">RIGHT STICK</span>
-                <label class="f-check"><input type="checkbox" id="gpInvertRY" /> <span data-i18n="gp_invert_y">Invert Y Axis</span></label>
-              </div>
-              <div class="slider-block">
-                <div class="slider-head"><label for="gpInnerDzR" data-i18n="gp_inner_dz_label">INNER DEADZONE</label><strong id="lblGpInnerDzR" class="num-readout">8%</strong></div>
-                <input type="range" id="gpInnerDzR" min="0" max="40" step="1" value="8" />
-              </div>
-              <div class="slider-block">
-                <div class="slider-head"><label for="gpOuterDzR" data-i18n="gp_outer_dz_label">OUTER DEADZONE</label><strong id="lblGpOuterDzR" class="num-readout">98%</strong></div>
-                <input type="range" id="gpOuterDzR" min="60" max="100" step="1" value="98" />
-              </div>
-              <div class="slider-block">
-                <div class="slider-head"><label for="gpAntiDzR" data-i18n="gp_anti_dz_label">ANTI-DEADZONE</label><strong id="lblGpAntiDzR" class="num-readout">0%</strong></div>
-                <input type="range" id="gpAntiDzR" min="0" max="25" step="1" value="0" />
-              </div>
-              <div class="row-2">
-                <div class="slider-block">
-                  <div class="slider-head"><label for="gpCurveR" data-i18n="gp_curve_label">RESPONSE CURVE</label></div>
-                  <select id="gpCurveR">
-                    <option value="linear" data-i18n="gp_curve_linear">Linear</option>
-                    <option value="precision" data-i18n="gp_curve_precision">Precision</option>
-                    <option value="aggressive" data-i18n="gp_curve_aggressive">Aggressive</option>
-                    <option value="custom" data-i18n="gp_curve_custom">Custom</option>
-                  </select>
-                </div>
-                <div class="slider-block" id="gpGammaWrapR">
-                  <div class="slider-head"><label for="gpCurveGammaR" data-i18n="gp_curve_gamma_label">CUSTOM GAMMA</label><strong id="lblGpCurveGammaR" class="num-readout">1.00</strong></div>
-                  <input type="range" id="gpCurveGammaR" min="0.3" max="3.0" step="0.05" value="1.0" />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="gp-subcard">
-            <div class="mini-title" data-i18n="gp_tuning_triggers_title">TRIGGER THRESHOLDS</div>
-            <div class="grid-2">
-              <div class="slider-block">
-                <div class="slider-head"><label for="gpTriggerDz" data-i18n="gp_trigger_dz_label">TRIGGER DEADZONE</label><strong id="lblGpTriggerDz" class="num-readout">5%</strong></div>
-                <input type="range" id="gpTriggerDz" min="0" max="40" step="1" value="5" />
-              </div>
-              <div class="slider-block">
-                <div class="slider-head"><label for="gpTriggerHair" data-i18n="gp_trigger_hair_label">HAIR-TRIGGER</label><strong id="lblGpTriggerHair" class="num-readout">95%</strong></div>
-                <input type="range" id="gpTriggerHair" min="40" max="100" step="1" value="95" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- GYROSCOPE / GYRO AIM PANEL -->
-        <div class="fusion-panel" id="gpGyroPanel">
-          <div class="mini-head wrap-head">
-            <span class="panel-title no-margin" data-i18n="gp_gyro_panel_title">GYROSCOPE &amp; LIVE IMU MONITOR (GYRO AIM)</span>
-            <div class="inline-form wrap-row">
-              <span class="gp-gyro-pill" id="gpGyroStatusPill" data-i18n="gp_gyro_status_unavailable">No Gyro Sensor (requires DS4 / DualSense / Switch Pro)</span>
-              <button type="button" class="f-btn ghost" id="gpBtnCalibrateGyro" data-i18n="gp_gyro_calibrate_btn">◎ Calibrate Zero Drift</button>
-            </div>
-          </div>
-
-          <div class="gp-subcard">
             <div class="gp-imu-grid">
               <div class="gp-imu-axis">
                 <div class="slider-head">
@@ -968,59 +1139,155 @@
                 </div>
               </div>
             </div>
-            <div class="gp-accel-row num-readout">
-              <span class="gp-axis-tag" data-i18n="gp_gyro_accel_label">Accelerometer (g)</span>
-              <span id="gpLblAccel">X 0.00 · Y 0.00 · Z 0.00</span>
-            </div>
-          </div>
-
-          <div class="gp-gyro-top-controls">
-            <label class="f-check"><input type="checkbox" id="gpGyroEnabled" /> <span data-i18n="gp_gyro_enabled">Enable Gyroscope</span></label>
-            <label class="f-check"><input type="checkbox" id="gpGyroInvertX" /> <span data-i18n="gp_gyro_invert_x">Invert X</span></label>
-            <label class="f-check"><input type="checkbox" id="gpGyroInvertY" /> <span data-i18n="gp_gyro_invert_y">Invert Y</span></label>
-          </div>
-
-          <div class="gp-gyro-selects">
-            <div class="slider-block">
-              <div class="slider-head"><label for="gpGyroMode" data-i18n="gp_gyro_mode_label">GYRO OUTPUT MODE</label></div>
-              <select id="gpGyroMode">
-                <option value="right_stick" data-i18n="gp_gyro_mode_right_stick">Right Stick (Emulation)</option>
-                <option value="mouse" data-i18n="gp_gyro_mode_mouse">Mouse Cursor (Gyro Aim)</option>
-              </select>
-            </div>
-            <div class="slider-block">
-              <div class="slider-head"><label for="gpGyroActivation" data-i18n="gp_gyro_activation_label">ACTIVATION</label></div>
-              <select id="gpGyroActivation">
-                <option value="lt" data-i18n="gp_gyro_act_lt">Aim Trigger (LT / L2)</option>
-                <option value="always" data-i18n="gp_gyro_act_always">Always On</option>
-                <option value="lb" data-i18n="gp_gyro_act_lb">Left Bumper (LB / L1)</option>
-                <option value="rb" data-i18n="gp_gyro_act_rb">Right Bumper (RB / R1)</option>
-              </select>
-            </div>
-            <div class="slider-block">
-              <div class="slider-head"><label for="gpGyroYawAxis" data-i18n="gp_gyro_yaw_axis_label">HORIZONTAL TURN AXIS</label></div>
-              <select id="gpGyroYawAxis">
-                <option value="yaw" data-i18n="gp_gyro_axis_yaw">Yaw (Turn)</option>
-                <option value="roll" data-i18n="gp_gyro_axis_roll">Roll (Tilt)</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="gp-gyro-sliders">
-            <div class="slider-block">
-              <div class="slider-head"><label for="gpGyroSens" data-i18n="gp_gyro_sens_label">GYRO SENSITIVITY</label><strong id="lblGpGyroSens" class="num-readout">1.5x</strong></div>
-              <input type="range" id="gpGyroSens" min="0.2" max="5.0" step="0.1" value="1.5" />
-            </div>
-            <div class="slider-block">
-              <div class="slider-head"><label for="gpGyroDeadzone" data-i18n="gp_gyro_dz_label">GYRO DEADZONE</label><strong id="lblGpGyroDeadzone" class="num-readout">1.5 °/s</strong></div>
-              <input type="range" id="gpGyroDeadzone" min="0" max="15.0" step="0.5" value="1.5" />
-            </div>
-            <div class="slider-block">
-              <div class="slider-head"><label for="gpGyroSmoothing" data-i18n="gp_gyro_smooth_label">SMOOTHING</label><strong id="lblGpGyroSmoothing" class="num-readout">25%</strong></div>
-              <input type="range" id="gpGyroSmoothing" min="0" max="80" step="5" value="25" />
-            </div>
           </div>
         </div>
+
+        <!-- COLLAPSIBLE ADVANCED SETTINGS (CLOSED BY DEFAULT) -->
+        <details class="gp-advanced" id="gpAdvancedDetails">
+          <summary class="gp-advanced-summary">
+            <span class="gp-advanced-title">
+              <span aria-hidden="true">⚙</span>
+              <span data-i18n="gp_advanced_summary">Advanced settings</span>
+            </span>
+            <span class="muted-text" data-i18n="gp_advanced_hint">Curves, trigger thresholds, button swap &amp; pro gyro</span>
+            <span class="gp-advanced-chevron" aria-hidden="true">▾</span>
+          </summary>
+
+          <div class="gp-advanced-body">
+            <!-- DirectInput & Swap -->
+            <div class="gp-subcard">
+              <div class="mini-title" data-i18n="gp_adv_mapping_title">DIRECTINPUT &amp; BUTTON SWAP</div>
+              <div class="gp-emu-options">
+                <div class="slider-block gp-preset-block">
+                  <div class="slider-head"><label for="gpDinputPreset" data-i18n="gp_dinput_preset_label">DIRECTINPUT MAPPING PRESET</label></div>
+                  <select id="gpDinputPreset">
+                    <option value="generic" data-i18n="gp_preset_generic">Generic USB</option>
+                    <option value="playstation" data-i18n="gp_preset_playstation">PlayStation-style</option>
+                    <option value="swapped_z" data-i18n="gp_preset_swapped_z">Swapped Z / Rz</option>
+                  </select>
+                </div>
+                <div class="toggle-row gp-swap-row">
+                  <label class="f-check"><input type="checkbox" id="gpSwapAbXy" /> <span data-i18n="gp_swap_ab_xy">Swap A↔B / X↔Y</span></label>
+                  <label class="f-check"><input type="checkbox" id="gpSwapTriggersBumpers" /> <span data-i18n="gp_swap_triggers_bumpers">Swap LB/RB ↔ LT/RT</span></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pro Stick Tuning -->
+            <div class="grid-2">
+              <div class="gp-subcard">
+                <div class="mini-head">
+                  <span class="mini-title" data-i18n="gp_tuning_left_title">LEFT STICK</span>
+                  <label class="f-check"><input type="checkbox" id="gpInvertLY" /> <span data-i18n="gp_invert_y">Invert Y Axis</span></label>
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpOuterDzL" data-i18n="gp_outer_dz_label">OUTER DEADZONE</label><strong id="lblGpOuterDzL" class="num-readout">98%</strong></div>
+                  <input type="range" id="gpOuterDzL" min="60" max="100" step="1" value="98" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpAntiDzL" data-i18n="gp_anti_dz_label">ANTI-DEADZONE</label><strong id="lblGpAntiDzL" class="num-readout">0%</strong></div>
+                  <input type="range" id="gpAntiDzL" min="0" max="25" step="1" value="0" />
+                </div>
+                <div class="row-2">
+                  <div class="slider-block">
+                    <div class="slider-head"><label for="gpCurveL" data-i18n="gp_curve_label">RESPONSE CURVE</label></div>
+                    <select id="gpCurveL">
+                      <option value="linear" data-i18n="gp_curve_linear">Linear</option>
+                      <option value="precision" data-i18n="gp_curve_precision">Precision</option>
+                      <option value="aggressive" data-i18n="gp_curve_aggressive">Aggressive</option>
+                      <option value="custom" data-i18n="gp_curve_custom">Custom</option>
+                    </select>
+                  </div>
+                  <div class="slider-block" id="gpGammaWrapL">
+                    <div class="slider-head"><label for="gpCurveGammaL" data-i18n="gp_curve_gamma_label">CUSTOM GAMMA</label><strong id="lblGpCurveGammaL" class="num-readout">1.00</strong></div>
+                    <input type="range" id="gpCurveGammaL" min="0.3" max="3.0" step="0.05" value="1.0" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="gp-subcard">
+                <div class="mini-head">
+                  <span class="mini-title" data-i18n="gp_tuning_right_title">RIGHT STICK</span>
+                  <label class="f-check"><input type="checkbox" id="gpInvertRY" /> <span data-i18n="gp_invert_y">Invert Y Axis</span></label>
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpOuterDzR" data-i18n="gp_outer_dz_label">OUTER DEADZONE</label><strong id="lblGpOuterDzR" class="num-readout">98%</strong></div>
+                  <input type="range" id="gpOuterDzR" min="60" max="100" step="1" value="98" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpAntiDzR" data-i18n="gp_anti_dz_label">ANTI-DEADZONE</label><strong id="lblGpAntiDzR" class="num-readout">0%</strong></div>
+                  <input type="range" id="gpAntiDzR" min="0" max="25" step="1" value="0" />
+                </div>
+                <div class="row-2">
+                  <div class="slider-block">
+                    <div class="slider-head"><label for="gpCurveR" data-i18n="gp_curve_label">RESPONSE CURVE</label></div>
+                    <select id="gpCurveR">
+                      <option value="linear" data-i18n="gp_curve_linear">Linear</option>
+                      <option value="precision" data-i18n="gp_curve_precision">Precision</option>
+                      <option value="aggressive" data-i18n="gp_curve_aggressive">Aggressive</option>
+                      <option value="custom" data-i18n="gp_curve_custom">Custom</option>
+                    </select>
+                  </div>
+                  <div class="slider-block" id="gpGammaWrapR">
+                    <div class="slider-head"><label for="gpCurveGammaR" data-i18n="gp_curve_gamma_label">CUSTOM GAMMA</label><strong id="lblGpCurveGammaR" class="num-readout">1.00</strong></div>
+                    <input type="range" id="gpCurveGammaR" min="0.3" max="3.0" step="0.05" value="1.0" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Triggers & Rumble Scale -->
+            <div class="gp-subcard">
+              <div class="mini-title" data-i18n="gp_adv_triggers_title">TRIGGER THRESHOLDS &amp; RUMBLE</div>
+              <div class="gp-gyro-sliders">
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpTriggerDz" data-i18n="gp_trigger_dz_label">TRIGGER DEADZONE</label><strong id="lblGpTriggerDz" class="num-readout">5%</strong></div>
+                  <input type="range" id="gpTriggerDz" min="0" max="40" step="1" value="5" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpTriggerHair" data-i18n="gp_trigger_hair_label">HAIR-TRIGGER</label><strong id="lblGpTriggerHair" class="num-readout">95%</strong></div>
+                  <input type="range" id="gpTriggerHair" min="40" max="100" step="1" value="95" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRumbleScale" data-i18n="gp_rumble_scale_label">RUMBLE SCALE</label><strong id="lblGpRumbleScale" class="num-readout">100%</strong></div>
+                  <input type="range" id="gpRumbleScale" min="0" max="100" step="1" value="100" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Advanced Gyroscope -->
+            <div class="gp-subcard">
+              <div class="mini-head wrap-head">
+                <span class="mini-title" data-i18n="gp_adv_gyro_title">ADVANCED GYROSCOPE</span>
+                <div class="gp-gyro-top-controls">
+                  <label class="f-check"><input type="checkbox" id="gpGyroInvertX" /> <span data-i18n="gp_gyro_invert_x">Invert X</span></label>
+                  <label class="f-check"><input type="checkbox" id="gpGyroInvertY" /> <span data-i18n="gp_gyro_invert_y">Invert Y</span></label>
+                </div>
+              </div>
+              <div class="gp-gyro-sliders">
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpGyroYawAxis" data-i18n="gp_gyro_yaw_axis_label">HORIZONTAL TURN AXIS</label></div>
+                  <select id="gpGyroYawAxis">
+                    <option value="yaw" data-i18n="gp_gyro_axis_yaw">Yaw (Turn)</option>
+                    <option value="roll" data-i18n="gp_gyro_axis_roll">Roll (Tilt)</option>
+                  </select>
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpGyroDeadzone" data-i18n="gp_gyro_dz_label">GYRO DEADZONE</label><strong id="lblGpGyroDeadzone" class="num-readout">1.5 °/s</strong></div>
+                  <input type="range" id="gpGyroDeadzone" min="0" max="15.0" step="0.5" value="1.5" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpGyroSmoothing" data-i18n="gp_gyro_smooth_label">SMOOTHING</label><strong id="lblGpGyroSmoothing" class="num-readout">25%</strong></div>
+                  <input type="range" id="gpGyroSmoothing" min="0" max="80" step="5" value="25" />
+                </div>
+              </div>
+              <div class="gp-accel-row num-readout">
+                <span class="gp-axis-tag" data-i18n="gp_gyro_accel_label">Accelerometer (g)</span>
+                <span id="gpLblAccel">X 0.00 · Y 0.00 · Z 0.00</span>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
 
       <!-- TAB 4: OPENRGB -->
