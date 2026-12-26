@@ -56,12 +56,23 @@ const GITHUB_RELEASES_API: &str =
     "https://api.github.com/repos/FafuckTuf/DeviceHUB/releases/latest";
 
 static CACHED_MODEL: OnceLock<DeviceModelInfo> = OnceLock::new();
+static CACHED_MOTHERBOARD: OnceLock<MotherboardInfo> = OnceLock::new();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceModelInfo {
     pub display_name: String,
     pub short_name: String,
     pub model_code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MotherboardInfo {
+    pub detected: bool,
+    pub manufacturer: String,
+    pub product: String,
+    pub display_name: String,
+    pub short_name: String,
+    pub is_laptop: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -531,6 +542,152 @@ fn remove_file_with_retry(path: &Path) -> std::io::Result<()> {
             "Failed to remove file after retries",
         )
     }))
+}
+
+/// Returns `true` for empty strings or common OEM SMBIOS placeholder values.
+pub fn is_placeholder_smbios_value(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    matches!(
+        trimmed.to_ascii_lowercase().as_str(),
+        "to be filled by o.e.m."
+            | "to be filled by oem"
+            | "default string"
+            | "none"
+            | "n/a"
+            | "not applicable"
+            | "not specified"
+            | "unknown"
+            | "system product name"
+            | "system manufacturer"
+            | "base board product name"
+            | "base board manufacturer"
+            | "motherboard"
+            | "standard"
+            | "0000"
+            | "0"
+            | "-"
+            | "x.x"
+    )
+}
+
+/// Maps verbose SMBIOS board manufacturer strings to concise display brands.
+pub fn normalize_board_manufacturer(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("asustek") || lower.contains("asus") {
+        "ASUS".into()
+    } else if lower.contains("gigabyte") {
+        "GIGABYTE".into()
+    } else if lower.contains("micro-star") || lower.contains("msi") {
+        "MSI".into()
+    } else if lower.contains("asrock") {
+        "ASRock".into()
+    } else if lower.contains("biostar") {
+        "BIOSTAR".into()
+    } else if lower.contains("evga") {
+        "EVGA".into()
+    } else if lower.contains("lenovo") {
+        "Lenovo".into()
+    } else if lower.contains("hewlett-packard") || lower == "hp" || lower.starts_with("hp ") {
+        "HP".into()
+    } else if lower.contains("dell") {
+        "Dell".into()
+    } else if lower.contains("acer") {
+        "Acer".into()
+    } else if lower.contains("intel") {
+        "Intel".into()
+    } else if lower.contains("apple") {
+        "Apple".into()
+    } else if lower.contains("colorful") {
+        "Colorful".into()
+    } else if lower.contains("maxsun") {
+        "MAXSUN".into()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Builds a sanitized [`MotherboardInfo`] from optional raw SMBIOS strings and laptop flag.
+pub fn build_motherboard_info(
+    raw_manufacturer: Option<&str>,
+    raw_product: Option<&str>,
+    is_laptop: bool,
+) -> MotherboardInfo {
+    let clean_manufacturer = raw_manufacturer
+        .map(str::trim)
+        .filter(|s| !is_placeholder_smbios_value(s))
+        .map(normalize_board_manufacturer)
+        .unwrap_or_default();
+
+    let product = raw_product
+        .map(str::trim)
+        .filter(|s| !is_placeholder_smbios_value(s))
+        .unwrap_or_default()
+        .to_string();
+
+    if product.is_empty() {
+        return MotherboardInfo {
+            detected: false,
+            manufacturer: String::new(),
+            product: String::new(),
+            display_name: String::new(),
+            short_name: String::new(),
+            is_laptop,
+        };
+    }
+
+    let display_name = if clean_manufacturer.is_empty()
+        || product
+            .to_ascii_lowercase()
+            .starts_with(&clean_manufacturer.to_ascii_lowercase())
+    {
+        product.clone()
+    } else {
+        format!("{clean_manufacturer} {product}")
+    };
+
+    let short_name = if display_name.chars().count() > 18 {
+        display_name
+            .chars()
+            .take(18)
+            .collect::<String>()
+            .trim()
+            .to_string()
+    } else {
+        display_name.clone()
+    };
+
+    MotherboardInfo {
+        detected: true,
+        manufacturer: clean_manufacturer,
+        product,
+        display_name,
+        short_name,
+        is_laptop,
+    }
+}
+
+/// Reads motherboard SMBIOS identity once from the Windows BIOS registry and caches it via `OnceLock`.
+pub fn detect_motherboard() -> MotherboardInfo {
+    CACHED_MOTHERBOARD
+        .get_or_init(|| {
+            #[cfg(windows)]
+            {
+                let mfg = reg_read_sz(HKEY_LOCAL_MACHINE, BIOS_SUBKEY, w!("BaseBoardManufacturer"));
+                let prod = reg_read_sz(HKEY_LOCAL_MACHINE, BIOS_SUBKEY, w!("BaseBoardProduct"));
+                let is_laptop = crate::backends::battery::query_laptop_battery().is_some();
+                build_motherboard_info(mfg.as_deref(), prod.as_deref(), is_laptop)
+            }
+
+            #[cfg(not(windows))]
+            {
+                build_motherboard_info(None, None, false)
+            }
+        })
+        .clone()
 }
 
 /// Reads the real PC / laptop model name once from Windows BIOS Registry and caches it via `OnceLock`.
@@ -1384,5 +1541,73 @@ mod tests {
                 .join("powershell.exe")
         ));
         assert!(ex.ends_with("explorer.exe"));
+    }
+
+    #[test]
+    fn motherboard_placeholder_values_are_rejected() {
+        for raw in [
+            "To Be Filled By O.E.M.",
+            "Default string",
+            "N/A",
+            "",
+            "   ",
+            "System Product Name",
+            "Base Board Manufacturer",
+            "0000",
+            "x.x",
+        ] {
+            assert!(
+                is_placeholder_smbios_value(raw),
+                "expected {raw:?} to be filtered as placeholder"
+            );
+            let info = build_motherboard_info(Some("ASUSTeK COMPUTER INC."), Some(raw), false);
+            assert!(
+                !info.detected,
+                "expected detected=false for product {raw:?}"
+            );
+            assert!(info.manufacturer.is_empty());
+            assert!(info.product.is_empty());
+            assert!(info.display_name.is_empty());
+            assert!(info.short_name.is_empty());
+        }
+    }
+
+    #[test]
+    fn motherboard_asus_laptop_board_normalizes_cleanly() {
+        let info = build_motherboard_info(Some("ASUSTeK COMPUTER INC."), Some("FX706HEB"), true);
+        assert!(info.detected);
+        assert_eq!(info.manufacturer, "ASUS");
+        assert_eq!(info.product, "FX706HEB");
+        assert_eq!(info.display_name, "ASUS FX706HEB");
+        assert_eq!(info.short_name, "ASUS FX706HEB");
+        assert!(info.is_laptop);
+    }
+
+    #[test]
+    fn motherboard_gigabyte_desktop_board_truncates_short_name() {
+        let info = build_motherboard_info(
+            Some("Gigabyte Technology Co., Ltd."),
+            Some("B550M AORUS PRO-P"),
+            false,
+        );
+        assert!(info.detected);
+        assert_eq!(info.manufacturer, "GIGABYTE");
+        assert_eq!(info.display_name, "GIGABYTE B550M AORUS PRO-P");
+        assert!(info.short_name.chars().count() <= 18);
+        assert!(!info.is_laptop);
+    }
+
+    #[test]
+    fn motherboard_msi_board_avoids_duplicate_vendor_prefix() {
+        let info = build_motherboard_info(
+            Some("Micro-Star International Co., Ltd."),
+            Some("MSI MAG B660M MORTAR"),
+            false,
+        );
+        assert!(info.detected);
+        assert_eq!(info.manufacturer, "MSI");
+        assert_eq!(info.display_name, "MSI MAG B660M MORTAR");
+        assert!(!info.display_name.starts_with("MSI MSI"));
+        assert!(!info.is_laptop);
     }
 }

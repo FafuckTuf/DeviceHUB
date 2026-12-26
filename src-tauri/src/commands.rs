@@ -20,10 +20,10 @@ use crate::backends::motospeed::{
 };
 use crate::backends::openrgb::{OpenRgbClient, OpenRgbStatus};
 use crate::backends::system::{
-    battery_percent_to_color, check_github_updates, detect_system_model,
+    battery_percent_to_color, check_github_updates, detect_motherboard, detect_system_model,
     download_and_install_update_verified, get_laptop_battery_status, is_autostart_enabled,
     open_url_in_browser, open_vigem_releases_url, set_autostart_enabled, update_is_installable,
-    DeviceModelInfo, UpdateCheckResult, APP_VERSION,
+    DeviceModelInfo, MotherboardInfo, UpdateCheckResult, APP_VERSION,
 };
 use crate::backends::vigem::{is_vigem_installed, ViGEmTargetKind, VirtualGamepad};
 use crate::backends::win_mouse::{self, ConnectedPeripheral, WindowsMouseSettings};
@@ -683,6 +683,11 @@ impl GamepadRuntime {
         }
     }
 
+    pub fn excluded_virtual_slot(&self) -> Option<u32> {
+        let (lock, _) = &*self.shared;
+        lock_unpoisoned(lock).virtual_xinput_slot
+    }
+
     pub fn build_status(&self) -> GamepadStatusResponse {
         let (cfg, emu_active, emu_target, emu_error, excluded_slot) = {
             let (lock, _) = &*self.shared;
@@ -1025,12 +1030,15 @@ pub struct BatterySummary {
 pub struct HardwareOverview {
     pub app_version: String,
     pub system_model: DeviceModelInfo,
+    pub motherboard: MotherboardInfo,
     pub autostart_enabled: bool,
     pub tuf_connected: bool,
     pub mouse_connected: bool,
     pub bloody_connected: bool,
     pub motospeed_connected: bool,
     pub motospeed_model: String,
+    pub gamepad_connected: bool,
+    pub gamepad_count: usize,
     pub headset_name: Option<String>,
     pub headset_battery: HeadsetBatteryInfo,
     pub mouse_battery: MouseBatteryInfo,
@@ -1046,6 +1054,8 @@ pub struct DevicePresence {
     pub bloody_connected: bool,
     pub motospeed_connected: bool,
     pub motospeed_model: String,
+    pub gamepad_connected: bool,
+    pub gamepad_count: usize,
     pub headset_name: Option<String>,
 }
 
@@ -1211,6 +1221,7 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
     let hotkey_status = lock_unpoisoned(&state.hotkey_status).clone();
     let preferred_headset_id = cfg.preferred_headset_id.clone();
     let pref_for_thread = preferred_headset_id.clone();
+    let excluded_slot = state.gamepad_runtime.excluded_virtual_slot();
 
     let (
         tuf_connected,
@@ -1219,6 +1230,8 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
         headset_name,
         autostart_enabled,
         system_model,
+        motherboard,
+        gamepad_count,
     ) = tauri::async_runtime::spawn_blocking(move || {
         let tuf = AsusTufController::new().is_connected();
         let bloody = BloodyController::new().is_connected();
@@ -1226,7 +1239,18 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
         let hs = active_headset_name(pref_for_thread.as_deref());
         let auto = is_autostart_enabled();
         let model = detect_system_model();
-        (tuf, bloody, motospeed, hs, auto, model)
+        let motherboard = detect_motherboard();
+        let gamepad_count = enumerate_gamepads(excluded_slot).len();
+        (
+            tuf,
+            bloody,
+            motospeed,
+            hs,
+            auto,
+            model,
+            motherboard,
+            gamepad_count,
+        )
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -1239,12 +1263,15 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
     Ok(HardwareOverview {
         app_version: APP_VERSION.into(),
         system_model,
+        motherboard,
         autostart_enabled,
         tuf_connected,
         mouse_connected,
         bloody_connected,
         motospeed_connected,
         motospeed_model,
+        gamepad_connected: gamepad_count > 0,
+        gamepad_count,
         headset_name,
         headset_battery: batt.headset,
         mouse_battery: batt.mouse,
@@ -1259,6 +1286,7 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
 pub async fn get_presence(state: State<'_, AppState>) -> Result<DevicePresence, String> {
     let preferred = lock_unpoisoned(&state.config).preferred_headset_id.clone();
     let cached_mouse_connected = lock_unpoisoned(&state.battery_summary).mouse.connected;
+    let excluded_slot = state.gamepad_runtime.excluded_virtual_slot();
     tauri::async_runtime::spawn_blocking(move || {
         let (motospeed_connected, motospeed_model) =
             match MotospeedController::new().detected_device_info() {
@@ -1270,12 +1298,15 @@ pub async fn get_presence(state: State<'_, AppState>) -> Result<DevicePresence, 
         } else {
             AttackSharkController::new().is_connected()
         };
+        let gamepad_count = enumerate_gamepads(excluded_slot).len();
         DevicePresence {
             tuf_connected: AsusTufController::new().is_connected(),
             mouse_connected,
             bloody_connected: BloodyController::new().is_connected(),
             motospeed_connected,
             motospeed_model,
+            gamepad_connected: gamepad_count > 0,
+            gamepad_count,
             headset_name: active_headset_name(preferred.as_deref()),
         }
     })

@@ -286,7 +286,10 @@ const state = {
   activeSlot: 1,
   activeProfile: 0,
   activeTab: "keyboard",
+  activeHubSub: "devices",
   lastNonSettingsTab: "keyboard",
+  mainVisualMode: "keyboard",
+  mainVisualUserOverride: false,
   presets: [],
   presence: {
     tuf_connected: false,
@@ -295,7 +298,10 @@ const state = {
     mouse_connected: false,
     bloody_connected: false,
     headset_name: null,
+    gamepad_connected: false,
+    gamepad_count: 0,
   },
+  motherboard: null,
   systemModel: null,
   motospeedStatus: null,
   motospeedDirection: 0,
@@ -636,6 +642,26 @@ function updateAccentUI() {
     : c1;
   $("kbAmbientGlow").style.opacity = off ? "0" : (0.05 + norm * 0.28).toFixed(2);
 
+  const mbStop1 = $("mbGradStop1");
+  const mbStop2 = $("mbGradStop2");
+  const mbVStop1 = $("mbGradVertStop1");
+  const mbVStop2 = $("mbGradVertStop2");
+  const mbGlowGroup = $("mbLedGlowGroup");
+  const mbAmbient = $("mbAmbientGlow");
+  const mbC1 = off ? "#222" : c1;
+  const mbC2 = off ? "#222" : isDual ? c2 : c1;
+  if (mbStop1) mbStop1.setAttribute("stop-color", mbC1);
+  if (mbStop2) mbStop2.setAttribute("stop-color", mbC2);
+  if (mbVStop1) mbVStop1.setAttribute("stop-color", mbC1);
+  if (mbVStop2) mbVStop2.setAttribute("stop-color", mbC2);
+  if (mbGlowGroup) mbGlowGroup.setAttribute("opacity", off ? "0.08" : (0.28 + norm * 0.72).toFixed(2));
+  if (mbAmbient) {
+    mbAmbient.style.background = isDual
+      ? `linear-gradient(90deg, ${c1}, ${c2})`
+      : c1;
+    mbAmbient.style.opacity = off ? "0" : (0.05 + norm * 0.28).toFixed(2);
+  }
+
   $("lblKbBright").textContent = `${pct}%`;
   $("kbBrightnessSlider").value = pct;
   document.querySelectorAll("#kbBrightQuick button").forEach((b) => {
@@ -654,9 +680,95 @@ function setActiveInGroup(groupId, val) {
 
 // --- Accessible Tab Navigation (tablist + ArrowLeft/ArrowRight/Home/End + Escape) ---
 const tabStrip = document.querySelector(".device-strip");
+const hubSubbar = $("hubSubbar");
+
+function isGamepadConnected() {
+  return Boolean(
+    state.presence.gamepad_connected ||
+    (state.gamepad.devices && state.gamepad.devices.length > 0) ||
+    state.gamepad.lastState?.connected
+  );
+}
+
+function updateHubTileSubLabel() {
+  const subEl = $("lblHubTileSub");
+  if (!subEl) return;
+  const gpOn = isGamepadConnected();
+  const count = state.peripheralsLoaded ? state.peripherals.length : 0;
+  if (count > 0 && gpOn) {
+    subEl.textContent = t("hub_tile_sub_devices_gp", { count });
+  } else if (count > 0) {
+    subEl.textContent = t("hub_tile_sub_devices", { count });
+  } else if (gpOn) {
+    subEl.textContent = t("hub_tile_sub_gp");
+  } else {
+    subEl.textContent = t("hub_tile_sub_default");
+  }
+}
+
+function setActiveHubSub(sub, options = {}) {
+  let nextSub = sub;
+  if (nextSub !== "devices" && nextSub !== "openrgb" && nextSub !== "gamepad") {
+    nextSub = "devices";
+  }
+  if (nextSub === "gamepad" && !isGamepadConnected()) {
+    nextSub = "devices";
+  }
+  state.activeHubSub = nextSub;
+
+  const panelMap = {
+    devices: "panel-devices",
+    openrgb: "tab-openrgb",
+    gamepad: "tab-gamepad",
+  };
+  let activeBtn = null;
+  document.querySelectorAll("#hubSubbar .hub-sub-btn").forEach((btn) => {
+    const isTarget = btn.dataset.hubSub === nextSub;
+    btn.classList.toggle("active", isTarget);
+    btn.setAttribute("aria-selected", isTarget ? "true" : "false");
+    btn.setAttribute("tabindex", isTarget ? "0" : "-1");
+    if (isTarget) activeBtn = btn;
+  });
+
+  Object.entries(panelMap).forEach(([key, panelId]) => {
+    const el = $(panelId);
+    if (el) el.classList.toggle("active", key === nextSub);
+  });
+
+  if (options.focusSub && activeBtn && !activeBtn.classList.contains("hidden")) {
+    activeBtn.focus();
+  }
+
+  syncGamepadStream();
+
+  if (options.skipLoad) return;
+  if (nextSub === "devices") {
+    loadDevicesTab();
+  } else if (nextSub === "gamepad") {
+    loadGamepadStatus();
+  }
+}
+
+function syncGamepadVisibility() {
+  const connected = isGamepadConnected();
+  const gpBtn = $("hubSubBtnGamepad");
+  if (gpBtn) {
+    gpBtn.classList.toggle("hidden", !connected);
+  }
+  updateHubTileSubLabel();
+  if (!connected && state.activeTab === "hub" && state.activeHubSub === "gamepad") {
+    setActiveHubSub("devices");
+  }
+}
 
 function setActiveTab(target, options = {}) {
   if (!target) return;
+  let requestedHubSub = options.hubSub || null;
+  if (target === "devices" || target === "openrgb" || target === "gamepad") {
+    requestedHubSub = target;
+    target = "hub";
+  }
+
   const btn = document.querySelector(`.dev-tile[data-tab="${target}"]`);
   const panel = $(`tab-${target}`) || $(`panel-${target}`);
   if (!btn || !panel) return;
@@ -688,6 +800,11 @@ function setActiveTab(target, options = {}) {
     btn.focus();
   }
 
+  if (target === "hub") {
+    setActiveHubSub(requestedHubSub || state.activeHubSub, { skipLoad: options.skipLoad });
+    return;
+  }
+
   syncGamepadStream();
 
   if (options.skipLoad) return;
@@ -706,10 +823,6 @@ function setActiveTab(target, options = {}) {
     loadBloodyStatus();
   } else if (target === "audio") {
     Promise.allSettled([loadAudioDevices(), refreshHeadsetBatterySilent()]);
-  } else if (target === "gamepad") {
-    loadGamepadStatus();
-  } else if (target === "devices") {
-    loadDevicesTab();
   } else if (target === "settings") {
     loadAudioDevices();
   }
@@ -718,6 +831,42 @@ function setActiveTab(target, options = {}) {
 document.querySelectorAll(".dev-tile").forEach((btn) => {
   btn.addEventListener("click", () => {
     setActiveTab(btn.dataset.tab);
+  });
+});
+
+document.querySelectorAll("#hubSubbar .hub-sub-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    setActiveHubSub(btn.dataset.hubSub);
+  });
+});
+
+if (hubSubbar) {
+  hubSubbar.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const tabs = Array.from(hubSubbar.querySelectorAll('[role="tab"]')).filter(
+      (el) => !el.classList.contains("hidden")
+    );
+    if (!tabs.length) return;
+    const currentIndex = tabs.indexOf(document.activeElement);
+    const activeIndex = currentIndex >= 0 ? currentIndex : tabs.findIndex((el) => el.classList.contains("active"));
+    let nextIndex = activeIndex >= 0 ? activeIndex : 0;
+
+    if (e.key === "ArrowRight") nextIndex = (nextIndex + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") nextIndex = (nextIndex - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = tabs.length - 1;
+
+    e.preventDefault();
+    setActiveHubSub(tabs[nextIndex].dataset.hubSub, { focusSub: true });
+  });
+}
+
+document.querySelectorAll("#stageViewToggle .stage-view-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const view = btn.dataset.view === "keyboard" ? "keyboard" : "motherboard";
+    state.mainVisualMode = view;
+    state.mainVisualUserOverride = true;
+    renderMainStageVisual();
   });
 });
 
@@ -1617,7 +1766,11 @@ function getGamepadEmulationLabel(target) {
 }
 
 function syncGamepadStream() {
-  const shouldStream = state.activeTab === "gamepad" && isAppVisible();
+  const shouldStream =
+    state.activeTab === "hub" &&
+    state.activeHubSub === "gamepad" &&
+    isGamepadConnected() &&
+    isAppVisible();
   if (shouldStream === state.gamepad.streamEnabled) return;
   state.gamepad.streamEnabled = shouldStream;
   invoke("set_gamepad_stream_enabled", { enabled: shouldStream }).catch(() => {});
@@ -2405,6 +2558,7 @@ function handleGamepadState(payload) {
     state.gamepad.lastState.raw?.buttons ||
     {};
 
+  syncGamepadVisibility();
   syncGamepadTileUI();
   renderGamepadEmulationUI();
   drawGamepadSticksFromState();
@@ -2418,6 +2572,10 @@ function applyGamepadStatus(status) {
   const firstLoad = !state.gamepad.loadedOnce;
   state.gamepad.loadedOnce = true;
   state.gamepad.devices = Array.isArray(status.devices) ? status.devices : [];
+  if (!state.gamepad.devices.length && !state.presence.gamepad_connected) {
+    state.gamepad.lastState.connected = false;
+    state.gamepad.lastState.device = null;
+  }
   state.gamepad.vigem_installed = Boolean(status.vigem_installed);
   state.gamepad.emulation_active = Boolean(status.emulation_active);
   state.gamepad.emulation_target = status.emulation_target || status.config?.emulation_target || "off";
@@ -2431,6 +2589,7 @@ function applyGamepadStatus(status) {
   writeGamepadConfigToUI(status.config);
   renderGamepadDeviceSelect();
   renderGamepadEmulationUI();
+  syncGamepadVisibility();
   syncGamepadTileUI();
   updateCircularityLabels();
 }
@@ -2661,13 +2820,15 @@ function renderConnectedPeripherals(items) {
 
   const grid = $("devicesGrid");
   const empty = $("devicesEmptyState");
-  const sub = $("lblDevicesTileSub");
+  const countPill = $("hubDevicesCountPill");
   const totalBadge = $("badgeDevicesTotal");
   const nativeBadge = $("badgeDevicesNative");
 
-  sub.textContent = list.length
-    ? t("devices_tile_sub_count", { count: list.length })
-    : t("devices_tile_sub_empty");
+  if (countPill) {
+    countPill.textContent = String(list.length);
+    countPill.classList.toggle("hidden", list.length === 0);
+  }
+  updateHubTileSubLabel();
 
   const nativeCount = list.filter(
     (d) =>
@@ -3088,9 +3249,6 @@ async function loadDevicesTab() {
   }
   if (nativeStatusText) nativeStatusText.classList.add("hidden");
   if (refreshBtn) refreshBtn.disabled = true;
-  if (!state.peripheralsLoaded) {
-    $("lblDevicesTileSub").textContent = t("devices_tile_sub_scanning");
-  }
 
   try {
     const [peripheralsRes, nativeRgbRes] = await Promise.allSettled([
@@ -3554,79 +3712,204 @@ function renderHotkeyStatus(items) {
   list.replaceChildren(frag);
 }
 
-// --- System Model & Presence Sync ---
+// --- System Model, Motherboard Stage & Presence Sync ---
+function resolveMainVisualMode() {
+  if (state.motherboard?.detected) {
+    if (!state.presence.tuf_connected) return "motherboard";
+    if (state.mainVisualUserOverride) return state.mainVisualMode;
+    return "motherboard";
+  }
+  return "keyboard";
+}
+
+function renderMainStageVisual() {
+  const mode = resolveMainVisualMode();
+  state.mainVisualMode = mode;
+
+  const mbOn = Boolean(state.motherboard?.detected);
+  const tufOn = Boolean(state.presence.tuf_connected);
+  const hasOtherNative = Boolean(
+    state.presence.motospeed_connected ||
+    state.presence.mouse_connected ||
+    state.presence.bloody_connected
+  );
+
+  const mbWrap = $("mbVisualWrap");
+  const kbWrap = $("kbVisualWrap");
+  if (mbWrap) mbWrap.classList.toggle("hidden", mode !== "motherboard");
+  if (kbWrap) kbWrap.classList.toggle("hidden", mode !== "keyboard");
+
+  const viewToggle = $("stageViewToggle");
+  if (viewToggle) {
+    viewToggle.classList.toggle("hidden", !(mbOn && tufOn));
+  }
+  document.querySelectorAll("#stageViewToggle .stage-view-btn").forEach((btn) => {
+    const active = btn.dataset.view === mode;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+
+  const icoMb = $("icoMainTileMb");
+  const icoKb = $("icoMainTileKb");
+  if (icoMb) icoMb.classList.toggle("hidden", mode !== "motherboard");
+  if (icoKb) icoKb.classList.toggle("hidden", mode !== "keyboard");
+
+  const silkText = $("mbSilkscreenText");
+  if (silkText && state.motherboard?.display_name) {
+    const label = state.motherboard.display_name.trim().toUpperCase();
+    silkText.textContent = label.length > 34 ? `${label.slice(0, 32)}..` : label;
+  }
+
+  const tileLbl = $("lblKbTile");
+  const tileSub = $("lblKbTileSub");
+  const headerTitle = $("kbModelTitle");
+  const headerCode = $("kbModelCode");
+  const badge = $("badgeTuf");
+  const dot = $("dotTuf");
+  const tile = $("tileTuf");
+  const zoneNote = $("tufZoneNote");
+
+  if (mode === "motherboard" && state.motherboard) {
+    const display = state.motherboard.display_name || t("mb_tile_default");
+    const shortName = state.motherboard.short_name || display;
+    if (tileLbl) {
+      tileLbl.textContent = shortName;
+      tileLbl.title = display;
+    }
+    if (headerTitle) headerTitle.textContent = display;
+
+    let codeText = "";
+    if (state.motherboard.is_laptop) {
+      codeText = state.systemModel?.model_code || "";
+    } else {
+      const mfg = String(state.motherboard.manufacturer || "").trim();
+      if (mfg && !display.toLowerCase().includes(mfg.toLowerCase())) {
+        codeText = mfg;
+      } else {
+        codeText = t("mb_badge_desktop");
+      }
+    }
+    if (headerCode) {
+      headerCode.textContent = codeText;
+      headerCode.classList.toggle("hidden", !codeText);
+    }
+
+    if (tileSub) tileSub.textContent = tufOn ? t("kb_tile_sub_asus") : t("mb_tile_sub");
+    if (badge) {
+      badge.textContent = tufOn ? t("tuf_connected") : t("mb_detected_badge");
+      badge.classList.toggle("online", tufOn || mbOn);
+    }
+    if (dot) dot.classList.toggle("online", tufOn || mbOn);
+    if (tile) tile.classList.toggle("is-dimmed", !(tufOn || mbOn) && hasOtherNative);
+    if (zoneNote) zoneNote.classList.toggle("hidden", !tufOn);
+  } else {
+    const shortName = state.systemModel?.short_name || t("kb_tile_default");
+    const displayName = state.systemModel?.display_name || t("kb_model_default");
+    if (tileLbl) {
+      tileLbl.textContent = shortName;
+      tileLbl.title = shortName;
+    }
+    if (headerTitle) headerTitle.textContent = displayName;
+    if (headerCode) {
+      if (state.systemModel?.model_code) {
+        headerCode.textContent = state.systemModel.model_code;
+        headerCode.classList.remove("hidden");
+      } else {
+        headerCode.classList.add("hidden");
+      }
+    }
+    if (tileSub) tileSub.textContent = tufOn ? t("kb_tile_sub_asus") : t("kb_tile_sub_no_acpi");
+    if (badge) {
+      badge.textContent = tufOn ? t("tuf_connected") : t("tuf_disconnected");
+      badge.classList.toggle("online", tufOn);
+    }
+    if (dot) dot.classList.toggle("online", tufOn);
+    if (tile) tile.classList.toggle("is-dimmed", !tufOn && hasOtherNative);
+    if (zoneNote) zoneNote.classList.toggle("hidden", !tufOn);
+  }
+}
+
 function renderSystemModel(model) {
   if (!model) return;
   state.systemModel = model;
-  const shortName = model.short_name || t("kb_tile_default");
-  $("lblKbTile").textContent = shortName;
-  $("lblKbTile").title = shortName;
-  $("kbModelTitle").textContent = model.display_name || t("kb_model_default");
-  if (model.model_code) {
-    $("kbModelCode").textContent = model.model_code;
-    $("kbModelCode").classList.remove("hidden");
-  } else {
-    $("kbModelCode").classList.add("hidden");
-  }
+  renderMainStageVisual();
 }
 
 function syncPresenceUI(presence) {
   if (!presence) return;
-  state.presence = presence;
+  const prevGpOn = Boolean(state.presence.gamepad_connected);
+  const nextGpOn =
+    typeof presence.gamepad_connected === "boolean"
+      ? presence.gamepad_connected
+      : prevGpOn;
+  const nextGpCount =
+    typeof presence.gamepad_count === "number"
+      ? presence.gamepad_count
+      : state.presence.gamepad_count || 0;
 
-  const tufOn = Boolean(presence.tuf_connected);
-  const motoOn = Boolean(presence.motospeed_connected);
-  const mouseOn = Boolean(presence.mouse_connected);
-  const bloodyOn = Boolean(presence.bloody_connected);
-  const hasOtherNative = motoOn || mouseOn || bloodyOn;
+  state.presence = {
+    ...presence,
+    gamepad_connected: nextGpOn,
+    gamepad_count: nextGpCount,
+  };
 
-  $("dotTuf").classList.toggle("online", tufOn);
-  $("badgeTuf").textContent = tufOn ? t("tuf_connected") : t("tuf_disconnected");
-  $("badgeTuf").classList.toggle("online", tufOn);
-  $("lblKbTileSub").textContent = tufOn ? t("kb_tile_sub_asus") : t("kb_tile_sub_no_acpi");
-  $("tileTuf").classList.toggle("is-dimmed", !tufOn && hasOtherNative);
-  if ($("tufZoneNote")) {
-    $("tufZoneNote").classList.toggle("hidden", !tufOn);
+  if (prevGpOn && !nextGpOn) {
+    state.gamepad.devices = [];
+    state.gamepad.lastState.connected = false;
+    state.gamepad.lastState.device = null;
+    renderGamepadDeviceSelect();
   }
+
+  const tufOn = Boolean(state.presence.tuf_connected);
+  const mbOn = Boolean(state.motherboard?.detected);
+  const motoOn = Boolean(state.presence.motospeed_connected);
+  const mouseOn = Boolean(state.presence.mouse_connected);
+  const bloodyOn = Boolean(state.presence.bloody_connected);
+
+  renderMainStageVisual();
+  syncGamepadVisibility();
+  syncGamepadTileUI();
 
   // Mouse tile stays ALWAYS visible (Attack Shark or Universal Windows Native)
   syncMouseTileUI();
 
   $("dotMotospeed").classList.toggle("online", motoOn);
-  const motoName = presence.motospeed_model || t("moto_tile_default");
+  const motoName = state.presence.motospeed_model || t("moto_tile_default");
   $("lblMotospeedTile").textContent = motoName;
   $("lblMotospeedTile").title = motoName;
   const hideMoto = state.hideDisconnected && !motoOn;
   $("navMotospeed").classList.toggle("hidden", hideMoto);
   if (hideMoto && $("panel-motospeed").classList.contains("active")) {
-    setActiveTab(tufOn ? "keyboard" : mouseOn ? "mouse" : bloodyOn ? "bloody" : "devices");
+    setActiveTab(tufOn || mbOn ? "keyboard" : mouseOn ? "mouse" : bloodyOn ? "bloody" : "hub");
   }
 
   $("dotBloody").classList.toggle("online", bloodyOn);
   const hideBloody = state.hideDisconnected && !bloodyOn;
   $("tileBloody").classList.toggle("hidden", hideBloody);
   if (hideBloody && $("tab-bloody").classList.contains("active")) {
-    setActiveTab(tufOn ? "keyboard" : motoOn ? "motospeed" : mouseOn ? "mouse" : "devices");
+    setActiveTab(tufOn || mbOn ? "keyboard" : motoOn ? "motospeed" : mouseOn ? "mouse" : "hub");
   }
 
   const headsetOn = Boolean(
-    presence.headset_name || (state.headsetBattery && state.headsetBattery.detected)
+    state.presence.headset_name || (state.headsetBattery && state.headsetBattery.detected)
   );
   $("dotAudio").classList.toggle("online", headsetOn);
   $("tileAudio").classList.toggle("hidden", !headsetOn);
   if (!headsetOn && $("tab-audio").classList.contains("active")) {
-    setActiveTab(tufOn ? "keyboard" : motoOn ? "motospeed" : mouseOn ? "mouse" : bloodyOn ? "bloody" : "devices");
+    setActiveTab(
+      tufOn || mbOn ? "keyboard" : motoOn ? "motospeed" : mouseOn ? "mouse" : bloodyOn ? "bloody" : "hub"
+    );
   }
 
-  if (presence.headset_name) {
-    const clean = presence.headset_name
+  if (state.presence.headset_name) {
+    const clean = state.presence.headset_name
       .replace(/^Headphones\s*\((.+)\)$/i, "$1")
       .replace(/^Headset\s*\((.+)\)$/i, "$1")
       .trim();
     $("lblAudioTile").textContent = clean;
     $("lblAudioTile").title = clean;
     $("audioHeaderTitle").textContent = t("audio_header_named", { name: clean });
-    const isGt808 = /gt808|onikuma/i.test(presence.headset_name);
+    const isGt808 = /gt808|onikuma/i.test(state.presence.headset_name);
     $("gt808InfoBanner").classList.toggle("hidden", !isGt808);
   } else if (state.headsetBattery && state.headsetBattery.detected && state.headsetBattery.device_name) {
     const clean = state.headsetBattery.device_name.trim();
@@ -3643,11 +3926,11 @@ function syncPresenceUI(presence) {
 }
 
 function chooseSmartStartupTab(overview) {
-  if (overview.tuf_connected) return "keyboard";
+  if (overview.tuf_connected || overview.motherboard?.detected) return "keyboard";
   if (overview.motospeed_connected) return "motospeed";
   if (overview.mouse_connected) return "mouse";
   if (overview.bloody_connected) return "bloody";
-  return "devices";
+  return "hub";
 }
 
 // --- Preferences ---
@@ -3926,6 +4209,7 @@ async function init() {
     state.preferredHeadsetId =
       overview.preferred_headset_id ?? overview.config.preferred_headset_id ?? "";
     state.hotkeyStatus = overview.hotkey_status || [];
+    state.motherboard = overview.motherboard || null;
     state.systemModel = overview.system_model || null;
     state.kb = overview.config.keyboard;
     state.lastNonzeroBrightness =
@@ -3942,6 +4226,8 @@ async function init() {
       mouse_connected: overview.mouse_connected,
       bloody_connected: overview.bloody_connected,
       headset_name: overview.headset_name,
+      gamepad_connected: Boolean(overview.gamepad_connected),
+      gamepad_count: Number(overview.gamepad_count) || 0,
     };
 
     const lang = detectInitialLanguage(overview.config.language);
@@ -4033,15 +4319,15 @@ async function init() {
       }
     }
 
-    // Smart Startup Auto-Tab: TUF -> Motospeed -> Mouse -> Bloody -> All Devices
+    // Smart Startup Auto-Tab: TUF/Motherboard -> Motospeed -> Mouse -> Bloody -> Hub
     const initialTab = chooseSmartStartupTab(overview);
     if (initialTab !== "keyboard") {
       const skipLoad =
-        (initialTab === "devices" &&
+        (initialTab === "hub" &&
           peripheralsRes.status === "fulfilled" &&
           nativeRgbRes.status === "fulfilled") ||
         (initialTab === "mouse" && !overview.mouse_connected && winMouseRes.status === "fulfilled");
-      setActiveTab(initialTab, { skipLoad });
+      setActiveTab(initialTab, { skipLoad, hubSub: "devices" });
     }
 
     // Live sync events from Rust backend

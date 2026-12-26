@@ -187,14 +187,14 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  max-width: 170px;
+  min-width: 118px;
+  max-width: 215px;
   flex: 0 1 auto;
   background: var(--panel);
   border: 1px solid var(--border);
   border-bottom: 2px solid transparent;
   border-radius: var(--radius-sm);
-  padding: 6px 10px;
+  padding: 6px 11px;
   color: var(--muted);
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
@@ -226,6 +226,15 @@ select {
   font-size: 15px;
   flex-shrink: 0;
   line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tile-svg-ico {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .dev-meta {
@@ -1744,9 +1753,10 @@ a:focus-visible,
     display: none;
   }
   .dev-tile {
-    padding: 6px 8px;
+    padding: 6px 9px;
     gap: 6px;
-    max-width: 138px;
+    min-width: 96px;
+    max-width: 185px;
   }
   .fusion-grid {
     grid-template-columns: 158px minmax(0, 1fr) 232px;
@@ -2876,6 +2886,161 @@ a:focus-visible,
   padding: 0 14px 14px;
   border-top: 1px solid var(--border);
   padding-top: 12px;
+}
+
+/* Main Stage View Switcher (Motherboard <-> Keyboard) & Motherboard SVG */
+.stage-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stage-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  gap: 2px;
+}
+
+.stage-view-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.stage-view-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.stage-view-btn.active {
+  background: var(--fusion-soft);
+  border-color: rgba(255, 100, 0, 0.45);
+  color: #ffffff;
+}
+
+.mb-visual-wrap {
+  background:
+    radial-gradient(ellipse 68% 58% at 50% 48%, rgba(255, 100, 0, 0.06) 0%, transparent 72%),
+    radial-gradient(circle at 50% 50%, #171b24 0%, #0b0e14 86%);
+  padding: 14px 14px;
+}
+
+.mb-ambient-glow {
+  inset: 18% 14%;
+  filter: blur(52px);
+  opacity: 0.24;
+}
+
+.mb-svg {
+  position: relative;
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+  z-index: 1;
+  display: block;
+}
+
+/* Unified Hub Sub-Tab Bar & Sub-Panels */
+.hub-subbar {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+  max-width: 100%;
+}
+
+.hub-sub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.hub-sub-btn:hover {
+  color: var(--text);
+  background: var(--panel-alt);
+}
+
+.hub-sub-btn.active {
+  background: var(--fusion-soft);
+  border-color: rgba(255, 100, 0, 0.42);
+  color: #ffffff;
+}
+
+.hub-sub-btn:focus-visible,
+.stage-view-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.hub-sub-ico {
+  font-size: 13.5px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.hub-sub-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.hub-sub-btn.active .hub-sub-pill {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.hub-sub-meta {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.hub-sub-btn.active .hub-sub-meta {
+  color: #dce4f2;
+}
+
+.hub-subpanel {
+  display: none;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+
+.hub-subpanel.active {
+  display: flex;
 }
 
 .hidden {
