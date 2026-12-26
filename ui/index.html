@@ -711,190 +711,618 @@
           </div>
 
           <div class="gp-controller-stage" id="gpControllerStage" data-gp-skin="xbox">
-            <svg id="gpControllerSvg" class="gp-controller-svg" viewBox="0 0 560 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive gamepad visualizer">
+            <svg id="gpControllerSvg" class="gp-controller-svg" viewBox="0 0 640 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive gamepad visualizer">
               <defs>
-                <linearGradient id="gpShellGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stop-color="#282e3d" />
-                  <stop offset="48%" stop-color="#191d27" />
-                  <stop offset="100%" stop-color="#11141b" />
-                </linearGradient>
-                <linearGradient id="gpShellRim" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stop-color="rgba(255,255,255,0.2)" />
-                  <stop offset="100%" stop-color="rgba(255,255,255,0.03)" />
-                </linearGradient>
-                <radialGradient id="gpWellGrad" cx="50%" cy="40%" r="60%">
-                  <stop offset="0%" stop-color="#0b0d12" />
-                  <stop offset="100%" stop-color="#171b25" />
-                </radialGradient>
-                <radialGradient id="gpCapGrad" cx="38%" cy="32%" r="65%">
-                  <stop offset="0%" stop-color="#3a4256" />
-                  <stop offset="65%" stop-color="#222735" />
-                  <stop offset="100%" stop-color="#151922" />
-                </radialGradient>
-                <linearGradient id="gpTrigGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stop-color="#38bdf8" />
-                  <stop offset="100%" stop-color="#22c55e" />
-                </linearGradient>
-                <filter id="gpGlow" x="-40%" y="-40%" width="180%" height="180%">
-                  <feGaussianBlur stdDeviation="4.5" result="blur" />
+                <!-- Shared Filters -->
+                <filter id="gpGlow" x="-45%" y="-45%" width="190%" height="190%">
+                  <feGaussianBlur stdDeviation="4.2" result="blur" />
                   <feMerge>
                     <feMergeNode in="blur" />
                     <feMergeNode in="SourceGraphic" />
                   </feMerge>
                 </filter>
-                <clipPath id="gpClipLT">
-                  <rect x="116" y="13" width="102" height="14" rx="7" />
+                <filter id="gpGlowStrong" x="-60%" y="-60%" width="220%" height="220%">
+                  <feGaussianBlur stdDeviation="6.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <filter id="gpFloorShadow" x="-20%" y="-40%" width="140%" height="180%">
+                  <feGaussianBlur stdDeviation="13" />
+                </filter>
+                <filter id="gpBtnDrop" x="-35%" y="-35%" width="170%" height="170%">
+                  <feDropShadow dx="0" dy="2.5" stdDeviation="2.4" flood-color="#000000" flood-opacity="0.7" />
+                </filter>
+                <filter id="gpShellDrop" x="-12%" y="-12%" width="124%" height="130%">
+                  <feDropShadow dx="0" dy="14" stdDeviation="11" flood-color="#000000" flood-opacity="0.58" />
+                </filter>
+
+                <!-- Shared Micro-Texture Patterns -->
+                <pattern id="gpGripTex" width="6" height="6" patternUnits="userSpaceOnUse">
+                  <circle cx="1.5" cy="1.5" r="0.7" fill="rgba(255,255,255,0.065)" />
+                  <circle cx="4.5" cy="4.5" r="0.7" fill="rgba(0,0,0,0.45)" />
+                </pattern>
+                <pattern id="gpTouchDots" width="8" height="8" patternUnits="userSpaceOnUse">
+                  <circle cx="2" cy="2" r="0.65" fill="rgba(255,255,255,0.11)" />
+                  <circle cx="6" cy="6" r="0.65" fill="rgba(147,197,253,0.08)" />
+                </pattern>
+
+                <!-- Xbox Series X|S Carbon Black Materials -->
+                <linearGradient id="xbShellGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#353b4a" />
+                  <stop offset="22%" stop-color="#252a36" />
+                  <stop offset="56%" stop-color="#191d26" />
+                  <stop offset="100%" stop-color="#0e1016" />
+                </linearGradient>
+                <linearGradient id="xbShellRim" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0.3)" />
+                  <stop offset="35%" stop-color="rgba(255,255,255,0.08)" />
+                  <stop offset="100%" stop-color="rgba(255,255,255,0.02)" />
+                </linearGradient>
+                <linearGradient id="xbShellSheen" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0)" />
+                  <stop offset="50%" stop-color="rgba(255,255,255,0.2)" />
+                  <stop offset="100%" stop-color="rgba(255,255,255,0)" />
+                </linearGradient>
+                <linearGradient id="xbBumperGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#343b4b" />
+                  <stop offset="55%" stop-color="#1d222d" />
+                  <stop offset="100%" stop-color="#11141b" />
+                </linearGradient>
+                <linearGradient id="xbTrigPaddleGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#2d3444" />
+                  <stop offset="100%" stop-color="#13161e" />
+                </linearGradient>
+                <linearGradient id="xbTrigFillGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#16a34a" />
+                  <stop offset="100%" stop-color="#4ade80" />
+                </linearGradient>
+                <linearGradient id="xbCrownGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#12151d" />
+                  <stop offset="100%" stop-color="#1e2330" />
+                </linearGradient>
+                <radialGradient id="xbWellGrad" cx="50%" cy="46%" r="54%">
+                  <stop offset="0%" stop-color="#050609" />
+                  <stop offset="66%" stop-color="#0e1118" />
+                  <stop offset="100%" stop-color="#1e2431" />
+                </radialGradient>
+                <linearGradient id="xbMetalRing" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#4c566e" />
+                  <stop offset="50%" stop-color="#1c212c" />
+                  <stop offset="100%" stop-color="#394256" />
+                </linearGradient>
+                <radialGradient id="xbCapOuter" cx="38%" cy="30%" r="70%">
+                  <stop offset="0%" stop-color="#444d63" />
+                  <stop offset="55%" stop-color="#232836" />
+                  <stop offset="100%" stop-color="#0e1118" />
+                </radialGradient>
+                <radialGradient id="xbCapConcave" cx="62%" cy="68%" r="68%">
+                  <stop offset="0%" stop-color="#343b4d" />
+                  <stop offset="58%" stop-color="#191d27" />
+                  <stop offset="100%" stop-color="#0c0f15" />
+                </radialGradient>
+                <radialGradient id="xbDpadDish" cx="42%" cy="32%" r="68%">
+                  <stop offset="0%" stop-color="#3b4356" />
+                  <stop offset="52%" stop-color="#222735" />
+                  <stop offset="100%" stop-color="#0f1219" />
+                </radialGradient>
+                <radialGradient id="xbNexusGrad" cx="36%" cy="28%" r="70%">
+                  <stop offset="0%" stop-color="#5a637a" />
+                  <stop offset="45%" stop-color="#202532" />
+                  <stop offset="100%" stop-color="#0b0e14" />
+                </radialGradient>
+                <radialGradient id="xbFaceDome" cx="34%" cy="26%" r="72%">
+                  <stop offset="0%" stop-color="#3a4154" />
+                  <stop offset="48%" stop-color="#1b1f2b" />
+                  <stop offset="100%" stop-color="#0a0d12" />
+                </radialGradient>
+                <linearGradient id="gpGlossGlint" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0.42)" />
+                  <stop offset="100%" stop-color="rgba(255,255,255,0)" />
+                </linearGradient>
+
+                <!-- PlayStation DualShock 4 / DualSense Materials -->
+                <linearGradient id="psShellGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#363d4f" />
+                  <stop offset="28%" stop-color="#232836" />
+                  <stop offset="68%" stop-color="#161a24" />
+                  <stop offset="100%" stop-color="#0c0f16" />
+                </linearGradient>
+                <linearGradient id="psShellRim" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="rgba(186,214,255,0.34)" />
+                  <stop offset="42%" stop-color="rgba(255,255,255,0.08)" />
+                  <stop offset="100%" stop-color="rgba(255,255,255,0.02)" />
+                </linearGradient>
+                <linearGradient id="psLowerPlate" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#131722" />
+                  <stop offset="100%" stop-color="#0a0d13" />
+                </linearGradient>
+                <linearGradient id="psBumperGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#394156" />
+                  <stop offset="58%" stop-color="#1f2533" />
+                  <stop offset="100%" stop-color="#12161f" />
+                </linearGradient>
+                <linearGradient id="psTrigFillGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#2563eb" />
+                  <stop offset="100%" stop-color="#38bdf8" />
+                </linearGradient>
+                <linearGradient id="psLightbarGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#38bdf8" />
+                  <stop offset="50%" stop-color="#60a5fa" />
+                  <stop offset="100%" stop-color="#818cf8" />
+                </linearGradient>
+                <linearGradient id="psTouchGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#262c3b" />
+                  <stop offset="45%" stop-color="#191e2a" />
+                  <stop offset="100%" stop-color="#11151f" />
+                </linearGradient>
+                <linearGradient id="psTouchFrame" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#47516a" />
+                  <stop offset="50%" stop-color="#1e2432" />
+                  <stop offset="100%" stop-color="#2c3447" />
+                </linearGradient>
+                <radialGradient id="psCapDome" cx="38%" cy="30%" r="68%">
+                  <stop offset="0%" stop-color="#4a5369" />
+                  <stop offset="50%" stop-color="#232937" />
+                  <stop offset="100%" stop-color="#0f121a" />
+                </radialGradient>
+                <radialGradient id="psFaceDome" cx="34%" cy="24%" r="74%">
+                  <stop offset="0%" stop-color="#3a4256" />
+                  <stop offset="48%" stop-color="#1a1f2c" />
+                  <stop offset="100%" stop-color="#090c12" />
+                </radialGradient>
+                <radialGradient id="psFinger1Glow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="rgba(56,189,248,0.55)" />
+                  <stop offset="100%" stop-color="rgba(56,189,248,0)" />
+                </radialGradient>
+                <radialGradient id="psFinger2Glow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="rgba(167,139,250,0.58)" />
+                  <stop offset="100%" stop-color="rgba(167,139,250,0)" />
+                </radialGradient>
+
+                <!-- ClipPaths -->
+                <clipPath id="xbClipLT">
+                  <rect x="136" y="14" width="104" height="13" rx="6.5" />
                 </clipPath>
-                <clipPath id="gpClipRT">
-                  <rect x="342" y="13" width="102" height="14" rx="7" />
+                <clipPath id="xbClipRT">
+                  <rect x="400" y="14" width="104" height="13" rx="6.5" />
+                </clipPath>
+                <clipPath id="psClipLT">
+                  <rect x="136" y="14" width="104" height="13" rx="6.5" />
+                </clipPath>
+                <clipPath id="psClipRT">
+                  <rect x="400" y="14" width="104" height="13" rx="6.5" />
+                </clipPath>
+                <clipPath id="gpTouchClip">
+                  <rect x="232" y="78" width="176" height="80" rx="9" />
                 </clipPath>
               </defs>
 
-              <!-- ANALOG TRIGGER BARS (LT/L2 & RT/R2) -->
-              <g class="gp-svg-triggers">
-                <text id="gpSvgLblLT" class="gp-svg-trig-lbl" x="108" y="24" text-anchor="end">LT</text>
-                <rect x="116" y="13" width="102" height="14" rx="7" fill="#10131a" stroke="#2d3446" stroke-width="1.2" />
-                <rect id="gpSvgLtFill" x="116" y="13" width="0" height="14" rx="7" fill="url(#gpTrigGrad)" clip-path="url(#gpClipLT)" />
-                <text id="gpSvgLtPct" class="gp-svg-trig-pct num-readout" x="225" y="24" text-anchor="start">0%</text>
+              <!-- ============================================================
+                   MODEL 1: XBOX SERIES X|S CARBON BLACK
+                   ============================================================ -->
+              <g class="gp-model-xbox">
+                <!-- Analog Trigger Gauges (LT / RT) -->
+                <g class="gp-svg-triggers">
+                  <text id="gpXbLblLT" class="gp-svg-trig-lbl" x="127" y="24.5" text-anchor="end">LT</text>
+                  <rect x="136" y="14" width="104" height="13" rx="6.5" fill="#0d1017" stroke="#2c3345" stroke-width="1.2" />
+                  <rect id="gpXbLtFill" class="gp-trig-fill-lt" x="136" y="14" width="0" height="13" rx="6.5" fill="url(#xbTrigFillGrad)" clip-path="url(#xbClipLT)" />
+                  <rect x="138" y="15.5" width="100" height="3" rx="1.5" fill="rgba(255,255,255,0.08)" pointer-events="none" />
+                  <text id="gpXbLtPct" class="gp-svg-trig-pct gp-trig-pct-lt num-readout" x="249" y="24.5" text-anchor="start">0%</text>
 
-                <text id="gpSvgRtPct" class="gp-svg-trig-pct num-readout" x="335" y="24" text-anchor="end">0%</text>
-                <rect x="342" y="13" width="102" height="14" rx="7" fill="#10131a" stroke="#2d3446" stroke-width="1.2" />
-                <rect id="gpSvgRtFill" x="342" y="13" width="0" height="14" rx="7" fill="url(#gpTrigGrad)" clip-path="url(#gpClipRT)" />
-                <text id="gpSvgLblRT" class="gp-svg-trig-lbl" x="452" y="24" text-anchor="start">RT</text>
+                  <text id="gpXbRtPct" class="gp-svg-trig-pct gp-trig-pct-rt num-readout" x="391" y="24.5" text-anchor="end">0%</text>
+                  <rect x="400" y="14" width="104" height="13" rx="6.5" fill="#0d1017" stroke="#2c3345" stroke-width="1.2" />
+                  <rect id="gpXbRtFill" class="gp-trig-fill-rt" x="400" y="14" width="0" height="13" rx="6.5" fill="url(#xbTrigFillGrad)" clip-path="url(#xbClipRT)" />
+                  <rect x="402" y="15.5" width="100" height="3" rx="1.5" fill="rgba(255,255,255,0.08)" pointer-events="none" />
+                  <text id="gpXbLblRT" class="gp-svg-trig-lbl" x="513" y="24.5" text-anchor="start">RT</text>
+                </g>
+
+                <!-- Sculpted Trigger Paddles -->
+                <path class="gp-trigger-wing" d="M 140 52 C 146 35, 174 31, 214 37 L 210 56 C 176 52, 152 55, 144 62 Z" fill="url(#xbTrigPaddleGrad)" stroke="#394156" stroke-width="1.1" />
+                <path class="gp-trigger-wing" d="M 500 52 C 494 35, 466 31, 426 37 L 430 56 C 464 52, 488 55, 496 62 Z" fill="url(#xbTrigPaddleGrad)" stroke="#394156" stroke-width="1.1" />
+
+                <!-- Ambient Floor Shadow -->
+                <ellipse cx="320" cy="346" rx="224" ry="20" fill="rgba(0,0,0,0.48)" filter="url(#gpFloorShadow)" />
+
+                <!-- Shoulder Bumpers (LB / RB) -->
+                <g class="gp-svg-btn gp-svg-bumper" data-gp-btn="lb" id="gpXbBtnLB">
+                  <path d="M 109 98 C 122 61, 166 49, 236 58 L 233 78 C 174 71, 138 77, 121 107 Z" fill="url(#xbBumperGrad)" stroke="#444e66" stroke-width="1.3" />
+                  <path d="M 125 84 C 142 62, 178 55, 224 62" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.3" stroke-linecap="round" pointer-events="none" />
+                  <text id="gpXbLblLB" x="176" y="70.5" text-anchor="middle">LB</text>
+                </g>
+                <g class="gp-svg-btn gp-svg-bumper" data-gp-btn="rb" id="gpXbBtnRB">
+                  <path d="M 531 98 C 518 61, 474 49, 404 58 L 407 78 C 466 71, 502 77, 519 107 Z" fill="url(#xbBumperGrad)" stroke="#444e66" stroke-width="1.3" />
+                  <path d="M 515 84 C 498 62, 462 55, 416 62" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.3" stroke-linecap="round" pointer-events="none" />
+                  <text id="gpXbLblRB" x="464" y="70.5" text-anchor="middle">RB</text>
+                </g>
+
+                <!-- Sculpted Xbox Series X|S Body -->
+                <path
+                  d="M 164 80 C 204 71, 250 76, 320 76 C 390 76, 436 71, 476 80 C 514 89, 536 116, 554 166 C 570 212, 582 268, 568 312 C 556 346, 524 352, 496 326 L 456 286 C 436 266, 414 252, 378 250 L 262 250 C 226 252, 204 266, 184 286 L 144 326 C 116 352, 84 346, 72 312 C 58 268, 70 212, 86 166 C 104 116, 126 89, 164 80 Z"
+                  fill="url(#xbShellGrad)"
+                  stroke="url(#xbShellRim)"
+                  stroke-width="2"
+                  filter="url(#gpShellDrop)"
+                />
+
+                <!-- Rubberized Side Grip Textures -->
+                <path d="M 105 182 C 83 224, 71 272, 83 310 C 90 330, 108 338, 124 329 C 113 292, 118 242, 134 198 Z" fill="url(#gpGripTex)" opacity="0.72" pointer-events="none" />
+                <path d="M 535 182 C 557 224, 569 272, 557 310 C 550 330, 532 338, 516 329 C 527 292, 522 242, 506 198 Z" fill="url(#gpGripTex)" opacity="0.72" pointer-events="none" />
+
+                <!-- Ergonomic Seam & Top Studio Specular Highlight -->
+                <path d="M 136 184 C 116 232, 108 286, 126 326" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+                <path d="M 504 184 C 524 232, 532 286, 514 326" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+                <path d="M 142 186 C 122 232, 114 285, 131 324" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-linecap="round" pointer-events="none" />
+                <path d="M 498 186 C 518 232, 526 285, 509 324" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-linecap="round" pointer-events="none" />
+                <path d="M 168 83 C 228 73, 412 73, 472 83" fill="none" stroke="url(#xbShellSheen)" stroke-width="2.2" stroke-linecap="round" pointer-events="none" />
+                <!-- Top USB-C Crown Accent -->
+                <path d="M 244 75 C 276 72, 364 72, 396 75 L 386 98 C 362 93, 278 93, 254 98 Z" fill="url(#xbCrownGrad)" stroke="rgba(255,255,255,0.08)" stroke-width="1" pointer-events="none" />
+                <!-- Lower Bridge Trim -->
+                <path d="M 250 251 C 288 242, 352 242, 390 251" fill="none" stroke="rgba(0,0,0,0.52)" stroke-width="1.6" pointer-events="none" />
+                <rect x="303" y="244.5" width="34" height="3.2" rx="1.6" fill="#090b10" opacity="0.8" pointer-events="none" />
+
+                <!-- Xbox Nexus / Guide Sphere -->
+                <g class="gp-svg-btn gp-svg-guide gp-xb-nexus" data-gp-btn="guide" id="gpXbBtnGuide" filter="url(#gpBtnDrop)">
+                  <circle cx="320" cy="109" r="21.5" fill="#0e1118" stroke="#2c3345" stroke-width="1.5" />
+                  <circle cx="320" cy="109" r="18.5" fill="url(#xbNexusGrad)" stroke="rgba(255,255,255,0.22)" stroke-width="1" class="gp-guide-core" />
+                  <path d="M 309.5 98.5 C 315 103.5, 325 113.5, 330.5 119.5 M 330.5 98.5 C 325 103.5, 315 113.5, 309.5 119.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" fill="none" />
+                  <path d="M 306 99 C 312 91.5, 328 91.5, 334 99 C 328 96.5, 312 96.5, 306 99 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                </g>
+
+                <!-- View (Back) Button -->
+                <g class="gp-svg-btn gp-svg-menu gp-xb-pill" data-gp-btn="back" id="gpXbBtnBack" filter="url(#gpBtnDrop)">
+                  <circle cx="271" cy="149" r="11" />
+                  <rect x="266.2" y="146.4" width="6.2" height="5.2" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.15" class="gp-icon-stroke" />
+                  <rect x="269.6" y="144.2" width="6.2" height="5.2" rx="0.8" fill="#181c26" stroke="currentColor" stroke-width="1.15" class="gp-icon-stroke" />
+                </g>
+
+                <!-- Menu (Start) Button -->
+                <g class="gp-svg-btn gp-svg-menu gp-xb-pill" data-gp-btn="start" id="gpXbBtnStart" filter="url(#gpBtnDrop)">
+                  <circle cx="369" cy="149" r="11" />
+                  <line x1="364" y1="145.6" x2="374" y2="145.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" class="gp-icon-stroke" />
+                  <line x1="364" y1="149" x2="374" y2="149" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" class="gp-icon-stroke" />
+                  <line x1="364" y1="152.4" x2="374" y2="152.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" class="gp-icon-stroke" />
+                </g>
+
+                <!-- Series X|S Share Button (visual detail) -->
+                <g pointer-events="none" opacity="0.9">
+                  <rect x="309" y="168" width="22" height="12" rx="6" fill="#181c26" stroke="#3c455c" stroke-width="1.2" />
+                  <path d="M 320 176.5 L 320 171.6 M 317.8 173.5 L 320 171.4 L 322.2 173.5" fill="none" stroke="#8b95ad" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+                </g>
+
+                <!-- LEFT STICK (Upper-Left, asymmetric Xbox layout) -->
+                <g transform="translate(184, 152)" class="gp-svg-stick-wrap">
+                  <g class="gp-svg-btn gp-svg-stick-well" data-gp-btn="l3" id="gpXbBtnL3">
+                    <circle cx="0" cy="0" r="42" fill="url(#xbMetalRing)" stroke="#090b10" stroke-width="1.5" />
+                    <circle cx="0" cy="0" r="36.5" fill="url(#xbWellGrad)" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+                    <circle cx="0" cy="0" r="31" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="2" />
+                  </g>
+                  <g id="gpXbStickLCap" class="gp-svg-stick-cap gp-stick-cap-l" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="3" r="24" fill="rgba(0,0,0,0.55)" />
+                    <circle cx="0" cy="0" r="23" fill="url(#xbCapOuter)" stroke="#4c5670" stroke-width="1.4" />
+                    <circle cx="0" cy="0" r="19.5" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="2" stroke-dasharray="1.8 2.2" />
+                    <circle cx="0" cy="0" r="15.5" fill="url(#xbCapConcave)" stroke="#11151d" stroke-width="1" />
+                    <path d="M -11 -9 A 14 14 0 0 1 11 -9" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.4" stroke-linecap="round" />
+                    <text x="0" y="3.5" text-anchor="middle" class="gp-svg-stick-lbl">L</text>
+                  </g>
+                </g>
+
+                <!-- FACETED HYBRID D-PAD DISH (Lower-Left) -->
+                <g transform="translate(248, 218)" class="gp-svg-dpad-wrap" filter="url(#gpBtnDrop)">
+                  <circle cx="0" cy="0" r="39" fill="#0d1017" stroke="#2f3649" stroke-width="1.4" />
+                  <circle cx="0" cy="0" r="35" fill="url(#xbDpadDish)" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
+                  <!-- 8-way faceted dish bevel lines -->
+                  <path d="M -24 -24 L 24 24 M 24 -24 L -24 24" stroke="rgba(0,0,0,0.38)" stroke-width="1.4" pointer-events="none" />
+                  <g class="gp-svg-btn gp-svg-dpad gp-xb-dpad-arm" data-gp-btn="dpad_up" id="gpXbDpadUp">
+                    <path d="M -10 -10 L -11 -31 C -4 -33, 4 -33, 11 -31 L 10 -10 Z" />
+                    <polygon points="0,-26 4.5,-18 -4.5,-18" class="gp-dpad-arrow" />
+                  </g>
+                  <g class="gp-svg-btn gp-svg-dpad gp-xb-dpad-arm" data-gp-btn="dpad_down" id="gpXbDpadDown">
+                    <path d="M -10 10 L -11 31 C -4 33, 4 33, 11 31 L 10 10 Z" />
+                    <polygon points="0,26 4.5,18 -4.5,18" class="gp-dpad-arrow" />
+                  </g>
+                  <g class="gp-svg-btn gp-svg-dpad gp-xb-dpad-arm" data-gp-btn="dpad_left" id="gpXbDpadLeft">
+                    <path d="M -10 -10 L -31 -11 C -33 -4, -33 4, -31 11 L -10 10 Z" />
+                    <polygon points="-26,0 -18,-4.5 -18,4.5" class="gp-dpad-arrow" />
+                  </g>
+                  <g class="gp-svg-btn gp-svg-dpad gp-xb-dpad-arm" data-gp-btn="dpad_right" id="gpXbDpadRight">
+                    <path d="M 10 -10 L 31 -11 C 33 -4, 33 4, 31 11 L 10 10 Z" />
+                    <polygon points="26,0 18,-4.5 18,4.5" class="gp-dpad-arrow" />
+                  </g>
+                  <circle cx="0" cy="0" r="9.5" fill="#171b24" stroke="rgba(255,255,255,0.08)" stroke-width="1" pointer-events="none" />
+                </g>
+
+                <!-- RIGHT STICK (Lower-Right) -->
+                <g transform="translate(392, 218)" class="gp-svg-stick-wrap">
+                  <g class="gp-svg-btn gp-svg-stick-well" data-gp-btn="r3" id="gpXbBtnR3">
+                    <circle cx="0" cy="0" r="42" fill="url(#xbMetalRing)" stroke="#090b10" stroke-width="1.5" />
+                    <circle cx="0" cy="0" r="36.5" fill="url(#xbWellGrad)" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+                    <circle cx="0" cy="0" r="31" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="2" />
+                  </g>
+                  <g id="gpXbStickRCap" class="gp-svg-stick-cap gp-stick-cap-r" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="3" r="24" fill="rgba(0,0,0,0.55)" />
+                    <circle cx="0" cy="0" r="23" fill="url(#xbCapOuter)" stroke="#4c5670" stroke-width="1.4" />
+                    <circle cx="0" cy="0" r="19.5" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="2" stroke-dasharray="1.8 2.2" />
+                    <circle cx="0" cy="0" r="15.5" fill="url(#xbCapConcave)" stroke="#11151d" stroke-width="1" />
+                    <path d="M -11 -9 A 14 14 0 0 1 11 -9" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.4" stroke-linecap="round" />
+                    <text x="0" y="3.5" text-anchor="middle" class="gp-svg-stick-lbl">R</text>
+                  </g>
+                </g>
+
+                <!-- 3D GLOSSY FACE BUTTONS (A / B / X / Y) -->
+                <g transform="translate(456, 152)" class="gp-svg-face-cluster">
+                  <circle cx="0" cy="0" r="53" fill="rgba(8,10,15,0.42)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+
+                  <g class="gp-svg-btn gp-face-btn gp-xb-face gp-face-y" data-gp-btn="y" id="gpXbBtnY" transform="translate(0, -31)" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="0" r="16.5" fill="url(#xbFaceDome)" class="gp-face-dome" />
+                    <path d="M -10 -7 C -6 -13.5, 6 -13.5, 10 -7 C 5 -10, -5 -10, -10 -7 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                    <text class="gp-face-glyph" x="0" y="5.5" text-anchor="middle">Y</text>
+                  </g>
+                  <g class="gp-svg-btn gp-face-btn gp-xb-face gp-face-x" data-gp-btn="x" id="gpXbBtnX" transform="translate(-31, 0)" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="0" r="16.5" fill="url(#xbFaceDome)" class="gp-face-dome" />
+                    <path d="M -10 -7 C -6 -13.5, 6 -13.5, 10 -7 C 5 -10, -5 -10, -10 -7 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                    <text class="gp-face-glyph" x="0" y="5.5" text-anchor="middle">X</text>
+                  </g>
+                  <g class="gp-svg-btn gp-face-btn gp-xb-face gp-face-b" data-gp-btn="b" id="gpXbBtnB" transform="translate(31, 0)" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="0" r="16.5" fill="url(#xbFaceDome)" class="gp-face-dome" />
+                    <path d="M -10 -7 C -6 -13.5, 6 -13.5, 10 -7 C 5 -10, -5 -10, -10 -7 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                    <text class="gp-face-glyph" x="0" y="5.5" text-anchor="middle">B</text>
+                  </g>
+                  <g class="gp-svg-btn gp-face-btn gp-xb-face gp-face-a" data-gp-btn="a" id="gpXbBtnA" transform="translate(0, 31)" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="0" r="16.5" fill="url(#xbFaceDome)" class="gp-face-dome" />
+                    <path d="M -10 -7 C -6 -13.5, 6 -13.5, 10 -7 C 5 -10, -5 -10, -10 -7 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                    <text class="gp-face-glyph" x="0" y="5.5" text-anchor="middle">A</text>
+                  </g>
+                </g>
               </g>
 
-              <!-- BUMPERS (LB/L1 & RB/R1) -->
-              <g class="gp-svg-btn gp-svg-bumper" data-gp-btn="lb" id="gpSvgBtnLB">
-                <path d="M 106 71 C 115 47, 152 40, 200 47 L 198 63 C 158 58, 127 62, 114 77 Z" />
-                <text id="gpSvgLblLB" x="155" y="57" text-anchor="middle">LB</text>
-              </g>
-              <g class="gp-svg-btn gp-svg-bumper" data-gp-btn="rb" id="gpSvgBtnRB">
-                <path d="M 454 71 C 445 47, 408 40, 360 47 L 362 63 C 402 58, 433 62, 446 77 Z" />
-                <text id="gpSvgLblRB" x="405" y="57" text-anchor="middle">RB</text>
-              </g>
+              <!-- ============================================================
+                   MODEL 2: PLAYSTATION DUALSHOCK 4 / DUALSENSE
+                   ============================================================ -->
+              <g class="gp-model-ps">
+                <!-- Analog Trigger Gauges (L2 / R2) -->
+                <g class="gp-svg-triggers">
+                  <text id="gpPsLblLT" class="gp-svg-trig-lbl" x="127" y="24.5" text-anchor="end">L2</text>
+                  <rect x="136" y="14" width="104" height="13" rx="6.5" fill="#0d1017" stroke="#2c3345" stroke-width="1.2" />
+                  <rect id="gpPsLtFill" class="gp-trig-fill-lt" x="136" y="14" width="0" height="13" rx="6.5" fill="url(#psTrigFillGrad)" clip-path="url(#psClipLT)" />
+                  <rect x="138" y="15.5" width="100" height="3" rx="1.5" fill="rgba(255,255,255,0.08)" pointer-events="none" />
+                  <text id="gpPsLtPct" class="gp-svg-trig-pct gp-trig-pct-lt num-readout" x="249" y="24.5" text-anchor="start">0%</text>
 
-              <!-- SOFT AMBIENT SHADOW UNDER SHELL -->
-              <ellipse cx="280" cy="296" rx="190" ry="18" fill="rgba(0,0,0,0.42)" />
-
-              <!-- CONTROLLER SHELL -->
-              <path
-                class="gp-shell-body"
-                d="M 148 64 C 188 54, 232 62, 280 62 C 328 62, 372 54, 412 64 C 452 74, 476 106, 488 158 C 501 212, 508 268, 482 292 C 462 310, 432 302, 412 278 L 382 248 C 366 234, 346 232, 322 232 L 238 232 C 214 232, 194 234, 178 248 L 148 278 C 128 302, 98 310, 78 292 C 52 268, 59 212, 72 158 C 84 106, 108 74, 148 64 Z"
-                fill="url(#gpShellGrad)"
-                stroke="url(#gpShellRim)"
-                stroke-width="2"
-              />
-
-              <!-- Grip Contour Details -->
-              <path d="M 106 170 C 90 210, 84 252, 98 282" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="2" stroke-linecap="round" />
-              <path d="M 454 170 C 470 210, 476 252, 462 282" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="2" stroke-linecap="round" />
-              <!-- Center glossy plate accent -->
-              <path d="M 224 63 C 254 68, 306 68, 336 63 L 330 82 C 304 86, 256 86, 230 82 Z" fill="#13161f" stroke="rgba(255,255,255,0.07)" stroke-width="1" />
-
-              <!-- CENTER BUTTONS: GUIDE / BACK / START -->
-              <g class="gp-svg-btn gp-svg-guide" data-gp-btn="guide" id="gpSvgBtnGuide">
-                <circle cx="280" cy="108" r="18" />
-                <!-- Xbox Guide glyph -->
-                <g class="gp-skin-xb-only">
-                  <path d="M 271 99 C 276 104, 284 112, 289 117 M 289 99 C 284 104, 276 112, 271 117" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" />
-                </g>
-                <!-- PlayStation Guide glyph -->
-                <g class="gp-skin-ps-only">
-                  <text x="280" y="112" text-anchor="middle" font-size="11" font-weight="800">PS</text>
-                </g>
-              </g>
-
-              <g class="gp-svg-btn gp-svg-menu" data-gp-btn="back" id="gpSvgBtnBack">
-                <rect x="219" y="102" width="28" height="15" rx="7.5" />
-                <text id="gpSvgLblBack" class="gp-svg-small-lbl" x="233" y="131" text-anchor="middle">Back</text>
-              </g>
-
-              <g class="gp-svg-btn gp-svg-menu" data-gp-btn="start" id="gpSvgBtnStart">
-                <rect x="313" y="102" width="28" height="15" rx="7.5" />
-                <text id="gpSvgLblStart" class="gp-svg-small-lbl" x="327" y="131" text-anchor="middle">Start</text>
-              </g>
-
-              <!-- LEFT STICK (moves between Xbox upper-left & PS lower-left) -->
-              <g id="gpSvgLeftStickWrap" class="gp-svg-stick-wrap gp-pos-left-stick">
-                <g class="gp-svg-btn gp-svg-stick-well" data-gp-btn="l3" id="gpSvgBtnL3">
-                  <circle cx="0" cy="0" r="33" fill="url(#gpWellGrad)" stroke="#2e3547" stroke-width="2" />
-                  <circle cx="0" cy="0" r="26" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3 3" />
-                </g>
-                <g id="gpSvgStickLCap" class="gp-svg-stick-cap">
-                  <circle cx="0" cy="0" r="20.5" fill="url(#gpCapGrad)" stroke="#475168" stroke-width="1.6" />
-                  <circle cx="0" cy="0" r="14.5" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.2" />
-                  <text x="0" y="4" text-anchor="middle" class="gp-svg-stick-lbl">L</text>
-                </g>
-              </g>
-
-              <!-- D-PAD CROSS (moves between Xbox lower-left & PS upper-left) -->
-              <g id="gpSvgDpadWrap" class="gp-svg-dpad-wrap gp-pos-dpad">
-                <circle cx="0" cy="0" r="31" fill="#13161f" stroke="#293041" stroke-width="1.2" />
-                <rect x="-10" y="-10" width="20" height="20" rx="2" fill="#1f2431" />
-                <g class="gp-svg-btn gp-svg-dpad" data-gp-btn="dpad_up" id="gpSvgDpadUp">
-                  <rect x="-10" y="-30" width="20" height="22" rx="4" />
-                  <polygon points="0,-24 4.5,-16 -4.5,-16" class="gp-dpad-arrow" />
-                </g>
-                <g class="gp-svg-btn gp-svg-dpad" data-gp-btn="dpad_down" id="gpSvgDpadDown">
-                  <rect x="-10" y="8" width="20" height="22" rx="4" />
-                  <polygon points="0,24 4.5,16 -4.5,16" class="gp-dpad-arrow" />
-                </g>
-                <g class="gp-svg-btn gp-svg-dpad" data-gp-btn="dpad_left" id="gpSvgDpadLeft">
-                  <rect x="-30" y="-10" width="22" height="20" rx="4" />
-                  <polygon points="-24,0 -16,-4.5 -16,4.5" class="gp-dpad-arrow" />
-                </g>
-                <g class="gp-svg-btn gp-svg-dpad" data-gp-btn="dpad_right" id="gpSvgDpadRight">
-                  <rect x="8" y="-10" width="22" height="20" rx="4" />
-                  <polygon points="24,0 16,-4.5 16,4.5" class="gp-dpad-arrow" />
-                </g>
-              </g>
-
-              <!-- RIGHT STICK -->
-              <g id="gpSvgRightStickWrap" class="gp-svg-stick-wrap" transform="translate(354, 190)">
-                <g class="gp-svg-btn gp-svg-stick-well" data-gp-btn="r3" id="gpSvgBtnR3">
-                  <circle cx="0" cy="0" r="33" fill="url(#gpWellGrad)" stroke="#2e3547" stroke-width="2" />
-                  <circle cx="0" cy="0" r="26" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3 3" />
-                </g>
-                <g id="gpSvgStickRCap" class="gp-svg-stick-cap">
-                  <circle cx="0" cy="0" r="20.5" fill="url(#gpCapGrad)" stroke="#475168" stroke-width="1.6" />
-                  <circle cx="0" cy="0" r="14.5" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1.2" />
-                  <text x="0" y="4" text-anchor="middle" class="gp-svg-stick-lbl">R</text>
-                </g>
-              </g>
-
-              <!-- FACE BUTTONS (A/B/X/Y for Xbox & Cross/Circle/Square/Triangle for PlayStation) -->
-              <g transform="translate(418, 132)" class="gp-svg-face-cluster">
-                <circle cx="0" cy="0" r="44" fill="rgba(11,13,18,0.45)" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
-
-                <!-- Y / Triangle (Top) -->
-                <g class="gp-svg-btn gp-face-btn gp-face-y" data-gp-btn="y" id="gpSvgBtnY" transform="translate(0, -28)">
-                  <circle cx="0" cy="0" r="14" />
-                  <text class="gp-skin-xb-only gp-face-glyph" x="0" y="5" text-anchor="middle">Y</text>
-                  <polygon class="gp-skin-ps-only gp-ps-shape" points="0,-6.5 6.8,5.5 -6.8,5.5" />
+                  <text id="gpPsRtPct" class="gp-svg-trig-pct gp-trig-pct-rt num-readout" x="391" y="24.5" text-anchor="end">0%</text>
+                  <rect x="400" y="14" width="104" height="13" rx="6.5" fill="#0d1017" stroke="#2c3345" stroke-width="1.2" />
+                  <rect id="gpPsRtFill" class="gp-trig-fill-rt" x="400" y="14" width="0" height="13" rx="6.5" fill="url(#psTrigFillGrad)" clip-path="url(#psClipRT)" />
+                  <rect x="402" y="15.5" width="100" height="3" rx="1.5" fill="rgba(255,255,255,0.08)" pointer-events="none" />
+                  <text id="gpPsLblRT" class="gp-svg-trig-lbl" x="513" y="24.5" text-anchor="start">R2</text>
                 </g>
 
-                <!-- X / Square (Left) -->
-                <g class="gp-svg-btn gp-face-btn gp-face-x" data-gp-btn="x" id="gpSvgBtnX" transform="translate(-28, 0)">
-                  <circle cx="0" cy="0" r="14" />
-                  <text class="gp-skin-xb-only gp-face-glyph" x="0" y="5" text-anchor="middle">X</text>
-                  <rect class="gp-skin-ps-only gp-ps-shape" x="-5.6" y="-5.6" width="11.2" height="11.2" rx="1.4" />
+                <!-- Contoured L2 / R2 Trigger Wings -->
+                <path class="gp-trigger-wing" d="M 140 50 C 146 36, 174 32, 206 37 L 204 54 C 176 50, 152 53, 144 60 Z" fill="url(#xbTrigPaddleGrad)" stroke="#3d4761" stroke-width="1.1" />
+                <path class="gp-trigger-wing" d="M 500 50 C 494 36, 466 32, 434 37 L 436 54 C 464 50, 488 53, 496 60 Z" fill="url(#xbTrigPaddleGrad)" stroke="#3d4761" stroke-width="1.1" />
+
+                <!-- Ambient Floor Shadow -->
+                <ellipse cx="320" cy="346" rx="228" ry="20" fill="rgba(0,0,0,0.5)" filter="url(#gpFloorShadow)" />
+
+                <!-- Curved L1 / R1 Bumpers -->
+                <g class="gp-svg-btn gp-svg-bumper gp-ps-bumper" data-gp-btn="lb" id="gpPsBtnL1">
+                  <path d="M 114 96 C 126 62, 162 50, 216 56 L 214 75 C 168 70, 138 77, 124 104 Z" fill="url(#psBumperGrad)" stroke="#485470" stroke-width="1.3" />
+                  <path d="M 129 83 C 144 63, 172 56, 206 60" fill="none" stroke="rgba(186,214,255,0.22)" stroke-width="1.2" stroke-linecap="round" pointer-events="none" />
+                  <text id="gpPsLblL1" x="169" y="68.5" text-anchor="middle">L1</text>
+                </g>
+                <g class="gp-svg-btn gp-svg-bumper gp-ps-bumper" data-gp-btn="rb" id="gpPsBtnR1">
+                  <path d="M 526 96 C 514 62, 478 50, 424 56 L 426 75 C 472 70, 502 77, 516 104 Z" fill="url(#psBumperGrad)" stroke="#485470" stroke-width="1.3" />
+                  <path d="M 511 83 C 496 63, 468 56, 434 60" fill="none" stroke="rgba(186,214,255,0.22)" stroke-width="1.2" stroke-linecap="round" pointer-events="none" />
+                  <text id="gpPsLblR1" x="471" y="68.5" text-anchor="middle">R1</text>
                 </g>
 
-                <!-- B / Circle (Right) -->
-                <g class="gp-svg-btn gp-face-btn gp-face-b" data-gp-btn="b" id="gpSvgBtnB" transform="translate(28, 0)">
-                  <circle cx="0" cy="0" r="14" />
-                  <text class="gp-skin-xb-only gp-face-glyph" x="0" y="5" text-anchor="middle">B</text>
-                  <circle class="gp-skin-ps-only gp-ps-shape" cx="0" cy="0" r="6" />
+                <!-- Sleek Sculpted DualShock 4 / DualSense Body -->
+                <path
+                  d="M 160 74 C 194 67, 232 72, 320 72 C 408 72, 446 67, 480 74 C 516 82, 540 112, 554 162 C 566 206, 584 268, 572 314 C 562 350, 534 352, 508 320 L 474 274 C 454 252, 432 252, 386 258 C 362 262, 278 262, 254 258 C 208 252, 186 252, 166 274 L 132 320 C 106 352, 78 350, 68 314 C 56 268, 74 206, 86 162 C 100 112, 124 82, 160 74 Z"
+                  fill="url(#psShellGrad)"
+                  stroke="url(#psShellRim)"
+                  stroke-width="2"
+                  filter="url(#gpShellDrop)"
+                />
+
+                <!-- Dual-Tone Lower Core Plate (DualSense / DS4 Contour) -->
+                <path
+                  d="M 192 204 C 212 184, 238 176, 320 176 C 402 176, 428 184, 448 204 L 468 262 C 450 250, 426 252, 386 258 C 362 262, 278 262, 254 258 C 214 252, 190 250, 172 262 Z"
+                  fill="url(#psLowerPlate)"
+                  opacity="0.72"
+                  pointer-events="none"
+                />
+
+                <!-- Tapered Handle Rubberized Grip Texture -->
+                <path d="M 102 186 C 84 228, 70 274, 80 314 C 86 334, 102 338, 118 322 C 110 284, 116 238, 130 198 Z" fill="url(#gpGripTex)" opacity="0.72" pointer-events="none" />
+                <path d="M 538 186 C 556 228, 570 274, 560 314 C 554 334, 538 338, 522 322 C 530 284, 524 238, 510 198 Z" fill="url(#gpGripTex)" opacity="0.72" pointer-events="none" />
+
+                <!-- Dual-Tone Seam Lines & Metallic Accents -->
+                <path d="M 140 184 C 122 232, 114 282, 129 318" fill="none" stroke="rgba(0,0,0,0.5)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+                <path d="M 500 184 C 518 232, 526 282, 511 318" fill="none" stroke="rgba(0,0,0,0.5)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+                <path d="M 150 86 C 176 76, 204 75, 224 76" fill="none" stroke="rgba(186,214,255,0.2)" stroke-width="1.6" stroke-linecap="round" pointer-events="none" />
+                <path d="M 490 86 C 464 76, 436 75, 416 76" fill="none" stroke="rgba(186,214,255,0.2)" stroke-width="1.6" stroke-linecap="round" pointer-events="none" />
+
+                <!-- HERO: INTERACTIVE MULTITOUCH TOUCHPAD -->
+                <g id="gpTouchpadGroup" class="gp-touchpad-group">
+                  <!-- Outer Glowing Lightbar Halo -->
+                  <rect class="gp-tp-lightbar-glow" x="234" y="67.5" width="172" height="5" rx="2.5" fill="url(#psLightbarGrad)" filter="url(#gpGlowStrong)" />
+                  <rect class="gp-tp-side-glow" x="225" y="76" width="3" height="62" rx="1.5" fill="url(#psLightbarGrad)" opacity="0.6" filter="url(#gpGlow)" />
+                  <rect class="gp-tp-side-glow" x="412" y="76" width="3" height="62" rx="1.5" fill="url(#psLightbarGrad)" opacity="0.6" filter="url(#gpGlow)" />
+
+                  <!-- Beveled Frame -->
+                  <rect x="226" y="70" width="188" height="94" rx="13" fill="url(#psTouchFrame)" stroke="#090b10" stroke-width="1.4" />
+
+                  <!-- Pressable Touchpad Surface (data-gp-btn="touchpad_click") -->
+                  <g class="gp-svg-btn gp-touchpad-surface" data-gp-btn="touchpad_click" id="gpTouchpadSurface">
+                    <rect class="gp-tp-pad" x="232" y="78" width="176" height="80" rx="9" fill="url(#psTouchGrad)" stroke="rgba(147,197,253,0.2)" stroke-width="1.2" />
+                    <rect x="232" y="78" width="176" height="80" rx="9" fill="url(#gpTouchDots)" pointer-events="none" />
+                    <!-- Subtle Inner Specular Sheen -->
+                    <path d="M 240 80 L 400 80" stroke="rgba(255,255,255,0.22)" stroke-width="1" stroke-linecap="round" pointer-events="none" />
+                  </g>
+
+                  <!-- Top Crisp Lightbar Strip -->
+                  <rect class="gp-tp-lightbar" x="238" y="71.5" width="164" height="3.8" rx="1.9" fill="url(#psLightbarGrad)" pointer-events="none" />
+
+                  <!-- Multitouch Coordinate Surface (clipped strictly inside pad bounds) -->
+                  <g clip-path="url(#gpTouchClip)" pointer-events="none">
+                    <!-- Precision Hairline Guide Grid (brightens on touch) -->
+                    <g class="gp-tp-grid">
+                      <line x1="320" y1="78" x2="320" y2="158" stroke="rgba(147,197,253,0.12)" stroke-width="0.9" stroke-dasharray="3 3" />
+                      <line x1="232" y1="118" x2="408" y2="118" stroke="rgba(147,197,253,0.12)" stroke-width="0.9" stroke-dasharray="3 3" />
+                    </g>
+
+                    <!-- Live Finger 1 Marker -->
+                    <g id="gpTouchFinger1" class="gp-touch-finger gp-touch-f1" transform="translate(290, 118)">
+                      <circle cx="0" cy="0" r="22" fill="url(#psFinger1Glow)" />
+                      <line x1="-15" y1="0" x2="-9" y2="0" stroke="#38bdf8" stroke-width="1.2" />
+                      <line x1="9" y1="0" x2="15" y2="0" stroke="#38bdf8" stroke-width="1.2" />
+                      <line x1="0" y1="-15" x2="0" y2="-9" stroke="#38bdf8" stroke-width="1.2" />
+                      <line x1="0" y1="9" x2="0" y2="15" stroke="#38bdf8" stroke-width="1.2" />
+                      <circle cx="0" cy="0" r="10.5" fill="rgba(56,189,248,0.2)" stroke="#38bdf8" stroke-width="2" />
+                      <circle cx="0" cy="0" r="3" fill="#e0f2fe" />
+                      <rect x="8" y="-17" width="13" height="12" rx="6" fill="#0284c7" stroke="#bae6fd" stroke-width="0.9" />
+                      <text x="14.5" y="-8.2" text-anchor="middle" class="gp-finger-num">1</text>
+                    </g>
+
+                    <!-- Live Finger 2 Marker -->
+                    <g id="gpTouchFinger2" class="gp-touch-finger gp-touch-f2" transform="translate(350, 118)">
+                      <circle cx="0" cy="0" r="22" fill="url(#psFinger2Glow)" />
+                      <line x1="-15" y1="0" x2="-9" y2="0" stroke="#c4b5fd" stroke-width="1.2" />
+                      <line x1="9" y1="0" x2="15" y2="0" stroke="#c4b5fd" stroke-width="1.2" />
+                      <line x1="0" y1="-15" x2="0" y2="-9" stroke="#c4b5fd" stroke-width="1.2" />
+                      <line x1="0" y1="9" x2="0" y2="15" stroke="#c4b5fd" stroke-width="1.2" />
+                      <circle cx="0" cy="0" r="10.5" fill="rgba(167,139,250,0.22)" stroke="#a78bfa" stroke-width="2" />
+                      <circle cx="0" cy="0" r="3" fill="#ede9fe" />
+                      <rect x="8" y="-17" width="13" height="12" rx="6" fill="#7c3aed" stroke="#ddd6fe" stroke-width="0.9" />
+                      <text x="14.5" y="-8.2" text-anchor="middle" class="gp-finger-num">2</text>
+                    </g>
+                  </g>
                 </g>
 
-                <!-- A / Cross (Bottom) -->
-                <g class="gp-svg-btn gp-face-btn gp-face-a" data-gp-btn="a" id="gpSvgBtnA" transform="translate(0, 28)">
-                  <circle cx="0" cy="0" r="14" />
-                  <text class="gp-skin-xb-only gp-face-glyph" x="0" y="5" text-anchor="middle">A</text>
-                  <path class="gp-skin-ps-only gp-ps-shape" d="M-5.5,-5.5 L5.5,5.5 M5.5,-5.5 L-5.5,5.5" />
+                <!-- SHARE & OPTIONS Vertical Pill Buttons -->
+                <g class="gp-svg-btn gp-svg-menu gp-ps-pill" data-gp-btn="back" id="gpPsBtnShare" filter="url(#gpBtnDrop)">
+                  <text id="gpPsLblShare" class="gp-svg-small-lbl" x="206" y="79" text-anchor="middle">Share</text>
+                  <rect x="199" y="84" width="14" height="25" rx="7" />
+                </g>
+                <g class="gp-svg-btn gp-svg-menu gp-ps-pill" data-gp-btn="start" id="gpPsBtnOptions" filter="url(#gpBtnDrop)">
+                  <text id="gpPsLblOptions" class="gp-svg-small-lbl" x="434" y="79" text-anchor="middle">Options</text>
+                  <rect x="427" y="84" width="14" height="25" rx="7" />
+                </g>
+
+                <!-- Speaker Grille Dot Matrix -->
+                <g fill="#07090e" opacity="0.88" pointer-events="none">
+                  <circle cx="299" cy="180" r="1.4" /><circle cx="306" cy="180" r="1.4" /><circle cx="313" cy="180" r="1.4" /><circle cx="320" cy="180" r="1.4" /><circle cx="327" cy="180" r="1.4" /><circle cx="334" cy="180" r="1.4" /><circle cx="341" cy="180" r="1.4" />
+                  <circle cx="302.5" cy="185.5" r="1.4" /><circle cx="309.5" cy="185.5" r="1.4" /><circle cx="316.5" cy="185.5" r="1.4" /><circle cx="323.5" cy="185.5" r="1.4" /><circle cx="330.5" cy="185.5" r="1.4" /><circle cx="337.5" cy="185.5" r="1.4" />
+                  <circle cx="306" cy="191" r="1.4" /><circle cx="313" cy="191" r="1.4" /><circle cx="320" cy="191" r="1.4" /><circle cx="327" cy="191" r="1.4" /><circle cx="334" cy="191" r="1.4" />
+                </g>
+
+                <!-- Central PS Button -->
+                <g class="gp-svg-btn gp-svg-guide gp-ps-guide" data-gp-btn="guide" id="gpPsBtnGuide" filter="url(#gpBtnDrop)">
+                  <circle cx="320" cy="219" r="17" fill="url(#psFaceDome)" stroke="#44506a" stroke-width="1.5" />
+                  <path d="M 309 211 C 314 205, 326 205, 331 211 C 325 208.5, 315 208.5, 309 211 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                  <text x="320" y="223" text-anchor="middle" font-size="11" font-weight="800" letter-spacing="0.4">PS</text>
+                </g>
+                <!-- Subtle Mute LED Bar -->
+                <rect x="309" y="244" width="22" height="3.2" rx="1.6" fill="#0d111a" stroke="#2f374b" stroke-width="0.8" pointer-events="none" />
+
+                <!-- SONY SEGMENTED 4-PETAL D-PAD (Upper-Left) -->
+                <g transform="translate(162, 154)" class="gp-svg-dpad-wrap" filter="url(#gpBtnDrop)">
+                  <circle cx="0" cy="0" r="41" fill="rgba(7,9,14,0.52)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+                  <g class="gp-svg-btn gp-svg-dpad gp-ps-petal" data-gp-btn="dpad_up" id="gpPsDpadUp">
+                    <path d="M -11.5 -32 C -11.5 -35, -9 -36.5, 0 -36.5 C 9 -36.5, 11.5 -35, 11.5 -32 L 11.5 -16.5 L 0 -5.5 L -11.5 -16.5 Z" />
+                    <polygon points="0,-29 4.5,-21 -4.5,-21" class="gp-dpad-arrow" />
+                  </g>
+                  <g class="gp-svg-btn gp-svg-dpad gp-ps-petal" data-gp-btn="dpad_down" id="gpPsDpadDown">
+                    <path d="M -11.5 32 C -11.5 35, -9 36.5, 0 36.5 C 9 36.5, 11.5 35, 11.5 32 L 11.5 16.5 L 0 5.5 L -11.5 16.5 Z" />
+                    <polygon points="0,29 4.5,21 -4.5,21" class="gp-dpad-arrow" />
+                  </g>
+                  <g class="gp-svg-btn gp-svg-dpad gp-ps-petal" data-gp-btn="dpad_left" id="gpPsDpadLeft">
+                    <path d="M -32 -11.5 C -35 -11.5, -36.5 -9, -36.5 0 C -36.5 9, -35 11.5, -32 11.5 L -16.5 11.5 L -5.5 0 L -16.5 -11.5 Z" />
+                    <polygon points="-29,0 -21,-4.5 -21,4.5" class="gp-dpad-arrow" />
+                  </g>
+                  <g class="gp-svg-btn gp-svg-dpad gp-ps-petal" data-gp-btn="dpad_right" id="gpPsDpadRight">
+                    <path d="M 32 -11.5 C 35 -11.5, 36.5 -9, 36.5 0 C 36.5 9, 35 11.5, 32 11.5 L 16.5 11.5 L 5.5 0 L 16.5 -11.5 Z" />
+                    <polygon points="29,0 21,-4.5 21,4.5" class="gp-dpad-arrow" />
+                  </g>
+                  <circle cx="0" cy="0" r="4.2" fill="#090c12" opacity="0.85" pointer-events="none" />
+                </g>
+
+                <!-- SYMMETRIC LEFT ANALOG STICK (Lower Center-Left) -->
+                <g transform="translate(238, 232)" class="gp-svg-stick-wrap">
+                  <g class="gp-svg-btn gp-svg-stick-well" data-gp-btn="l3" id="gpPsBtnL3">
+                    <circle cx="0" cy="0" r="41" fill="url(#xbMetalRing)" stroke="#090b10" stroke-width="1.5" />
+                    <circle cx="0" cy="0" r="35.5" fill="url(#xbWellGrad)" stroke="rgba(186,214,255,0.09)" stroke-width="1" />
+                    <circle cx="0" cy="0" r="30" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="2" />
+                  </g>
+                  <g id="gpPsStickLCap" class="gp-svg-stick-cap gp-stick-cap-l" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="3" r="23.5" fill="rgba(0,0,0,0.55)" />
+                    <circle cx="0" cy="0" r="22.5" fill="url(#psCapDome)" stroke="#4c5772" stroke-width="1.3" />
+                    <circle cx="0" cy="0" r="18.2" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.6" stroke-dasharray="1.6 2" />
+                    <circle cx="0" cy="0" r="12.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.1" />
+                    <path d="M -10 -10 A 14 14 0 0 1 10 -10" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.3" stroke-linecap="round" />
+                    <text x="0" y="3.5" text-anchor="middle" class="gp-svg-stick-lbl">L</text>
+                  </g>
+                </g>
+
+                <!-- SYMMETRIC RIGHT ANALOG STICK (Lower Center-Right) -->
+                <g transform="translate(402, 232)" class="gp-svg-stick-wrap">
+                  <g class="gp-svg-btn gp-svg-stick-well" data-gp-btn="r3" id="gpPsBtnR3">
+                    <circle cx="0" cy="0" r="41" fill="url(#xbMetalRing)" stroke="#090b10" stroke-width="1.5" />
+                    <circle cx="0" cy="0" r="35.5" fill="url(#xbWellGrad)" stroke="rgba(186,214,255,0.09)" stroke-width="1" />
+                    <circle cx="0" cy="0" r="30" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="2" />
+                  </g>
+                  <g id="gpPsStickRCap" class="gp-svg-stick-cap gp-stick-cap-r" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="3" r="23.5" fill="rgba(0,0,0,0.55)" />
+                    <circle cx="0" cy="0" r="22.5" fill="url(#psCapDome)" stroke="#4c5772" stroke-width="1.3" />
+                    <circle cx="0" cy="0" r="18.2" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.6" stroke-dasharray="1.6 2" />
+                    <circle cx="0" cy="0" r="12.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.1" />
+                    <path d="M -10 -10 A 14 14 0 0 1 10 -10" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.3" stroke-linecap="round" />
+                    <text x="0" y="3.5" text-anchor="middle" class="gp-svg-stick-lbl">R</text>
+                  </g>
+                </g>
+
+                <!-- 3D GLOSSY PLAYSTATION FACE BUTTONS (△ ○ ✕ □) -->
+                <g transform="translate(478, 154)" class="gp-svg-face-cluster">
+                  <circle cx="0" cy="0" r="52" fill="rgba(7,9,14,0.48)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+
+                  <g class="gp-svg-btn gp-face-btn gp-ps-face gp-face-y" data-gp-btn="y" id="gpPsBtnTriangle" transform="translate(0, -31)" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="0" r="16" fill="url(#psFaceDome)" class="gp-face-dome" />
+                    <path d="M -9.5 -6.5 C -5.5 -13, 5.5 -13, 9.5 -6.5 C 4.5 -9.5, -4.5 -9.5, -9.5 -6.5 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                    <polygon class="gp-ps-shape" points="0,-7.5 7.8,6 -7.8,6" />
+                  </g>
+                  <g class="gp-svg-btn gp-face-btn gp-ps-face gp-face-x" data-gp-btn="x" id="gpPsBtnSquare" transform="translate(-31, 0)" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="0" r="16" fill="url(#psFaceDome)" class="gp-face-dome" />
+                    <path d="M -9.5 -6.5 C -5.5 -13, 5.5 -13, 9.5 -6.5 C 4.5 -9.5, -4.5 -9.5, -9.5 -6.5 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                    <rect class="gp-ps-shape" x="-6.4" y="-6.4" width="12.8" height="12.8" rx="1.4" />
+                  </g>
+                  <g class="gp-svg-btn gp-face-btn gp-ps-face gp-face-b" data-gp-btn="b" id="gpPsBtnCircle" transform="translate(31, 0)" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="0" r="16" fill="url(#psFaceDome)" class="gp-face-dome" />
+                    <path d="M -9.5 -6.5 C -5.5 -13, 5.5 -13, 9.5 -6.5 C 4.5 -9.5, -4.5 -9.5, -9.5 -6.5 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                    <circle class="gp-ps-shape" cx="0" cy="0" r="6.8" />
+                  </g>
+                  <g class="gp-svg-btn gp-face-btn gp-ps-face gp-face-a" data-gp-btn="a" id="gpPsBtnCross" transform="translate(0, 31)" filter="url(#gpBtnDrop)">
+                    <circle cx="0" cy="0" r="16" fill="url(#psFaceDome)" class="gp-face-dome" />
+                    <path d="M -9.5 -6.5 C -5.5 -13, 5.5 -13, 9.5 -6.5 C 4.5 -9.5, -4.5 -9.5, -9.5 -6.5 Z" fill="url(#gpGlossGlint)" pointer-events="none" />
+                    <path class="gp-ps-shape" d="M-6.2,-6.2 L6.2,6.2 M6.2,-6.2 L-6.2,6.2" />
+                  </g>
                 </g>
               </g>
             </svg>
+          </div>
+
+          <!-- Compact Live Touchpad Multitouch Readout Bar (shown in PlayStation skin or when touchpad active) -->
+          <div class="gp-touchpad-readout hidden" id="gpTouchpadReadout" aria-live="polite">
+            <div class="gp-tp-meta">
+              <span class="gp-tp-dot" id="gpTpDot" aria-hidden="true"></span>
+              <strong data-i18n="gp_tp_title">Touchpad</strong>
+              <span class="gp-tp-pill" id="gpTpStatus" data-i18n="gp_tp_inactive">Standby</span>
+              <span class="gp-tp-pill gp-tp-click" id="gpTpClick" data-i18n="gp_tp_click">Click</span>
+            </div>
+            <div class="gp-tp-coords num-readout">
+              <span class="gp-tp-finger-pill f1" id="gpTpFinger1">F1: —</span>
+              <span class="gp-tp-finger-pill f2" id="gpTpFinger2">F2: —</span>
+            </div>
+            <span class="gp-tp-hint" id="gpTpHint" data-i18n="gp_tp_hint">Connect DualShock 4 / DualSense via USB to test multitouch</span>
           </div>
 
           <!-- Compact live pressed-buttons prompt strip (100% localized, never shows raw keys) -->

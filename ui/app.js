@@ -126,6 +126,7 @@ const GAMEPAD_BUTTON_SKIN_KEYS = {
     ["dpad_down", "gp_btn_dpad_down"],
     ["dpad_left", "gp_btn_dpad_left"],
     ["dpad_right", "gp_btn_dpad_right"],
+    ["touchpad_click", "gp_btn_touchpad"],
   ],
   ps: [
     ["a", "gp_btn_ps_cross"],
@@ -143,11 +144,16 @@ const GAMEPAD_BUTTON_SKIN_KEYS = {
     ["dpad_down", "gp_btn_dpad_down"],
     ["dpad_left", "gp_btn_dpad_left"],
     ["dpad_right", "gp_btn_dpad_right"],
+    ["touchpad_click", "gp_btn_touchpad"],
   ],
 };
 
-const GAMEPAD_SVG_TRIG_MAX_W = 102;
-const GAMEPAD_SVG_STICK_TRAVEL = 14;
+const GAMEPAD_SVG_TRIG_MAX_W = 104;
+const GAMEPAD_SVG_STICK_TRAVEL = 16;
+const GAMEPAD_TOUCH_X = 232;
+const GAMEPAD_TOUCH_Y = 78;
+const GAMEPAD_TOUCH_W = 176;
+const GAMEPAD_TOUCH_H = 80;
 
 const i18nCache = new Map();
 let activeLang = "en";
@@ -330,6 +336,12 @@ const state = {
       raw: { axes: { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }, buttons: {} },
       processed: { axes: { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }, buttons: {} },
       gyro: { available: false, pitch: 0, yaw: 0, roll: 0, accel_x: 0, accel_y: 0, accel_z: 0 },
+      touchpad: {
+        available: false,
+        clicked: false,
+        finger1: { active: false, x: 0, y: 0 },
+        finger2: { active: false, x: 0, y: 0 },
+      },
     },
     circActive: false,
     circSectorsL: new Float32Array(GAMEPAD_CIRC_SECTORS),
@@ -1622,20 +1634,25 @@ function setGamepadSkin(skin) {
     btn.classList.toggle("active", btn.dataset.skin === normalized);
   });
 
-  const isPs = normalized === "ps";
   const setText = (id, text) => {
     const el = $(id);
     if (el) el.textContent = text;
   };
-  setText("gpSvgLblLT", isPs ? "L2" : "LT");
-  setText("gpSvgLblRT", isPs ? "R2" : "RT");
-  setText("gpSvgLblLB", isPs ? t("gp_btn_ps_l1") : t("gp_btn_xb_lb"));
-  setText("gpSvgLblRB", isPs ? t("gp_btn_ps_r1") : t("gp_btn_xb_rb"));
-  setText("gpSvgLblBack", isPs ? t("gp_btn_ps_share") : t("gp_btn_xb_back"));
-  setText("gpSvgLblStart", isPs ? t("gp_btn_ps_options") : t("gp_btn_xb_start"));
+  setText("gpXbLblLT", "LT");
+  setText("gpXbLblRT", "RT");
+  setText("gpXbLblLB", t("gp_btn_xb_lb"));
+  setText("gpXbLblRB", t("gp_btn_xb_rb"));
+  setText("gpPsLblLT", "L2");
+  setText("gpPsLblRT", "R2");
+  setText("gpPsLblL1", t("gp_btn_ps_l1"));
+  setText("gpPsLblR1", t("gp_btn_ps_r1"));
+  setText("gpPsLblShare", t("gp_btn_ps_share"));
+  setText("gpPsLblOptions", t("gp_btn_ps_options"));
 
+  const activeButtons = state.gamepad.lastState.processed?.buttons || state.gamepad.lastState.raw?.buttons || {};
   state.gamepad.lastPressedSig = "__refresh__";
-  renderGamepadPressedStrip(state.gamepad.lastState.processed?.buttons || state.gamepad.lastState.raw?.buttons || {});
+  renderGamepadPressedStrip(activeButtons);
+  renderGamepadTouchpad(state.gamepad.lastState.touchpad, activeButtons);
 }
 
 function bindGamepadSvgButtons() {
@@ -1644,7 +1661,10 @@ function bindGamepadSvgButtons() {
   if (!svg) return;
   svg.querySelectorAll("[data-gp-btn]").forEach((el) => {
     const key = el.dataset.gpBtn;
-    if (key) state.gamepad.svgBtnMap.set(key, el);
+    if (!key) return;
+    const list = state.gamepad.svgBtnMap.get(key) || [];
+    list.push(el);
+    state.gamepad.svgBtnMap.set(key, list);
   });
 }
 
@@ -2212,6 +2232,91 @@ function renderGamepadGyro(gyro) {
   }
 }
 
+function renderGamepadTouchpad(touchpad, buttons) {
+  const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+  const tp = touchpad || {
+    available: false,
+    clicked: false,
+    finger1: { active: false, x: 0, y: 0 },
+    finger2: { active: false, x: 0, y: 0 },
+  };
+  const f1 = tp.finger1 || { active: false, x: 0, y: 0 };
+  const f2 = tp.finger2 || { active: false, x: 0, y: 0 };
+  const f1Active = Boolean(f1.active);
+  const f2Active = Boolean(f2.active);
+  const f1x = clamp01(f1.x);
+  const f1y = clamp01(f1.y);
+  const f2x = clamp01(f2.x);
+  const f2y = clamp01(f2.y);
+  const isAvailable = Boolean(tp.available);
+  const isClicked = Boolean(tp.clicked || buttons?.touchpad_click);
+
+  const tpGroup = $("gpTouchpadGroup");
+  if (tpGroup) {
+    tpGroup.classList.toggle("is-touched", f1Active || f2Active || isClicked);
+  }
+  const tpSurface = $("gpTouchpadSurface");
+  if (tpSurface) {
+    tpSurface.classList.toggle("is-pressed", isClicked);
+  }
+
+  const updateFingerSvg = (id, active, nx, ny) => {
+    const el = $(id);
+    if (!el) return;
+    el.classList.toggle("is-active", active);
+    if (active) {
+      const px = (GAMEPAD_TOUCH_X + nx * GAMEPAD_TOUCH_W).toFixed(1);
+      const py = (GAMEPAD_TOUCH_Y + ny * GAMEPAD_TOUCH_H).toFixed(1);
+      el.setAttribute("transform", `translate(${px}, ${py})`);
+    }
+  };
+  updateFingerSvg("gpTouchFinger1", f1Active, f1x, f1y);
+  updateFingerSvg("gpTouchFinger2", f2Active, f2x, f2y);
+
+  const readout = $("gpTouchpadReadout");
+  if (readout) {
+    const shouldShow =
+      state.gamepad.skin === "ps" || isAvailable || isClicked || f1Active || f2Active;
+    readout.classList.toggle("hidden", !shouldShow);
+  }
+
+  const dot = $("gpTpDot");
+  if (dot) dot.classList.toggle("is-active", isAvailable || f1Active || f2Active || isClicked);
+
+  const statusPill = $("gpTpStatus");
+  if (statusPill) {
+    statusPill.textContent = isAvailable ? t("gp_tp_active") : t("gp_tp_inactive");
+    statusPill.classList.toggle("is-active", isAvailable);
+  }
+
+  const clickPill = $("gpTpClick");
+  if (clickPill) {
+    clickPill.classList.toggle("is-active", isClicked);
+  }
+
+  const f1Label = t("gp_tp_f1");
+  const f2Label = t("gp_tp_f2");
+  const f1El = $("gpTpFinger1");
+  if (f1El) {
+    f1El.classList.toggle("is-active", f1Active);
+    f1El.textContent = f1Active
+      ? `${f1Label}: X ${f1x.toFixed(2)} · Y ${f1y.toFixed(2)}`
+      : `${f1Label}: —`;
+  }
+  const f2El = $("gpTpFinger2");
+  if (f2El) {
+    f2El.classList.toggle("is-active", f2Active);
+    f2El.textContent = f2Active
+      ? `${f2Label}: X ${f2x.toFixed(2)} · Y ${f2y.toFixed(2)}`
+      : `${f2Label}: —`;
+  }
+
+  const hint = $("gpTpHint");
+  if (hint) {
+    hint.classList.toggle("hidden", isAvailable);
+  }
+}
+
 function renderGamepadTriggersAndButtons(raw, processed) {
   const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
   const clampAxis = (v) => Math.max(-1, Math.min(1, Number(v) || 0));
@@ -2220,37 +2325,33 @@ function renderGamepadTriggersAndButtons(raw, processed) {
   const rawRTNorm = clamp01(raw?.axes?.rt);
   const rawLTPct = Math.round(rawLTNorm * 100);
   const rawRTPct = Math.round(rawRTNorm * 100);
+  const ltW = (rawLTNorm * GAMEPAD_SVG_TRIG_MAX_W).toFixed(1);
+  const rtW = (rawRTNorm * GAMEPAD_SVG_TRIG_MAX_W).toFixed(1);
 
-  const ltFill = $("gpSvgLtFill");
-  const rtFill = $("gpSvgRtFill");
-  if (ltFill) ltFill.setAttribute("width", (rawLTNorm * GAMEPAD_SVG_TRIG_MAX_W).toFixed(1));
-  if (rtFill) rtFill.setAttribute("width", (rawRTNorm * GAMEPAD_SVG_TRIG_MAX_W).toFixed(1));
-
-  if ($("gpSvgLtPct")) $("gpSvgLtPct").textContent = `${rawLTPct}%`;
-  if ($("gpSvgRtPct")) $("gpSvgRtPct").textContent = `${rawRTPct}%`;
+  document.querySelectorAll(".gp-trig-fill-lt").forEach((el) => el.setAttribute("width", ltW));
+  document.querySelectorAll(".gp-trig-fill-rt").forEach((el) => el.setAttribute("width", rtW));
+  document.querySelectorAll(".gp-trig-pct-lt").forEach((el) => {
+    el.textContent = `${rawLTPct}%`;
+  });
+  document.querySelectorAll(".gp-trig-pct-rt").forEach((el) => {
+    el.textContent = `${rawRTPct}%`;
+  });
 
   const lx = clampAxis(raw?.axes?.lx);
   const ly = clampAxis(raw?.axes?.ly);
   const rx = clampAxis(raw?.axes?.rx);
   const ry = clampAxis(raw?.axes?.ry);
 
-  const capL = $("gpSvgStickLCap");
-  if (capL) {
-    const dx = (lx * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1);
-    const dy = (-ly * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1);
-    capL.setAttribute("transform", `translate(${dx}, ${dy})`);
-  }
+  const lTransform = `translate(${(lx * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1)}, ${(-ly * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1)})`;
+  const rTransform = `translate(${(rx * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1)}, ${(-ry * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1)})`;
 
-  const capR = $("gpSvgStickRCap");
-  if (capR) {
-    const dx = (rx * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1);
-    const dy = (-ry * GAMEPAD_SVG_STICK_TRAVEL).toFixed(1);
-    capR.setAttribute("transform", `translate(${dx}, ${dy})`);
-  }
+  document.querySelectorAll(".gp-stick-cap-l").forEach((el) => el.setAttribute("transform", lTransform));
+  document.querySelectorAll(".gp-stick-cap-r").forEach((el) => el.setAttribute("transform", rTransform));
 
   const buttons = processed?.buttons || raw?.buttons || {};
-  state.gamepad.svgBtnMap.forEach((el, key) => {
-    el.classList.toggle("is-pressed", Boolean(buttons[key]));
+  state.gamepad.svgBtnMap.forEach((els, key) => {
+    const pressed = Boolean(buttons[key]);
+    els.forEach((el) => el.classList.toggle("is-pressed", pressed));
   });
 
   renderGamepadPressedStrip(buttons);
@@ -2258,12 +2359,19 @@ function renderGamepadTriggersAndButtons(raw, processed) {
 
 function handleGamepadState(payload) {
   if (!payload) return;
+  const fallbackTp = {
+    available: false,
+    clicked: false,
+    finger1: { active: false, x: 0, y: 0 },
+    finger2: { active: false, x: 0, y: 0 },
+  };
   state.gamepad.lastState = {
     connected: Boolean(payload.connected),
     device: payload.device || null,
     raw: payload.raw || { axes: { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }, buttons: {} },
     processed: payload.processed || { axes: { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }, buttons: {} },
     gyro: payload.gyro || { available: false, pitch: 0, yaw: 0, roll: 0, accel_x: 0, accel_y: 0, accel_z: 0 },
+    touchpad: payload.touchpad || fallbackTp,
   };
 
   if (typeof payload.vigem_installed === "boolean") {
@@ -2292,10 +2400,16 @@ function handleGamepadState(payload) {
     updateCircularityLabels();
   }
 
+  const activeButtons =
+    state.gamepad.lastState.processed?.buttons ||
+    state.gamepad.lastState.raw?.buttons ||
+    {};
+
   syncGamepadTileUI();
   renderGamepadEmulationUI();
   drawGamepadSticksFromState();
   renderGamepadTriggersAndButtons(state.gamepad.lastState.raw, state.gamepad.lastState.processed);
+  renderGamepadTouchpad(state.gamepad.lastState.touchpad, activeButtons);
   renderGamepadGyro(state.gamepad.lastState.gyro);
 }
 
@@ -2322,6 +2436,10 @@ function applyGamepadStatus(status) {
 }
 
 function refreshGamepadI18n() {
+  const activeButtons =
+    state.gamepad.lastState.processed?.buttons ||
+    state.gamepad.lastState.raw?.buttons ||
+    {};
   setGamepadSkin(state.gamepad.skin);
   renderGamepadDeviceSelect();
   renderGamepadEmulationUI();
@@ -2330,6 +2448,7 @@ function refreshGamepadI18n() {
   syncGamepadTileUI();
   drawGamepadSticksFromState();
   renderGamepadTriggersAndButtons(state.gamepad.lastState.raw, state.gamepad.lastState.processed);
+  renderGamepadTouchpad(state.gamepad.lastState.touchpad, activeButtons);
   renderGamepadGyro(state.gamepad.lastState.gyro);
 }
 

@@ -13,7 +13,7 @@ use crate::backends::bloody::{BloodyController, BloodyStatus};
 use crate::backends::gamepad::{
     apply_gyro_to_stick, compute_gyro_mouse_delta, enumerate_gamepads, process_gamepad_state,
     read_gamepad_raw, send_gyro_mouse_delta, set_xinput_rumble, GamepadConfig, GamepadDeviceInfo,
-    GamepadGyro, GamepadLivePacket, GyroSensor,
+    GamepadGyro, GamepadLivePacket, GamepadTouchpad, GyroSensor,
 };
 use crate::backends::motospeed::{
     mode_to_byte as motospeed_mode_to_byte, MotospeedConfig, MotospeedController, MotospeedStatus,
@@ -872,39 +872,54 @@ fn gamepad_worker_loop(
         }
 
         let connected = raw_opt.is_some();
-        let raw = raw_opt.unwrap_or_default();
+        let mut raw = raw_opt.unwrap_or_default();
         let mut processed = process_gamepad_state(&raw, &cfg);
 
-        let gyro_output = if stream_enabled || cfg.gyro_enabled {
-            let sample = gyro_sensor.read();
-            let smoothed = smooth_gyro(&mut smoothed_gyro, sample, cfg.gyro_smoothing);
-            if cfg.gyro_enabled && connected {
-                if cfg.gyro_mode == "mouse" {
-                    let (dx, dy) = compute_gyro_mouse_delta(
-                        &smoothed,
-                        &processed.buttons,
-                        processed.axes.lt,
-                        &cfg,
-                    );
-                    send_gyro_mouse_delta(dx, dy);
-                } else {
-                    let (rx, ry) = apply_gyro_to_stick(
-                        processed.axes.rx,
-                        processed.axes.ry,
-                        &smoothed,
-                        &processed.buttons,
-                        processed.axes.lt,
-                        &cfg,
-                    );
-                    processed.axes.rx = rx;
-                    processed.axes.ry = ry;
+        let need_hid_sensor =
+            stream_enabled || cfg.gyro_enabled || (emulation_active && emulation_target == "ds4");
+        let (gyro_output, mut touchpad) = if need_hid_sensor {
+            let (raw_gyro, tp) = gyro_sensor.read_all();
+            let smoothed = if stream_enabled || cfg.gyro_enabled {
+                let s = smooth_gyro(&mut smoothed_gyro, raw_gyro, cfg.gyro_smoothing);
+                if cfg.gyro_enabled && connected {
+                    if cfg.gyro_mode == "mouse" {
+                        let (dx, dy) = compute_gyro_mouse_delta(
+                            &s,
+                            &processed.buttons,
+                            processed.axes.lt,
+                            &cfg,
+                        );
+                        send_gyro_mouse_delta(dx, dy);
+                    } else {
+                        let (rx, ry) = apply_gyro_to_stick(
+                            processed.axes.rx,
+                            processed.axes.ry,
+                            &s,
+                            &processed.buttons,
+                            processed.axes.lt,
+                            &cfg,
+                        );
+                        processed.axes.rx = rx;
+                        processed.axes.ry = ry;
+                    }
                 }
-            }
-            smoothed
+                s
+            } else {
+                smoothed_gyro = None;
+                GamepadGyro::default()
+            };
+            (smoothed, tp)
         } else {
             smoothed_gyro = None;
-            GamepadGyro::default()
+            (GamepadGyro::default(), GamepadTouchpad::default())
         };
+
+        if touchpad.clicked {
+            raw.buttons.touchpad_click = true;
+            processed.buttons.touchpad_click = true;
+        } else if processed.buttons.touchpad_click {
+            touchpad.clicked = true;
+        }
 
         if emulation_active && connected {
             let submit_err = {
@@ -946,6 +961,7 @@ fn gamepad_worker_loop(
                     emulation_target,
                     vigem_installed: vigem_installed_cached,
                     gyro: gyro_output,
+                    touchpad,
                 };
                 if let Err(e) = app.emit("gamepad-state", &packet) {
                     log::debug!("Failed to emit gamepad-state: {e}");

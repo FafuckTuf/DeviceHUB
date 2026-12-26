@@ -132,7 +132,6 @@ pub const DS4_BUTTON_THUMB_RIGHT: u16 = 1 << 15;
 
 // DS4 special button bitmasks (`b_special`).
 pub const DS4_SPECIAL_BUTTON_PS: u8 = 1 << 0;
-#[allow(dead_code)]
 pub const DS4_SPECIAL_BUTTON_TOUCHPAD: u8 = 1 << 1;
 
 /// Supported virtual controller target types exposed by ViGEmBus.
@@ -420,7 +419,13 @@ pub fn build_ds4_report(state: &GamepadState) -> Ds4Report {
         w_buttons |= DS4_BUTTON_THUMB_RIGHT;
     }
 
-    let b_special = if b.guide { DS4_SPECIAL_BUTTON_PS } else { 0 };
+    let mut b_special = 0u8;
+    if b.guide {
+        b_special |= DS4_SPECIAL_BUTTON_PS;
+    }
+    if b.touchpad_click {
+        b_special |= DS4_SPECIAL_BUTTON_TOUCHPAD;
+    }
 
     Ds4Report {
         b_thumb_lx: axis_to_ds4_u8(a.lx),
@@ -893,6 +898,7 @@ mod tests {
                 dpad_down: false,
                 dpad_left: false,
                 dpad_right: false,
+                touchpad_click: false,
             },
         }
     }
@@ -976,6 +982,7 @@ mod tests {
             dpad_down: true,
             dpad_left: true,
             dpad_right: true,
+            touchpad_click: false,
         };
 
         let report = build_xusb_report(&state);
@@ -1109,6 +1116,7 @@ mod tests {
             dpad_down: false,
             dpad_left: false,
             dpad_right: false,
+            touchpad_click: true,
         };
         let report = build_ds4_report(&state);
         assert_eq!(
@@ -1125,6 +1133,17 @@ mod tests {
                 | DS4_BUTTON_THUMB_LEFT
                 | DS4_BUTTON_THUMB_RIGHT
         );
-        assert_eq!(report.b_special, DS4_SPECIAL_BUTTON_PS);
+        assert_eq!(
+            report.b_special,
+            DS4_SPECIAL_BUTTON_PS | DS4_SPECIAL_BUTTON_TOUCHPAD
+        );
+    }
+
+    #[test]
+    fn ds4_touchpad_click_alone_sets_special_bit() {
+        let mut state = neutral_state();
+        state.buttons.touchpad_click = true;
+        let report = build_ds4_report(&state);
+        assert_eq!(report.b_special, DS4_SPECIAL_BUTTON_TOUCHPAD);
     }
 }

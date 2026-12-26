@@ -164,6 +164,8 @@ pub struct GamepadButtons {
     pub dpad_down: bool,
     pub dpad_left: bool,
     pub dpad_right: bool,
+    #[serde(default)]
+    pub touchpad_click: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -196,6 +198,25 @@ pub struct GamepadGyro {
     pub accel_z: f32,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct TouchFinger {
+    pub active: bool,
+    /// Normalized `0.0..=1.0` left-to-right across the touchpad.
+    pub x: f32,
+    /// Normalized `0.0..=1.0` top-to-bottom across the touchpad.
+    pub y: f32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct GamepadTouchpad {
+    pub available: bool,
+    pub clicked: bool,
+    pub finger1: TouchFinger,
+    pub finger2: TouchFinger,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GamepadLivePacket {
@@ -207,6 +228,8 @@ pub struct GamepadLivePacket {
     pub emulation_target: String,
     pub vigem_installed: bool,
     pub gyro: GamepadGyro,
+    #[serde(default)]
+    pub touchpad: GamepadTouchpad,
 }
 
 impl Default for GamepadLivePacket {
@@ -220,6 +243,7 @@ impl Default for GamepadLivePacket {
             emulation_target: "off".into(),
             vigem_installed: false,
             gyro: GamepadGyro::default(),
+            touchpad: GamepadTouchpad::default(),
         }
     }
 }
@@ -494,9 +518,9 @@ fn decode_winmm_state(sample: &WinmmRawSample, preset: &str) -> GamepadState {
         (false, false, false, false)
     };
 
-    let (a, b, x, y) = match preset {
-        "ps_dinput" | "playstation" => (btn(1), btn(2), btn(0), btn(3)),
-        _ => (btn(0), btn(1), btn(2), btn(3)),
+    let (a, b, x, y, touchpad_click) = match preset {
+        "ps_dinput" | "playstation" => (btn(1), btn(2), btn(0), btn(3), btn(13)),
+        _ => (btn(0), btn(1), btn(2), btn(3), false),
     };
 
     let lt = if btn(6) { 1.0 } else { 0.0 };
@@ -527,6 +551,7 @@ fn decode_winmm_state(sample: &WinmmRawSample, preset: &str) -> GamepadState {
             dpad_down,
             dpad_left,
             dpad_right,
+            touchpad_click,
         },
     }
 }
@@ -677,6 +702,7 @@ pub fn read_gamepad_raw(device: &GamepadDeviceInfo, dinput_preset: &str) -> Opti
                     dpad_down: btn.contains(XINPUT_GAMEPAD_DPAD_DOWN),
                     dpad_left: btn.contains(XINPUT_GAMEPAD_DPAD_LEFT),
                     dpad_right: btn.contains(XINPUT_GAMEPAD_DPAD_RIGHT),
+                    touchpad_click: false,
                 },
             })
         }
@@ -826,13 +852,55 @@ fn parse_imu_report(kind: ImuDeviceKind, report: &[u8]) -> Option<GamepadGyro> {
     })
 }
 
-/// Non-blocking USB HID gyroscope/accelerometer reader for DualShock 4, DualSense, and Switch Pro.
+fn decode_sony_touch_finger(bytes: &[u8], max_x: f32, max_y: f32) -> TouchFinger {
+    if bytes.len() < 4 {
+        return TouchFinger::default();
+    }
+    let active = (bytes[0] & 0x80) == 0;
+    let raw_x = u16::from(bytes[1]) | (u16::from(bytes[2] & 0x0F) << 8);
+    let raw_y = u16::from(bytes[2] >> 4) | (u16::from(bytes[3]) << 4);
+    let x = (f32::from(raw_x) / max_x).clamp(0.0, 1.0);
+    let y = (f32::from(raw_y) / max_y).clamp(0.0, 1.0);
+    TouchFinger { active, x, y }
+}
+
+fn parse_touchpad_report(kind: ImuDeviceKind, report: &[u8]) -> Option<GamepadTouchpad> {
+    match kind {
+        ImuDeviceKind::DualShock4 => {
+            if report.len() < 43 || report[0] != 0x01 {
+                return None;
+            }
+            Some(GamepadTouchpad {
+                available: true,
+                clicked: (report[7] & 0x02) != 0,
+                finger1: decode_sony_touch_finger(&report[35..39], 1919.0, 941.0),
+                finger2: decode_sony_touch_finger(&report[39..43], 1919.0, 941.0),
+            })
+        }
+        ImuDeviceKind::DualSense => {
+            if report.len() < 41 || report[0] != 0x01 {
+                return None;
+            }
+            Some(GamepadTouchpad {
+                available: true,
+                clicked: (report[10] & 0x02) != 0,
+                finger1: decode_sony_touch_finger(&report[33..37], 1919.0, 1079.0),
+                finger2: decode_sony_touch_finger(&report[37..41], 1919.0, 1079.0),
+            })
+        }
+        ImuDeviceKind::SwitchPro => Some(GamepadTouchpad::default()),
+    }
+}
+
+/// Non-blocking USB HID gyroscope/accelerometer and Sony touchpad reader
+/// for DualShock 4, DualSense, and Switch Pro.
 pub struct GyroSensor {
     device: Option<hidapi::HidDevice>,
     kind: Option<ImuDeviceKind>,
     bias: (f32, f32, f32),
     last_raw: (f32, f32, f32),
     last_gyro: GamepadGyro,
+    last_touchpad: GamepadTouchpad,
     last_scan: Option<Instant>,
 }
 
@@ -850,6 +918,7 @@ impl GyroSensor {
             bias: (0.0, 0.0, 0.0),
             last_raw: (0.0, 0.0, 0.0),
             last_gyro: GamepadGyro::default(),
+            last_touchpad: GamepadTouchpad::default(),
             last_scan: None,
         }
     }
@@ -881,6 +950,7 @@ impl GyroSensor {
                 self.bias = (0.0, 0.0, 0.0);
                 self.last_raw = (0.0, 0.0, 0.0);
                 self.last_gyro = GamepadGyro::default();
+                self.last_touchpad = GamepadTouchpad::default();
                 break;
             }
         }
@@ -921,6 +991,7 @@ impl GyroSensor {
                     self.device = None;
                     self.kind = None;
                     self.last_gyro = GamepadGyro::default();
+                    self.last_touchpad = GamepadTouchpad::default();
                     return;
                 }
             }
@@ -935,39 +1006,53 @@ impl GyroSensor {
         }
     }
 
-    /// Non-blocking IMU read (`read_timeout(0)`), draining stale packets for minimal latency.
-    pub fn read(&mut self) -> GamepadGyro {
+    /// Non-blocking IMU + touchpad read (`read_timeout(0)`), draining stale packets for minimal latency.
+    pub fn read_all(&mut self) -> (GamepadGyro, GamepadTouchpad) {
         self.ensure_connected();
         let (Some(dev), Some(kind)) = (self.device.as_ref(), self.kind) else {
-            return GamepadGyro::default();
+            return (GamepadGyro::default(), GamepadTouchpad::default());
         };
 
         let mut buf = [0u8; 64];
-        let mut newest: Option<GamepadGyro> = None;
+        let mut newest_gyro: Option<GamepadGyro> = None;
+        let mut newest_touchpad: Option<GamepadTouchpad> = None;
 
         for _ in 0..8 {
             match dev.read_timeout(&mut buf, 0) {
                 Ok(0) => break,
                 Ok(n) => {
-                    if let Some(parsed) = parse_imu_report(kind, &buf[..n]) {
-                        newest = Some(parsed);
+                    let slice = &buf[..n];
+                    if let Some(parsed) = parse_imu_report(kind, slice) {
+                        newest_gyro = Some(parsed);
+                    }
+                    if let Some(parsed_tp) = parse_touchpad_report(kind, slice) {
+                        newest_touchpad = Some(parsed_tp);
                     }
                 }
                 Err(_) => {
                     self.device = None;
                     self.kind = None;
                     self.last_gyro = GamepadGyro::default();
-                    return GamepadGyro::default();
+                    self.last_touchpad = GamepadTouchpad::default();
+                    return (GamepadGyro::default(), GamepadTouchpad::default());
                 }
             }
         }
 
-        if let Some(raw) = newest {
+        if let Some(raw) = newest_gyro {
             self.last_raw = (raw.pitch, raw.yaw, raw.roll);
             self.last_gyro = self.apply_bias(raw);
         }
+        if let Some(tp) = newest_touchpad {
+            self.last_touchpad = tp;
+        }
 
-        self.last_gyro
+        (self.last_gyro, self.last_touchpad)
+    }
+
+    /// Non-blocking IMU read (`read_timeout(0)`), draining stale packets for minimal latency.
+    pub fn read(&mut self) -> GamepadGyro {
+        self.read_all().0
     }
 }
 
@@ -1491,6 +1576,136 @@ mod tests {
         assert_eq!(
             compute_gyro_mouse_delta(&unavail, &btns, 1.0, &roll_cfg),
             (0, 0)
+        );
+    }
+
+    fn encode_sony_touch_finger(active: bool, raw_x: u16, raw_y: u16) -> [u8; 4] {
+        let b0 = if active { 0x01 } else { 0x81 };
+        let b1 = (raw_x & 0xFF) as u8;
+        let b2 = (((raw_x >> 8) & 0x0F) as u8) | (((raw_y & 0x0F) as u8) << 4);
+        let b3 = ((raw_y >> 4) & 0xFF) as u8;
+        [b0, b1, b2, b3]
+    }
+
+    #[test]
+    fn decode_sony_touch_finger_handles_active_inactive_and_short() {
+        let short = decode_sony_touch_finger(&[0x00, 0x10, 0x20], 1919.0, 941.0);
+        assert_eq!(short, TouchFinger::default());
+
+        let active_bytes = encode_sony_touch_finger(true, 1919, 941);
+        let f1 = decode_sony_touch_finger(&active_bytes, 1919.0, 941.0);
+        assert!(f1.active);
+        assert!(approx_eq(f1.x, 1.0, 1e-4));
+        assert!(approx_eq(f1.y, 1.0, 1e-4));
+
+        let mid_bytes = encode_sony_touch_finger(false, 960, 470);
+        let f2 = decode_sony_touch_finger(&mid_bytes, 1919.0, 941.0);
+        assert!(!f2.active);
+        assert!(approx_eq(f2.x, 960.0 / 1919.0, 1e-4));
+        assert!(approx_eq(f2.y, 470.0 / 941.0, 1e-4));
+    }
+
+    #[test]
+    fn parse_ds4_dualsense_and_switch_pro_touchpad_reports() {
+        // DS4 USB report 0x01: clicked at buf[7] & 0x02, fingers at 35..39 and 39..43
+        let mut ds4 = [0u8; 64];
+        ds4[0] = 0x01;
+        ds4[7] = 0x02;
+        ds4[35..39].copy_from_slice(&encode_sony_touch_finger(true, 0, 941));
+        ds4[39..43].copy_from_slice(&encode_sony_touch_finger(false, 1919, 0));
+
+        let tp_ds4 = parse_touchpad_report(ImuDeviceKind::DualShock4, &ds4).unwrap();
+        assert!(tp_ds4.available);
+        assert!(tp_ds4.clicked);
+        assert!(tp_ds4.finger1.active);
+        assert!(approx_eq(tp_ds4.finger1.x, 0.0, 1e-4));
+        assert!(approx_eq(tp_ds4.finger1.y, 1.0, 1e-4));
+        assert!(!tp_ds4.finger2.active);
+        assert!(approx_eq(tp_ds4.finger2.x, 1.0, 1e-4));
+        assert!(approx_eq(tp_ds4.finger2.y, 0.0, 1e-4));
+
+        // DS4 unclicked + short/wrong report id rejected
+        ds4[7] = 0x00;
+        let tp_ds4_unclicked = parse_touchpad_report(ImuDeviceKind::DualShock4, &ds4).unwrap();
+        assert!(!tp_ds4_unclicked.clicked);
+        assert!(parse_touchpad_report(ImuDeviceKind::DualShock4, &[0x01; 42]).is_none());
+        assert!(parse_touchpad_report(ImuDeviceKind::DualShock4, &[0x02; 64]).is_none());
+
+        // DualSense USB report 0x01: clicked at buf[10] & 0x02, fingers at 33..37 and 37..41
+        let mut ds5 = [0u8; 64];
+        ds5[0] = 0x01;
+        ds5[10] = 0x02;
+        ds5[33..37].copy_from_slice(&encode_sony_touch_finger(true, 960, 540));
+        ds5[37..41].copy_from_slice(&encode_sony_touch_finger(true, 1919, 1079));
+
+        let tp_ds5 = parse_touchpad_report(ImuDeviceKind::DualSense, &ds5).unwrap();
+        assert!(tp_ds5.available);
+        assert!(tp_ds5.clicked);
+        assert!(tp_ds5.finger1.active);
+        assert!(approx_eq(tp_ds5.finger1.x, 960.0 / 1919.0, 1e-4));
+        assert!(approx_eq(tp_ds5.finger1.y, 540.0 / 1079.0, 1e-4));
+        assert!(tp_ds5.finger2.active);
+        assert!(approx_eq(tp_ds5.finger2.x, 1.0, 1e-4));
+        assert!(approx_eq(tp_ds5.finger2.y, 1.0, 1e-4));
+        assert!(parse_touchpad_report(ImuDeviceKind::DualSense, &[0x01; 40]).is_none());
+
+        // Switch Pro has no touchpad
+        let tp_pro = parse_touchpad_report(ImuDeviceKind::SwitchPro, &[0x30; 64]).unwrap();
+        assert!(!tp_pro.available);
+        assert!(!tp_pro.clicked);
+    }
+
+    #[test]
+    fn winmm_ps_preset_maps_touchpad_click_bit_13() {
+        let mut sample = WinmmRawSample {
+            x: 32_768,
+            y: 32_768,
+            z: 32_768,
+            r: 32_768,
+            u: 32_768,
+            v: 32_768,
+            x_min: 0,
+            x_max: 65_535,
+            y_min: 0,
+            y_max: 65_535,
+            z_min: 0,
+            z_max: 65_535,
+            r_min: 0,
+            r_max: 65_535,
+            u_min: 0,
+            u_max: 65_535,
+            v_min: 0,
+            v_max: 65_535,
+            has_z: true,
+            has_r: true,
+            has_u: false,
+            has_v: false,
+            has_pov: false,
+            buttons: 1 << 13,
+            pov: 65_535,
+        };
+
+        assert!(
+            decode_winmm_state(&sample, "ps_dinput")
+                .buttons
+                .touchpad_click
+        );
+        assert!(
+            decode_winmm_state(&sample, "playstation")
+                .buttons
+                .touchpad_click
+        );
+        assert!(
+            !decode_winmm_state(&sample, "generic")
+                .buttons
+                .touchpad_click
+        );
+
+        sample.buttons = 0;
+        assert!(
+            !decode_winmm_state(&sample, "ps_dinput")
+                .buttons
+                .touchpad_click
         );
     }
 }
