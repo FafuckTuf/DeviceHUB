@@ -18,7 +18,7 @@ use crate::backends::system::APP_VERSION;
 use crate::battery_history::{BatteryDeviceKind, BatteryHistoryStore, TaskbarBatteryItem};
 use crate::commands::{
     apply_keyboard_config, lock_unpoisoned, AppState, BatterySummary, DualEffectEngine,
-    HotkeyStatus,
+    GamepadRuntime, HotkeyStatus,
 };
 use crate::config::{AppConfig, ConfigSaver};
 use crate::taskbar_widget::{StripBackground, TaskbarWidgetHandle};
@@ -630,6 +630,7 @@ pub fn run() {
 
     let config_saver = ConfigSaver::start();
     let dual_engine = DualEffectEngine::start();
+    let gamepad_runtime = GamepadRuntime::start(loaded_cfg.gamepad.clone());
     if loaded_cfg.restore_on_startup {
         if let Err(e) = apply_keyboard_config(&dual_engine, &loaded_cfg.keyboard) {
             log::warn!("Failed to restore keyboard config on startup: {e}");
@@ -643,6 +644,7 @@ pub fn run() {
             config: Mutex::new(loaded_cfg),
             config_saver,
             dual_engine,
+            gamepad_runtime,
             keyboard_apply_lock: Arc::new(Mutex::new(())),
             battery_summary: Arc::clone(&battery_summary),
             last_update_check: Mutex::new(None),
@@ -683,6 +685,10 @@ pub fn run() {
                 .build(),
         )
         .setup(move |app| {
+            app.state::<AppState>()
+                .gamepad_runtime
+                .attach_app_handle(app.handle().clone());
+
             // C6 + B2: Start silently in the tray when launched with --minimized
             if start_minimized {
                 if let Some(window) = app.get_webview_window("main") {
@@ -1173,6 +1179,13 @@ pub fn run() {
             commands::scan_connected_peripherals,
             commands::scan_native_rgb_devices,
             commands::apply_native_rgb,
+            commands::get_gamepad_status,
+            commands::set_gamepad_stream_enabled,
+            commands::apply_gamepad_config,
+            commands::set_gamepad_emulation,
+            commands::trigger_gamepad_rumble,
+            commands::calibrate_gamepad_gyro,
+            commands::open_vigem_download_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DeviceHUB");
@@ -1183,6 +1196,7 @@ pub fn run() {
             app_handle.state::<AppState>().flush_config();
         }
         RunEvent::Exit => {
+            app_handle.state::<AppState>().gamepad_runtime.shutdown();
             if let Some(runtime) = app_handle.try_state::<TaskbarStripRuntime>() {
                 runtime.widget.shutdown();
             }

@@ -1086,6 +1086,32 @@ pub fn open_url_in_browser(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens the official Nefarius ViGEmBus releases page in the default browser without shell interpolation.
+pub fn open_vigem_releases_url() -> Result<(), String> {
+    let url = crate::backends::vigem::VIGEM_RELEASES_URL;
+    #[cfg(windows)]
+    {
+        Command::new(windows_powershell_path())
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                "Start-Process -FilePath $env:LH_OPEN_URL",
+            ])
+            .env("LH_OPEN_URL", url)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = url;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

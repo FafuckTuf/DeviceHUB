@@ -48,6 +48,59 @@ const NATIVE_RGB_MODE_KEYS = new Map([
   ["off", "native_rgb_mode_off"],
 ]);
 
+const GAMEPAD_CIRC_SECTORS = 36;
+const GAMEPAD_GYRO_BAR_MAX_DPS = 250;
+
+const DEFAULT_GAMEPAD_CONFIG = {
+  inner_deadzone_l: 8,
+  inner_deadzone_r: 8,
+  outer_deadzone_l: 98,
+  outer_deadzone_r: 98,
+  anti_deadzone_l: 0,
+  anti_deadzone_r: 0,
+  curve_l: "linear",
+  curve_r: "linear",
+  curve_gamma_l: 1.0,
+  curve_gamma_r: 1.0,
+  invert_ly: false,
+  invert_ry: false,
+  trigger_deadzone: 5,
+  trigger_hair: 95,
+  rumble_scale: 100,
+  dinput_preset: "generic",
+  swap_ab_xy: false,
+  swap_triggers_bumpers: false,
+  emulation_target: "off",
+  selected_source_id: null,
+  gyro_enabled: false,
+  gyro_mode: "right_stick",
+  gyro_activation: "lt",
+  gyro_sensitivity: 1.5,
+  gyro_deadzone: 1.5,
+  gyro_smoothing: 25,
+  gyro_invert_x: false,
+  gyro_invert_y: false,
+  gyro_yaw_axis: "yaw",
+};
+
+const GAMEPAD_BUTTONS = [
+  ["a", "gp_btn_a"],
+  ["b", "gp_btn_b"],
+  ["x", "gp_btn_x"],
+  ["y", "gp_btn_y"],
+  ["lb", "gp_btn_lb"],
+  ["rb", "gp_btn_rb"],
+  ["back", "gp_btn_back"],
+  ["start", "gp_btn_start"],
+  ["guide", "gp_btn_guide"],
+  ["l3", "gp_btn_l3"],
+  ["r3", "gp_btn_r3"],
+  ["dpad_up", "gp_btn_dpad_up"],
+  ["dpad_down", "gp_btn_dpad_down"],
+  ["dpad_left", "gp_btn_dpad_left"],
+  ["dpad_right", "gp_btn_dpad_right"],
+];
+
 const i18nCache = new Map();
 let activeLang = "en";
 let activeDict = FALLBACK_I18N;
@@ -157,6 +210,7 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     }
     updateMouseSliderLabels();
     updateWinMouseLabels();
+    refreshGamepadI18n();
   }
 }
 
@@ -213,6 +267,29 @@ const state = {
   latestReleaseUrl: "https://github.com/FafuckTuf/DeviceHUB/releases",
   latestDownloadUrl: null,
   openrgb: { host: "127.0.0.1", port: 6742, connected: false, devices: [] },
+  gamepad: {
+    devices: [],
+    config: { ...DEFAULT_GAMEPAD_CONFIG },
+    vigem_installed: false,
+    emulation_active: false,
+    emulation_target: "off",
+    emulation_error: null,
+    streamEnabled: false,
+    loadedOnce: false,
+    lastState: {
+      connected: false,
+      device: null,
+      raw: { axes: { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }, buttons: {} },
+      processed: { axes: { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }, buttons: {} },
+      gyro: { available: false, pitch: 0, yaw: 0, roll: 0, accel_x: 0, accel_y: 0, accel_z: 0 },
+    },
+    circActive: false,
+    circSectorsL: new Float32Array(GAMEPAD_CIRC_SECTORS),
+    circSectorsR: new Float32Array(GAMEPAD_CIRC_SECTORS),
+    circVisitedL: new Uint8Array(GAMEPAD_CIRC_SECTORS),
+    circVisitedR: new Uint8Array(GAMEPAD_CIRC_SECTORS),
+    buttonChipMap: new Map(),
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -549,6 +626,8 @@ function setActiveTab(target, options = {}) {
     btn.focus();
   }
 
+  syncGamepadStream();
+
   if (options.skipLoad) return;
 
   // Parallelize independent tab loads to avoid waterfalls
@@ -565,6 +644,8 @@ function setActiveTab(target, options = {}) {
     loadBloodyStatus();
   } else if (target === "audio") {
     Promise.allSettled([loadAudioDevices(), refreshHeadsetBatterySilent()]);
+  } else if (target === "gamepad") {
+    loadGamepadStatus();
   } else if (target === "devices") {
     loadDevicesTab();
   } else if (target === "settings") {
@@ -1460,6 +1541,831 @@ document.querySelectorAll("#bloodyBrightGroup button").forEach((btn) => {
     }
   });
 });
+
+// --- Gamepad Tester, Circularity, Deadzone/Curve Tuning, Gyroscope & Emulator ---
+function getGamepadAccentColor() {
+  const val = getComputedStyle(document.body).getPropertyValue("--accent").trim();
+  return val || "#ff6400";
+}
+
+function getGamepadEmulationLabel(target) {
+  if (target === "x360") return t("gp_emu_x360");
+  if (target === "ds4") return t("gp_emu_ds4");
+  return t("gp_emu_off");
+}
+
+function syncGamepadStream() {
+  const shouldStream = state.activeTab === "gamepad" && isAppVisible();
+  if (shouldStream === state.gamepad.streamEnabled) return;
+  state.gamepad.streamEnabled = shouldStream;
+  invoke("set_gamepad_stream_enabled", { enabled: shouldStream }).catch(() => {});
+}
+
+function buildGamepadButtonsGrid() {
+  const grid = $("gpButtonsGrid");
+  if (!grid) return;
+  state.gamepad.buttonChipMap.clear();
+  const frag = document.createDocumentFragment();
+  GAMEPAD_BUTTONS.forEach(([key, i18nKey]) => {
+    const chip = document.createElement("span");
+    chip.className = "gp-btn-chip";
+    chip.dataset.btnKey = key;
+    chip.textContent = t(i18nKey);
+    state.gamepad.buttonChipMap.set(key, chip);
+    frag.appendChild(chip);
+  });
+  grid.replaceChildren(frag);
+}
+
+function syncGamepadTileUI() {
+  const dot = $("dotGamepad");
+  const sub = $("lblGamepadTileSub");
+  const badge = $("badgeGamepad");
+  const backendTag = $("gpBackendTag");
+  if (!dot || !sub || !badge) return;
+
+  const devices = state.gamepad.devices || [];
+  const connected = devices.length > 0 || Boolean(state.gamepad.lastState?.connected);
+  const selectedId = state.gamepad.config.selected_source_id;
+  const activeDev =
+    devices.find((d) => d.id === selectedId) ||
+    devices[0] ||
+    state.gamepad.lastState?.device ||
+    null;
+
+  dot.classList.toggle("online", connected);
+  dot.classList.toggle("native", !connected);
+
+  if (state.gamepad.emulation_active && state.gamepad.emulation_target !== "off") {
+    const shortTarget = state.gamepad.emulation_target === "x360" ? "X360" : "DS4";
+    sub.textContent = t("gp_tile_sub_emu", { target: shortTarget });
+  } else if (devices.length > 1) {
+    sub.textContent = t("gp_tile_sub_count", { count: devices.length });
+  } else if (connected) {
+    sub.textContent = t("gp_tile_sub_connected");
+  } else {
+    sub.textContent = t("gp_tile_sub_ready");
+  }
+
+  if (connected && activeDev) {
+    const backend = String(activeDev.backend || "HID").toUpperCase();
+    badge.textContent = t("gp_connected", { backend });
+    badge.classList.add("online");
+    if (backendTag) {
+      let tagText = backend;
+      if (activeDev.vid != null && activeDev.pid != null) {
+        const vidHex = Number(activeDev.vid).toString(16).toUpperCase().padStart(4, "0");
+        const pidHex = Number(activeDev.pid).toString(16).toUpperCase().padStart(4, "0");
+        tagText = `${backend} · ${vidHex}:${pidHex}`;
+      }
+      backendTag.textContent = tagText;
+      backendTag.classList.remove("hidden");
+    }
+  } else {
+    badge.textContent = t("gp_waiting");
+    badge.classList.remove("online");
+    if (backendTag) backendTag.classList.add("hidden");
+  }
+
+  const rumbleHint = $("gpRumbleUnsupported");
+  if (rumbleHint) {
+    rumbleHint.classList.toggle("hidden", !activeDev || activeDev.supports_rumble !== false);
+  }
+}
+
+function renderGamepadDeviceSelect() {
+  const sel = $("gpDeviceSelect");
+  if (!sel) return;
+  const devices = state.gamepad.devices || [];
+  const frag = document.createDocumentFragment();
+
+  if (!devices.length) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = t("gp_device_none");
+    frag.appendChild(opt);
+    sel.replaceChildren(frag);
+    sel.value = "";
+    sel.disabled = true;
+    return;
+  }
+
+  sel.disabled = false;
+  devices.forEach((dev) => {
+    const opt = document.createElement("option");
+    opt.value = dev.id;
+    const backend = String(dev.backend || "").toUpperCase();
+    opt.textContent = backend ? `${dev.name} [${backend}]` : dev.name;
+    frag.appendChild(opt);
+  });
+  sel.replaceChildren(frag);
+
+  const wanted = state.gamepad.config.selected_source_id;
+  if (wanted && devices.some((d) => d.id === wanted)) {
+    sel.value = wanted;
+  } else {
+    sel.value = devices[0].id;
+    state.gamepad.config.selected_source_id = devices[0].id;
+  }
+}
+
+function renderGamepadEmulationUI() {
+  const target = state.gamepad.emulation_target || state.gamepad.config.emulation_target || "off";
+  setActiveInGroup("gpEmulationGroup", target);
+
+  const vigemInstalled = Boolean(state.gamepad.vigem_installed);
+  const banner = $("gpVigemBanner");
+  const readyPill = $("gpVigemReadyPill");
+  if (banner) banner.classList.toggle("hidden", vigemInstalled);
+  if (readyPill) readyPill.classList.toggle("hidden", !vigemInstalled);
+
+  const pill = $("gpEmuStatusPill");
+  const errEl = $("gpEmuError");
+  const emuErr = state.gamepad.emulation_error;
+
+  if (errEl) {
+    if (emuErr) {
+      errEl.textContent = t("gp_emu_status_error", { err: emuErr });
+      errEl.classList.remove("hidden");
+    } else {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+  }
+
+  if (pill) {
+    pill.classList.remove("is-active", "is-error");
+    if (emuErr) {
+      pill.textContent = t("gp_emu_status_error", { err: String(emuErr).slice(0, 48) });
+      pill.classList.add("is-error");
+    } else if (state.gamepad.emulation_active && target !== "off") {
+      pill.textContent = t("gp_emu_status_active", { target: getGamepadEmulationLabel(target) });
+      pill.classList.add("is-active");
+    } else {
+      pill.textContent = t("gp_emu_status_off");
+    }
+  }
+}
+
+function updateGamepadConfigLabels() {
+  const cfg = state.gamepad.config;
+  const setText = (id, text) => {
+    const el = $(id);
+    if (el) el.textContent = text;
+  };
+  setText("lblGpInnerDzL", `${Math.round(cfg.inner_deadzone_l)}%`);
+  setText("lblGpOuterDzL", `${Math.round(cfg.outer_deadzone_l)}%`);
+  setText("lblGpAntiDzL", `${Math.round(cfg.anti_deadzone_l)}%`);
+  setText("lblGpCurveGammaL", Number(cfg.curve_gamma_l).toFixed(2));
+  setText("lblGpInnerDzR", `${Math.round(cfg.inner_deadzone_r)}%`);
+  setText("lblGpOuterDzR", `${Math.round(cfg.outer_deadzone_r)}%`);
+  setText("lblGpAntiDzR", `${Math.round(cfg.anti_deadzone_r)}%`);
+  setText("lblGpCurveGammaR", Number(cfg.curve_gamma_r).toFixed(2));
+  setText("lblGpTriggerDz", `${Math.round(cfg.trigger_deadzone)}%`);
+  setText("lblGpTriggerHair", `${Math.round(cfg.trigger_hair)}%`);
+  setText("lblGpRumbleScale", `${Math.round(cfg.rumble_scale)}%`);
+
+  const dpsUnit = t("gp_gyro_unit_dps");
+  setText("lblGpGyroSens", `${Number(cfg.gyro_sensitivity).toFixed(1)}x`);
+  setText("lblGpGyroDeadzone", `${Number(cfg.gyro_deadzone).toFixed(1)} ${dpsUnit}`);
+  setText("lblGpGyroSmoothing", `${Math.round(cfg.gyro_smoothing)}%`);
+
+  const wrapL = $("gpGammaWrapL");
+  const gammaL = $("gpCurveGammaL");
+  const isCustomL = cfg.curve_l === "custom";
+  if (wrapL) wrapL.classList.toggle("gp-gamma-disabled", !isCustomL);
+  if (gammaL) gammaL.disabled = !isCustomL;
+
+  const wrapR = $("gpGammaWrapR");
+  const gammaR = $("gpCurveGammaR");
+  const isCustomR = cfg.curve_r === "custom";
+  if (wrapR) wrapR.classList.toggle("gp-gamma-disabled", !isCustomR);
+  if (gammaR) gammaR.disabled = !isCustomR;
+}
+
+function writeGamepadConfigToUI(cfg) {
+  const merged = { ...DEFAULT_GAMEPAD_CONFIG, ...(cfg || {}) };
+  state.gamepad.config = merged;
+
+  const setVal = (id, v) => {
+    const el = $(id);
+    if (el) el.value = String(v);
+  };
+  const setChk = (id, v) => {
+    const el = $(id);
+    if (el) el.checked = Boolean(v);
+  };
+
+  setVal("gpInnerDzL", merged.inner_deadzone_l);
+  setVal("gpOuterDzL", merged.outer_deadzone_l);
+  setVal("gpAntiDzL", merged.anti_deadzone_l);
+  setVal("gpCurveL", merged.curve_l);
+  setVal("gpCurveGammaL", merged.curve_gamma_l);
+  setChk("gpInvertLY", merged.invert_ly);
+
+  setVal("gpInnerDzR", merged.inner_deadzone_r);
+  setVal("gpOuterDzR", merged.outer_deadzone_r);
+  setVal("gpAntiDzR", merged.anti_deadzone_r);
+  setVal("gpCurveR", merged.curve_r);
+  setVal("gpCurveGammaR", merged.curve_gamma_r);
+  setChk("gpInvertRY", merged.invert_ry);
+
+  setVal("gpTriggerDz", merged.trigger_deadzone);
+  setVal("gpTriggerHair", merged.trigger_hair);
+  setVal("gpRumbleScale", merged.rumble_scale);
+
+  setVal("gpDinputPreset", merged.dinput_preset);
+  setChk("gpSwapAbXy", merged.swap_ab_xy);
+  setChk("gpSwapTriggersBumpers", merged.swap_triggers_bumpers);
+
+  setChk("gpGyroEnabled", merged.gyro_enabled);
+  setVal("gpGyroMode", merged.gyro_mode);
+  setVal("gpGyroActivation", merged.gyro_activation);
+  setVal("gpGyroYawAxis", merged.gyro_yaw_axis);
+  setVal("gpGyroSens", merged.gyro_sensitivity);
+  setVal("gpGyroDeadzone", merged.gyro_deadzone);
+  setVal("gpGyroSmoothing", merged.gyro_smoothing);
+  setChk("gpGyroInvertX", merged.gyro_invert_x);
+  setChk("gpGyroInvertY", merged.gyro_invert_y);
+
+  updateGamepadConfigLabels();
+  drawGamepadSticksFromState();
+}
+
+function readGamepadConfigFromUI() {
+  const numVal = (id, fallback) => {
+    const el = $(id);
+    if (!el) return fallback;
+    const n = Number(el.value);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const intVal = (id, fallback) => Math.round(numVal(id, fallback));
+  const strVal = (id, fallback) => {
+    const el = $(id);
+    return el && el.value ? el.value : fallback;
+  };
+  const chkVal = (id, fallback) => {
+    const el = $(id);
+    return el ? Boolean(el.checked) : fallback;
+  };
+
+  const selectedSource = $("gpDeviceSelect")?.value || null;
+  const current = state.gamepad.config;
+
+  return {
+    inner_deadzone_l: intVal("gpInnerDzL", current.inner_deadzone_l),
+    inner_deadzone_r: intVal("gpInnerDzR", current.inner_deadzone_r),
+    outer_deadzone_l: intVal("gpOuterDzL", current.outer_deadzone_l),
+    outer_deadzone_r: intVal("gpOuterDzR", current.outer_deadzone_r),
+    anti_deadzone_l: intVal("gpAntiDzL", current.anti_deadzone_l),
+    anti_deadzone_r: intVal("gpAntiDzR", current.anti_deadzone_r),
+    curve_l: strVal("gpCurveL", current.curve_l),
+    curve_r: strVal("gpCurveR", current.curve_r),
+    curve_gamma_l: numVal("gpCurveGammaL", current.curve_gamma_l),
+    curve_gamma_r: numVal("gpCurveGammaR", current.curve_gamma_r),
+    invert_ly: chkVal("gpInvertLY", current.invert_ly),
+    invert_ry: chkVal("gpInvertRY", current.invert_ry),
+    trigger_deadzone: intVal("gpTriggerDz", current.trigger_deadzone),
+    trigger_hair: intVal("gpTriggerHair", current.trigger_hair),
+    rumble_scale: intVal("gpRumbleScale", current.rumble_scale),
+    dinput_preset: strVal("gpDinputPreset", current.dinput_preset),
+    swap_ab_xy: chkVal("gpSwapAbXy", current.swap_ab_xy),
+    swap_triggers_bumpers: chkVal("gpSwapTriggersBumpers", current.swap_triggers_bumpers),
+    emulation_target: state.gamepad.emulation_target || current.emulation_target || "off",
+    selected_source_id: selectedSource,
+    gyro_enabled: chkVal("gpGyroEnabled", current.gyro_enabled),
+    gyro_mode: strVal("gpGyroMode", current.gyro_mode),
+    gyro_activation: strVal("gpGyroActivation", current.gyro_activation),
+    gyro_sensitivity: numVal("gpGyroSens", current.gyro_sensitivity),
+    gyro_deadzone: numVal("gpGyroDeadzone", current.gyro_deadzone),
+    gyro_smoothing: intVal("gpGyroSmoothing", current.gyro_smoothing),
+    gyro_invert_x: chkVal("gpGyroInvertX", current.gyro_invert_x),
+    gyro_invert_y: chkVal("gpGyroInvertY", current.gyro_invert_y),
+    gyro_yaw_axis: strVal("gpGyroYawAxis", current.gyro_yaw_axis),
+  };
+}
+
+function recordCircularitySample(rx, ry, sectors, visited) {
+  const mag = Math.hypot(rx, ry);
+  if (mag < 0.35) return;
+  let angle = Math.atan2(ry, rx);
+  if (angle < 0) angle += Math.PI * 2;
+  const idx = Math.floor((angle / (Math.PI * 2)) * GAMEPAD_CIRC_SECTORS) % GAMEPAD_CIRC_SECTORS;
+  visited[idx] = 1;
+  if (mag > sectors[idx]) {
+    sectors[idx] = mag;
+  }
+}
+
+function computeCircularityAvgError(sectors, visited) {
+  let count = 0;
+  let errSum = 0;
+  for (let i = 0; i < GAMEPAD_CIRC_SECTORS; i++) {
+    if (visited[i]) {
+      errSum += Math.abs(sectors[i] - 1.0);
+      count++;
+    }
+  }
+  if (!count) return null;
+  return (errSum / count) * 100;
+}
+
+function updateCircularityLabels() {
+  const btn = $("gpBtnCircularity");
+  if (btn) {
+    btn.textContent = state.gamepad.circActive ? t("gp_circ_stop") : t("gp_circ_start");
+    btn.classList.toggle("primary", state.gamepad.circActive);
+    btn.classList.toggle("ghost", !state.gamepad.circActive);
+  }
+
+  const updateErr = (id, sectors, visited) => {
+    const el = $(id);
+    if (!el) return;
+    const avg = computeCircularityAvgError(sectors, visited);
+    if (avg === null) {
+      el.textContent = t("gp_circ_waiting");
+      el.classList.remove("has-data");
+    } else {
+      el.textContent = `${t("gp_circ_err_label")}: ${avg.toFixed(1)}%`;
+      el.classList.add("has-data");
+    }
+  };
+
+  updateErr("gpCircErrL", state.gamepad.circSectorsL, state.gamepad.circVisitedL);
+  updateErr("gpCircErrR", state.gamepad.circSectorsR, state.gamepad.circVisitedR);
+}
+
+function drawGamepadStick(canvasId, opts) {
+  const canvas = $(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const maxR = Math.min(cx, cy) - 10;
+  const accent = getGamepadAccentColor();
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle concentric guide rings
+  ctx.strokeStyle = "rgba(139, 148, 167, 0.16)";
+  ctx.lineWidth = 1;
+  [0.25, 0.5, 0.75, 1.0].forEach((f) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * f, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  // Crosshair
+  ctx.strokeStyle = "rgba(139, 148, 167, 0.28)";
+  ctx.beginPath();
+  ctx.moveTo(cx - maxR, cy);
+  ctx.lineTo(cx + maxR, cy);
+  ctx.moveTo(cx, cy - maxR);
+  ctx.lineTo(cx, cy + maxR);
+  ctx.stroke();
+
+  // Outer saturation ring (dashed)
+  const outerFrac = Math.max(0.1, Math.min(1.0, (Number(opts.outerDz) || 98) / 100));
+  ctx.save();
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.65)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, maxR * outerFrac, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Inner deadzone ring (accent)
+  const innerFrac = Math.max(0, Math.min(0.9, (Number(opts.innerDz) || 0) / 100));
+  if (innerFrac > 0) {
+    ctx.save();
+    ctx.fillStyle = "rgba(255, 100, 0, 0.08)";
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.8;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR * innerFrac, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Circularity sector trace
+  if (opts.sectors && opts.visited) {
+    let anyVisited = false;
+    ctx.save();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.8)";
+    ctx.fillStyle = "rgba(56, 189, 248, 0.12)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < GAMEPAD_CIRC_SECTORS; i++) {
+      if (!opts.visited[i]) continue;
+      anyVisited = true;
+      const angle = ((i + 0.5) / GAMEPAD_CIRC_SECTORS) * Math.PI * 2;
+      const r = Math.min(1.12, opts.sectors[i]) * maxR;
+      const px = cx + Math.cos(angle) * r;
+      const py = cy - Math.sin(angle) * r;
+      if (!started) {
+        ctx.moveTo(px, py);
+        started = true;
+      } else {
+        ctx.lineTo(px, py);
+      }
+    }
+    if (anyVisited) {
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  const clampAxis = (v) => Math.max(-1.1, Math.min(1.1, Number(v) || 0));
+  const rawX = cx + clampAxis(opts.rawX) * maxR;
+  const rawY = cy - clampAxis(opts.rawY) * maxR;
+  const outX = cx + clampAxis(opts.outX) * maxR;
+  const outY = cy - clampAxis(opts.outY) * maxR;
+
+  // Raw stick dot (muted gray)
+  ctx.strokeStyle = "rgba(139, 148, 167, 0.35)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(rawX, rawY);
+  ctx.stroke();
+
+  ctx.fillStyle = "#7c879b";
+  ctx.beginPath();
+  ctx.arc(rawX, rawY, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Processed stick line & dot (bright accent)
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(outX, outY);
+  ctx.stroke();
+
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(outX, outY, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+function drawGamepadSticksFromState() {
+  const st = state.gamepad.lastState;
+  const cfg = state.gamepad.config;
+  const raw = st?.raw?.axes || { lx: 0, ly: 0, rx: 0, ry: 0 };
+  const proc = st?.processed?.axes || { lx: 0, ly: 0, rx: 0, ry: 0 };
+
+  drawGamepadStick("gpStickL", {
+    rawX: raw.lx,
+    rawY: raw.ly,
+    outX: proc.lx,
+    outY: proc.ly,
+    innerDz: cfg.inner_deadzone_l,
+    outerDz: cfg.outer_deadzone_l,
+    sectors: state.gamepad.circSectorsL,
+    visited: state.gamepad.circVisitedL,
+  });
+
+  drawGamepadStick("gpStickR", {
+    rawX: raw.rx,
+    rawY: raw.ry,
+    outX: proc.rx,
+    outY: proc.ry,
+    innerDz: cfg.inner_deadzone_r,
+    outerDz: cfg.outer_deadzone_r,
+    sectors: state.gamepad.circSectorsR,
+    visited: state.gamepad.circVisitedR,
+  });
+
+  const fmt = (v) => (Number(v) || 0).toFixed(2);
+  if ($("gpRawL")) $("gpRawL").textContent = `X ${fmt(raw.lx)} · Y ${fmt(raw.ly)}`;
+  if ($("gpOutL")) $("gpOutL").textContent = `X ${fmt(proc.lx)} · Y ${fmt(proc.ly)}`;
+  if ($("gpRawR")) $("gpRawR").textContent = `X ${fmt(raw.rx)} · Y ${fmt(raw.ry)}`;
+  if ($("gpOutR")) $("gpOutR").textContent = `X ${fmt(proc.rx)} · Y ${fmt(proc.ry)}`;
+}
+
+function setBipolarBar(id, value, maxAbs) {
+  const el = $(id);
+  if (!el) return;
+  const clamped = Math.max(-maxAbs, Math.min(maxAbs, Number(value) || 0));
+  const halfPct = (Math.abs(clamped) / maxAbs) * 50;
+  if (clamped >= 0) {
+    el.style.left = "50%";
+    el.style.width = `${halfPct.toFixed(1)}%`;
+  } else {
+    el.style.left = `${(50 - halfPct).toFixed(1)}%`;
+    el.style.width = `${halfPct.toFixed(1)}%`;
+  }
+}
+
+function renderGamepadGyro(gyro) {
+  const g = gyro || { available: false, pitch: 0, yaw: 0, roll: 0, accel_x: 0, accel_y: 0, accel_z: 0 };
+  const pill = $("gpGyroStatusPill");
+  if (pill) {
+    const avail = Boolean(g.available);
+    pill.textContent = avail ? t("gp_gyro_status_active") : t("gp_gyro_status_unavailable");
+    pill.classList.toggle("is-active", avail);
+  }
+
+  const unit = t("gp_gyro_unit_dps");
+  const fmtDps = (v) => `${(Number(v) || 0).toFixed(1)} ${unit}`;
+  if ($("gpLblGyroPitch")) $("gpLblGyroPitch").textContent = fmtDps(g.pitch);
+  if ($("gpLblGyroYaw")) $("gpLblGyroYaw").textContent = fmtDps(g.yaw);
+  if ($("gpLblGyroRoll")) $("gpLblGyroRoll").textContent = fmtDps(g.roll);
+
+  setBipolarBar("gpBarGyroPitch", g.pitch, GAMEPAD_GYRO_BAR_MAX_DPS);
+  setBipolarBar("gpBarGyroYaw", g.yaw, GAMEPAD_GYRO_BAR_MAX_DPS);
+  setBipolarBar("gpBarGyroRoll", g.roll, GAMEPAD_GYRO_BAR_MAX_DPS);
+
+  const fmtG = (v) => (Number(v) || 0).toFixed(2);
+  if ($("gpLblAccel")) {
+    $("gpLblAccel").textContent = `X ${fmtG(g.accel_x)} · Y ${fmtG(g.accel_y)} · Z ${fmtG(g.accel_z)}`;
+  }
+}
+
+function renderGamepadTriggersAndButtons(raw, processed) {
+  const toPct = (v) => Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 100)));
+  const rawLT = toPct(raw?.axes?.lt);
+  const outLT = toPct(processed?.axes?.lt);
+  const rawRT = toPct(raw?.axes?.rt);
+  const outRT = toPct(processed?.axes?.rt);
+
+  if ($("gpLblLT")) $("gpLblLT").textContent = t("gp_trigger_raw_out", { raw: rawLT, out: outLT });
+  if ($("gpLblRT")) $("gpLblRT").textContent = t("gp_trigger_raw_out", { raw: rawRT, out: outRT });
+  if ($("gpBarLTRaw")) $("gpBarLTRaw").style.width = `${rawLT}%`;
+  if ($("gpBarLTOut")) $("gpBarLTOut").style.width = `${outLT}%`;
+  if ($("gpBarRTRaw")) $("gpBarRTRaw").style.width = `${rawRT}%`;
+  if ($("gpBarRTOut")) $("gpBarRTOut").style.width = `${outRT}%`;
+
+  const buttons = processed?.buttons || raw?.buttons || {};
+  state.gamepad.buttonChipMap.forEach((chip, key) => {
+    chip.classList.toggle("pressed", Boolean(buttons[key]));
+  });
+}
+
+function handleGamepadState(payload) {
+  if (!payload) return;
+  state.gamepad.lastState = {
+    connected: Boolean(payload.connected),
+    device: payload.device || null,
+    raw: payload.raw || { axes: { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }, buttons: {} },
+    processed: payload.processed || { axes: { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }, buttons: {} },
+    gyro: payload.gyro || { available: false, pitch: 0, yaw: 0, roll: 0, accel_x: 0, accel_y: 0, accel_z: 0 },
+  };
+
+  if (typeof payload.vigem_installed === "boolean") {
+    state.gamepad.vigem_installed = payload.vigem_installed;
+  }
+  if (typeof payload.emulation_active === "boolean") {
+    state.gamepad.emulation_active = payload.emulation_active;
+  }
+  if (payload.emulation_target) {
+    state.gamepad.emulation_target = payload.emulation_target;
+  }
+
+  if (state.gamepad.circActive && payload.connected && payload.raw?.axes) {
+    recordCircularitySample(
+      payload.raw.axes.lx || 0,
+      payload.raw.axes.ly || 0,
+      state.gamepad.circSectorsL,
+      state.gamepad.circVisitedL
+    );
+    recordCircularitySample(
+      payload.raw.axes.rx || 0,
+      payload.raw.axes.ry || 0,
+      state.gamepad.circSectorsR,
+      state.gamepad.circVisitedR
+    );
+    updateCircularityLabels();
+  }
+
+  syncGamepadTileUI();
+  renderGamepadEmulationUI();
+  drawGamepadSticksFromState();
+  renderGamepadTriggersAndButtons(state.gamepad.lastState.raw, state.gamepad.lastState.processed);
+  renderGamepadGyro(state.gamepad.lastState.gyro);
+}
+
+function applyGamepadStatus(status) {
+  if (!status) return;
+  state.gamepad.loadedOnce = true;
+  state.gamepad.devices = Array.isArray(status.devices) ? status.devices : [];
+  state.gamepad.vigem_installed = Boolean(status.vigem_installed);
+  state.gamepad.emulation_active = Boolean(status.emulation_active);
+  state.gamepad.emulation_target = status.emulation_target || status.config?.emulation_target || "off";
+  state.gamepad.emulation_error = status.emulation_error || null;
+
+  writeGamepadConfigToUI(status.config);
+  renderGamepadDeviceSelect();
+  renderGamepadEmulationUI();
+  syncGamepadTileUI();
+  updateCircularityLabels();
+}
+
+function refreshGamepadI18n() {
+  state.gamepad.buttonChipMap.forEach((chip, key) => {
+    const entry = GAMEPAD_BUTTONS.find(([k]) => k === key);
+    if (entry) chip.textContent = t(entry[1]);
+  });
+  renderGamepadDeviceSelect();
+  renderGamepadEmulationUI();
+  updateGamepadConfigLabels();
+  updateCircularityLabels();
+  syncGamepadTileUI();
+  drawGamepadSticksFromState();
+  renderGamepadTriggersAndButtons(state.gamepad.lastState.raw, state.gamepad.lastState.processed);
+  renderGamepadGyro(state.gamepad.lastState.gyro);
+}
+
+async function loadGamepadStatus(options = {}) {
+  try {
+    const status = await invoke("get_gamepad_status");
+    applyGamepadStatus(status);
+  } catch (err) {
+    if (!options.silent) {
+      showToast(t("toast_gp_status_error", { err }));
+    }
+  }
+}
+
+async function saveGamepadConfig(nextCfg, toastKey = "toast_gp_config_saved") {
+  try {
+    const saved = await invoke("apply_gamepad_config", { config: nextCfg });
+    writeGamepadConfigToUI(saved || nextCfg);
+    if (toastKey) showToast(t(toastKey));
+  } catch (err) {
+    showToast(t("toast_gp_config_error", { err }));
+  }
+}
+
+async function triggerGamepadRumbleTest(left, right) {
+  try {
+    await invoke("trigger_gamepad_rumble", {
+      left: Math.max(0, Math.min(255, Math.round(left))),
+      right: Math.max(0, Math.min(255, Math.round(right))),
+      durationMs: 400,
+    });
+    showToast(t("toast_gp_rumble_sent"));
+  } catch (err) {
+    showToast(t("toast_gp_rumble_error", { err }));
+  }
+}
+
+function wireGamepadControls() {
+  const refreshBtn = $("btnGpRefresh");
+  if (refreshBtn) refreshBtn.addEventListener("click", () => loadGamepadStatus());
+
+  const devSelect = $("gpDeviceSelect");
+  if (devSelect) {
+    devSelect.addEventListener("change", () => {
+      state.gamepad.config.selected_source_id = devSelect.value || null;
+      syncGamepadTileUI();
+    });
+  }
+
+  document.querySelectorAll("#gpEmulationGroup button").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const target = btn.dataset.val || "off";
+      const sourceId = $("gpDeviceSelect")?.value || null;
+      try {
+        const status = await invoke("set_gamepad_emulation", { target, sourceId });
+        applyGamepadStatus(status);
+        if (status?.emulation_error) {
+          showToast(t("toast_gp_emu_error", { err: status.emulation_error }));
+        } else if (target === "off") {
+          showToast(t("toast_gp_emu_off"));
+        } else {
+          showToast(t("toast_gp_emu_updated", { target: getGamepadEmulationLabel(target) }));
+        }
+      } catch (err) {
+        showToast(t("toast_gp_emu_error", { err }));
+      }
+    });
+  });
+
+  const downloadVigemBtn = $("btnGpDownloadVigem");
+  if (downloadVigemBtn) {
+    downloadVigemBtn.addEventListener("click", async () => {
+      try {
+        await invoke("open_vigem_download_url");
+        showToast(t("toast_gp_vigem_opened"));
+      } catch (err) {
+        showToast(t("toast_gp_vigem_error", { err }));
+      }
+    });
+  }
+
+  const circBtn = $("gpBtnCircularity");
+  if (circBtn) {
+    circBtn.addEventListener("click", () => {
+      state.gamepad.circActive = !state.gamepad.circActive;
+      updateCircularityLabels();
+    });
+  }
+
+  const circResetBtn = $("gpBtnCircularityReset");
+  if (circResetBtn) {
+    circResetBtn.addEventListener("click", () => {
+      state.gamepad.circSectorsL.fill(0);
+      state.gamepad.circSectorsR.fill(0);
+      state.gamepad.circVisitedL.fill(0);
+      state.gamepad.circVisitedR.fill(0);
+      updateCircularityLabels();
+      drawGamepadSticksFromState();
+    });
+  }
+
+  const rumbleL = $("btnGpRumbleL");
+  const rumbleR = $("btnGpRumbleR");
+  const rumbleBoth = $("btnGpRumbleBoth");
+  if (rumbleL) rumbleL.addEventListener("click", () => triggerGamepadRumbleTest(255, 0));
+  if (rumbleR) rumbleR.addEventListener("click", () => triggerGamepadRumbleTest(0, 255));
+  if (rumbleBoth) rumbleBoth.addEventListener("click", () => triggerGamepadRumbleTest(255, 255));
+
+  const liveInputIds = [
+    "gpInnerDzL", "gpOuterDzL", "gpAntiDzL", "gpCurveGammaL",
+    "gpInnerDzR", "gpOuterDzR", "gpAntiDzR", "gpCurveGammaR",
+    "gpTriggerDz", "gpTriggerHair", "gpRumbleScale",
+    "gpGyroSens", "gpGyroDeadzone", "gpGyroSmoothing",
+  ];
+  liveInputIds.forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      state.gamepad.config = readGamepadConfigFromUI();
+      updateGamepadConfigLabels();
+      drawGamepadSticksFromState();
+    });
+  });
+
+  const liveChangeIds = [
+    "gpCurveL", "gpCurveR", "gpInvertLY", "gpInvertRY",
+    "gpDinputPreset", "gpSwapAbXy", "gpSwapTriggersBumpers",
+    "gpGyroEnabled", "gpGyroMode", "gpGyroActivation", "gpGyroYawAxis",
+    "gpGyroInvertX", "gpGyroInvertY",
+  ];
+  liveChangeIds.forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("change", () => {
+      state.gamepad.config = readGamepadConfigFromUI();
+      updateGamepadConfigLabels();
+      drawGamepadSticksFromState();
+    });
+  });
+
+  const applyBtn = $("btnGpApplyConfig");
+  if (applyBtn) {
+    applyBtn.addEventListener("click", async () => {
+      applyBtn.disabled = true;
+      try {
+        await saveGamepadConfig(readGamepadConfigFromUI(), "toast_gp_config_saved");
+      } finally {
+        applyBtn.disabled = false;
+      }
+    });
+  }
+
+  const resetBtn = $("btnGpResetConfig");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", async () => {
+      const nextCfg = {
+        ...DEFAULT_GAMEPAD_CONFIG,
+        emulation_target: state.gamepad.emulation_target || "off",
+        selected_source_id: $("gpDeviceSelect")?.value || null,
+      };
+      writeGamepadConfigToUI(nextCfg);
+      await saveGamepadConfig(nextCfg, "toast_gp_config_reset");
+    });
+  }
+
+  const calGyroBtn = $("gpBtnCalibrateGyro");
+  if (calGyroBtn) {
+    calGyroBtn.addEventListener("click", async () => {
+      calGyroBtn.disabled = true;
+      try {
+        await invoke("calibrate_gamepad_gyro");
+        showToast(t("toast_gp_gyro_calibrated"));
+      } catch (err) {
+        showToast(t("toast_gp_gyro_cal_error", { err }));
+      } finally {
+        calGyroBtn.disabled = false;
+      }
+    });
+  }
+}
 
 // --- All Connected Peripherals Scanner (DocumentFragment) ---
 function renderConnectedPeripherals(items) {
@@ -2696,6 +3602,7 @@ function handleVisibilityChange(visible) {
   } else {
     stopPresencePolling();
   }
+  syncGamepadStream();
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -2706,6 +3613,10 @@ document.addEventListener("visibilitychange", () => {
 async function init() {
   buildKeyboardSvg();
   drawColorWheel();
+  buildGamepadButtonsGrid();
+  wireGamepadControls();
+  drawGamepadSticksFromState();
+  renderGamepadGyro(state.gamepad.lastState.gyro);
 
   try {
     // Pre-fetch browser-guess translations in parallel with backend startup calls
@@ -2875,8 +3786,13 @@ async function init() {
       handleVisibilityChange(isAppVisible());
     });
 
-    // Non-blocking background load for preferred headset selector
+    listen("gamepad-state", (event) => {
+      handleGamepadState(event.payload);
+    });
+
+    // Non-blocking background load for preferred headset selector & gamepad status dot
     loadAudioDevices().catch(() => {});
+    loadGamepadStatus({ silent: true }).catch(() => {});
 
     // Silent background OTA update check once per session (~4s after launch)
     if (!startupUpdateCheckDone && state.config?.check_updates_on_startup !== false) {

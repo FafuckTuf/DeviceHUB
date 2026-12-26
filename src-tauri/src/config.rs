@@ -1,6 +1,7 @@
 use crate::backends::attack_shark::{
     default_button_bindings, MouseButtonBinding, MouseDpiConfig, MouseLightingConfig,
 };
+use crate::backends::gamepad::GamepadConfig;
 use crate::backends::motospeed::MotospeedConfig;
 use crate::traits::{Language, RgbColor, RgbEffect, RgbSpeed, Theme};
 use serde::{Deserialize, Serialize};
@@ -148,6 +149,8 @@ pub struct AppConfig {
     pub mouse: SavedMouseConfig,
     #[serde(default)]
     pub motospeed: MotospeedConfig,
+    #[serde(default)]
+    pub gamepad: GamepadConfig,
     #[serde(default = "default_last_nonzero_brightness")]
     pub last_nonzero_brightness: u8,
     #[serde(default)]
@@ -340,6 +343,7 @@ impl Default for AppConfig {
             theme: "fusion".into(),
             mouse: SavedMouseConfig::default(),
             motospeed: MotospeedConfig::default(),
+            gamepad: GamepadConfig::default(),
             last_nonzero_brightness: 100,
             preferred_headset_id: None,
         }

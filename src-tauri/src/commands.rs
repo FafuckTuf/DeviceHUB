@@ -10,6 +10,11 @@ use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
 use crate::backends::bloody::{BloodyController, BloodyStatus};
+use crate::backends::gamepad::{
+    apply_gyro_to_stick, compute_gyro_mouse_delta, enumerate_gamepads, process_gamepad_state,
+    read_gamepad_raw, send_gyro_mouse_delta, set_xinput_rumble, GamepadConfig, GamepadDeviceInfo,
+    GamepadGyro, GamepadLivePacket, GyroSensor,
+};
 use crate::backends::motospeed::{
     mode_to_byte as motospeed_mode_to_byte, MotospeedConfig, MotospeedController, MotospeedStatus,
 };
@@ -17,9 +22,10 @@ use crate::backends::openrgb::{OpenRgbClient, OpenRgbStatus};
 use crate::backends::system::{
     battery_percent_to_color, check_github_updates, detect_system_model,
     download_and_install_update_verified, get_laptop_battery_status, is_autostart_enabled,
-    open_url_in_browser, set_autostart_enabled, update_is_installable, DeviceModelInfo,
-    UpdateCheckResult, APP_VERSION,
+    open_url_in_browser, open_vigem_releases_url, set_autostart_enabled, update_is_installable,
+    DeviceModelInfo, UpdateCheckResult, APP_VERSION,
 };
+use crate::backends::vigem::{is_vigem_installed, ViGEmTargetKind, VirtualGamepad};
 use crate::backends::win_mouse::{self, ConnectedPeripheral, WindowsMouseSettings};
 use crate::config::{AppConfig, ColorPreset, ConfigSaver, KeyboardConfig, TufPowerFlags};
 use crate::drivers::{DriverRegistry, NativeRgbDevice, NativeRgbRequest};
@@ -340,10 +346,636 @@ pub struct HotkeyStatus {
     pub error: Option<String>,
 }
 
+const GAMEPAD_RESCAN_INTERVAL: Duration = Duration::from_secs(1);
+const GAMEPAD_EMIT_INTERVAL: Duration = Duration::from_millis(16);
+const GAMEPAD_FAST_POLL: Duration = Duration::from_millis(4);
+const GAMEPAD_STREAM_POLL: Duration = Duration::from_millis(16);
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GamepadStatusResponse {
+    pub devices: Vec<GamepadDeviceInfo>,
+    pub config: GamepadConfig,
+    pub vigem_installed: bool,
+    pub emulation_active: bool,
+    pub emulation_target: String,
+    pub emulation_error: Option<String>,
+}
+
+/// Normalizes an emulation target string into `"off"`, `"x360"`, or `"ds4"`.
+pub fn normalize_emulation_target(raw: &str) -> Result<&'static str, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "off" | "none" => Ok("off"),
+        "x360" | "xbox360" | "xinput" => Ok("x360"),
+        "ds4" | "dualshock4" => Ok("ds4"),
+        other => Err(format!("Unsupported emulation target: {other}")),
+    }
+}
+
+/// Normalizes and clamps all tunable [`GamepadConfig`] fields to safe ranges.
+pub fn sanitize_gamepad_config(mut cfg: GamepadConfig) -> GamepadConfig {
+    let clamp_f32 = |v: f32, min: f32, max: f32, fallback: f32| -> f32 {
+        if v.is_finite() {
+            v.clamp(min, max)
+        } else {
+            fallback
+        }
+    };
+
+    cfg.inner_deadzone_l = cfg.inner_deadzone_l.min(40);
+    cfg.inner_deadzone_r = cfg.inner_deadzone_r.min(40);
+    cfg.outer_deadzone_l = cfg.outer_deadzone_l.clamp(60, 100);
+    cfg.outer_deadzone_r = cfg.outer_deadzone_r.clamp(60, 100);
+    cfg.anti_deadzone_l = cfg.anti_deadzone_l.min(25);
+    cfg.anti_deadzone_r = cfg.anti_deadzone_r.min(25);
+
+    cfg.curve_l = match cfg.curve_l.trim().to_ascii_lowercase().as_str() {
+        "precision" => "precision".into(),
+        "aggressive" => "aggressive".into(),
+        "custom" => "custom".into(),
+        _ => "linear".into(),
+    };
+    cfg.curve_r = match cfg.curve_r.trim().to_ascii_lowercase().as_str() {
+        "precision" => "precision".into(),
+        "aggressive" => "aggressive".into(),
+        "custom" => "custom".into(),
+        _ => "linear".into(),
+    };
+    cfg.curve_gamma_l = clamp_f32(cfg.curve_gamma_l, 0.4, 3.0, 1.0);
+    cfg.curve_gamma_r = clamp_f32(cfg.curve_gamma_r, 0.4, 3.0, 1.0);
+
+    cfg.trigger_deadzone = cfg.trigger_deadzone.min(40);
+    cfg.trigger_hair = cfg.trigger_hair.clamp(40, 100);
+    cfg.rumble_scale = cfg.rumble_scale.min(100);
+
+    cfg.dinput_preset = match cfg.dinput_preset.trim().to_ascii_lowercase().as_str() {
+        "ps_dinput" => "ps_dinput".into(),
+        "playstation" => "playstation".into(),
+        "swapped_zr" => "swapped_zr".into(),
+        "swapped_z" => "swapped_z".into(),
+        _ => "generic".into(),
+    };
+
+    cfg.emulation_target = normalize_emulation_target(&cfg.emulation_target)
+        .unwrap_or("off")
+        .to_string();
+    cfg.selected_source_id = cfg
+        .selected_source_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    cfg.gyro_mode = match cfg.gyro_mode.trim().to_ascii_lowercase().as_str() {
+        "mouse" => "mouse".into(),
+        _ => "right_stick".into(),
+    };
+    cfg.gyro_activation = match cfg.gyro_activation.trim().to_ascii_lowercase().as_str() {
+        "always" => "always".into(),
+        "lb" => "lb".into(),
+        "rb" => "rb".into(),
+        _ => "lt".into(),
+    };
+    cfg.gyro_sensitivity = clamp_f32(cfg.gyro_sensitivity, 0.2, 5.0, 1.5);
+    cfg.gyro_deadzone = clamp_f32(cfg.gyro_deadzone, 0.0, 15.0, 1.5);
+    cfg.gyro_smoothing = cfg.gyro_smoothing.min(80);
+    cfg.gyro_yaw_axis = match cfg.gyro_yaw_axis.trim().to_ascii_lowercase().as_str() {
+        "roll" => "roll".into(),
+        _ => "yaw".into(),
+    };
+
+    cfg
+}
+
+fn smooth_gyro(
+    prev: &mut Option<GamepadGyro>,
+    current: GamepadGyro,
+    smoothing_pct: u8,
+) -> GamepadGyro {
+    if !current.available {
+        *prev = None;
+        return current;
+    }
+    let alpha = (1.0 - (f32::from(smoothing_pct.min(80)) / 100.0)).clamp(0.2, 1.0);
+    let smoothed = match *prev {
+        Some(p) => GamepadGyro {
+            available: true,
+            pitch: p.pitch + (current.pitch - p.pitch) * alpha,
+            yaw: p.yaw + (current.yaw - p.yaw) * alpha,
+            roll: p.roll + (current.roll - p.roll) * alpha,
+            accel_x: p.accel_x + (current.accel_x - p.accel_x) * alpha,
+            accel_y: p.accel_y + (current.accel_y - p.accel_y) * alpha,
+            accel_z: p.accel_z + (current.accel_z - p.accel_z) * alpha,
+        },
+        None => current,
+    };
+    *prev = Some(smoothed);
+    smoothed
+}
+
+fn select_active_gamepad(
+    devices: &[GamepadDeviceInfo],
+    selected_id: Option<&str>,
+) -> Option<GamepadDeviceInfo> {
+    if let Some(id) = selected_id {
+        if let Some(found) = devices.iter().find(|d| d.id == id) {
+            return Some(found.clone());
+        }
+    }
+    devices.first().cloned()
+}
+
+struct GamepadRuntimeInner {
+    config: GamepadConfig,
+    stream_enabled: bool,
+    emulation_active: bool,
+    emulation_target: String,
+    emulation_error: Option<String>,
+    virtual_xinput_slot: Option<u32>,
+    calibrate_req_seq: u64,
+    calibrate_done_seq: u64,
+    app_handle: Option<AppHandle>,
+    shutdown: bool,
+}
+
+impl GamepadRuntimeInner {
+    fn needs_worker(&self) -> bool {
+        let gyro_mouse_active = self.config.gyro_enabled && self.config.gyro_mode == "mouse";
+        self.stream_enabled
+            || self.emulation_active
+            || gyro_mouse_active
+            || self.calibrate_req_seq != self.calibrate_done_seq
+    }
+}
+
+/// Zero-idle-CPU background runtime for gamepad polling, gyro processing, ViGEm emulation,
+/// and live UI streaming.
+///
+/// Lock order: never acquire `virtual_pad` while holding `shared.0`.
+pub struct GamepadRuntime {
+    shared: Arc<(Mutex<GamepadRuntimeInner>, Condvar)>,
+    virtual_pad: Arc<Mutex<Option<VirtualGamepad>>>,
+    worker: Mutex<Option<thread::JoinHandle<()>>>,
+    rumble_gen: Arc<AtomicU64>,
+}
+
+impl GamepadRuntime {
+    pub fn start(initial_cfg: GamepadConfig) -> Arc<Self> {
+        let sanitized = sanitize_gamepad_config(initial_cfg);
+        let shared = Arc::new((
+            Mutex::new(GamepadRuntimeInner {
+                config: sanitized,
+                stream_enabled: false,
+                emulation_active: false,
+                emulation_target: "off".into(),
+                emulation_error: None,
+                virtual_xinput_slot: None,
+                calibrate_req_seq: 0,
+                calibrate_done_seq: 0,
+                app_handle: None,
+                shutdown: false,
+            }),
+            Condvar::new(),
+        ));
+        let virtual_pad: Arc<Mutex<Option<VirtualGamepad>>> = Arc::new(Mutex::new(None));
+        let rumble_gen = Arc::new(AtomicU64::new(0));
+
+        let worker_shared = Arc::clone(&shared);
+        let worker_pad = Arc::clone(&virtual_pad);
+        let handle = match thread::Builder::new()
+            .name("gamepad-runtime".into())
+            .spawn(move || gamepad_worker_loop(worker_shared, worker_pad))
+        {
+            Ok(h) => Some(h),
+            Err(e) => {
+                log::error!("Failed to spawn gamepad-runtime thread: {e}");
+                None
+            }
+        };
+
+        Arc::new(Self {
+            shared,
+            virtual_pad,
+            worker: Mutex::new(handle),
+            rumble_gen,
+        })
+    }
+
+    pub fn attach_app_handle(&self, app: AppHandle) {
+        let (lock, _) = &*self.shared;
+        let mut inner = lock_unpoisoned(lock);
+        inner.app_handle = Some(app);
+    }
+
+    pub fn set_stream_enabled(&self, enabled: bool) {
+        let (lock, cvar) = &*self.shared;
+        let mut inner = lock_unpoisoned(lock);
+        if inner.stream_enabled != enabled {
+            inner.stream_enabled = enabled;
+            cvar.notify_all();
+        }
+    }
+
+    pub fn update_config(&self, cfg: GamepadConfig) -> GamepadConfig {
+        let sanitized = sanitize_gamepad_config(cfg);
+        let (lock, cvar) = &*self.shared;
+        let mut inner = lock_unpoisoned(lock);
+        inner.config = sanitized.clone();
+        cvar.notify_all();
+        sanitized
+    }
+
+    pub fn calibrate_gyro(&self) -> Result<(), String> {
+        let target_seq = {
+            let (lock, cvar) = &*self.shared;
+            let mut inner = lock_unpoisoned(lock);
+            if inner.shutdown {
+                return Err("Gamepad runtime is shutting down".into());
+            }
+            inner.calibrate_req_seq = inner.calibrate_req_seq.wrapping_add(1);
+            let seq = inner.calibrate_req_seq;
+            cvar.notify_all();
+            seq
+        };
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let (lock, cvar) = &*self.shared;
+        let mut inner = lock_unpoisoned(lock);
+        while inner.calibrate_done_seq < target_seq && !inner.shutdown {
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(());
+            }
+            let (guard, timeout) = cvar
+                .wait_timeout(inner, deadline - now)
+                .unwrap_or_else(|e| e.into_inner());
+            inner = guard;
+            if timeout.timed_out() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_emulation(
+        &self,
+        target: &str,
+        source_id: Option<String>,
+    ) -> Result<(String, bool, Option<String>), String> {
+        let normalized = normalize_emulation_target(target)?;
+        let cleaned_source = source_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        // Disconnect any currently active virtual target before connecting a new one.
+        let _ = lock_unpoisoned(&self.virtual_pad).take();
+
+        if normalized == "off" {
+            let (lock, cvar) = &*self.shared;
+            let mut inner = lock_unpoisoned(lock);
+            inner.emulation_active = false;
+            inner.emulation_target = "off".into();
+            inner.emulation_error = None;
+            inner.virtual_xinput_slot = None;
+            inner.config.emulation_target = "off".into();
+            if cleaned_source.is_some() {
+                inner.config.selected_source_id = cleaned_source;
+            }
+            cvar.notify_all();
+            return Ok(("off".into(), false, None));
+        }
+
+        let kind = match normalized {
+            "x360" => ViGEmTargetKind::Xbox360,
+            "ds4" => ViGEmTargetKind::DualShock4,
+            _ => unreachable!("normalized target must be off, x360, or ds4"),
+        };
+
+        match VirtualGamepad::connect(kind) {
+            Ok(pad) => {
+                let xinput_slot = pad.xinput_user_index();
+                *lock_unpoisoned(&self.virtual_pad) = Some(pad);
+
+                let (lock, cvar) = &*self.shared;
+                let mut inner = lock_unpoisoned(lock);
+                inner.emulation_active = true;
+                inner.emulation_target = normalized.into();
+                inner.emulation_error = None;
+                inner.virtual_xinput_slot = xinput_slot;
+                inner.config.emulation_target = normalized.into();
+                if cleaned_source.is_some() {
+                    inner.config.selected_source_id = cleaned_source;
+                }
+                cvar.notify_all();
+                Ok((normalized.into(), true, None))
+            }
+            Err(err) => {
+                let (lock, cvar) = &*self.shared;
+                let mut inner = lock_unpoisoned(lock);
+                inner.emulation_active = false;
+                inner.emulation_target = "off".into();
+                inner.emulation_error = Some(err.clone());
+                inner.virtual_xinput_slot = None;
+                inner.config.emulation_target = "off".into();
+                if cleaned_source.is_some() {
+                    inner.config.selected_source_id = cleaned_source;
+                }
+                cvar.notify_all();
+                Ok(("off".into(), false, Some(err)))
+            }
+        }
+    }
+
+    pub fn build_status(&self) -> GamepadStatusResponse {
+        let (cfg, emu_active, emu_target, emu_error, excluded_slot) = {
+            let (lock, _) = &*self.shared;
+            let inner = lock_unpoisoned(lock);
+            (
+                inner.config.clone(),
+                inner.emulation_active,
+                inner.emulation_target.clone(),
+                inner.emulation_error.clone(),
+                inner.virtual_xinput_slot,
+            )
+        };
+        let devices = enumerate_gamepads(excluded_slot);
+        let vigem_installed = is_vigem_installed();
+        GamepadStatusResponse {
+            devices,
+            config: cfg,
+            vigem_installed,
+            emulation_active: emu_active,
+            emulation_target: emu_target,
+            emulation_error: emu_error,
+        }
+    }
+
+    pub fn trigger_rumble(&self, left: u8, right: u8, duration_ms: u16) -> Result<(), String> {
+        let (selected_id, excluded_slot, rumble_scale) = {
+            let (lock, _) = &*self.shared;
+            let inner = lock_unpoisoned(lock);
+            (
+                inner.config.selected_source_id.clone(),
+                inner.virtual_xinput_slot,
+                inner.config.rumble_scale.min(100),
+            )
+        };
+
+        let devices = enumerate_gamepads(excluded_slot);
+        let dev = select_active_gamepad(&devices, selected_id.as_deref())
+            .ok_or_else(|| "No gamepad connected".to_string())?;
+        if dev.backend != "xinput" {
+            return Err("Rumble is only supported for XInput controllers".into());
+        }
+
+        let scale = f32::from(rumble_scale) / 100.0;
+        let scaled_l = (f32::from(left) * scale).round().clamp(0.0, 255.0) as u8;
+        let scaled_r = (f32::from(right) * scale).round().clamp(0.0, 255.0) as u8;
+
+        let gen = self
+            .rumble_gen
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1);
+        set_xinput_rumble(dev.slot, scaled_l, scaled_r)?;
+
+        if scaled_l > 0 || scaled_r > 0 {
+            let dur = Duration::from_millis(u64::from(duration_ms.clamp(50, 2000)));
+            let slot = dev.slot;
+            let gen_ref = Arc::clone(&self.rumble_gen);
+            if let Err(e) = thread::Builder::new()
+                .name("gamepad-rumble-stop".into())
+                .spawn(move || {
+                    thread::sleep(dur);
+                    if gen_ref.load(Ordering::Acquire) == gen {
+                        let _ = set_xinput_rumble(slot, 0, 0);
+                    }
+                })
+            {
+                log::warn!("Failed to spawn gamepad-rumble-stop thread: {e}");
+                let _ = set_xinput_rumble(slot, 0, 0);
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn shutdown(&self) {
+        {
+            let (lock, cvar) = &*self.shared;
+            let mut inner = lock_unpoisoned(lock);
+            inner.shutdown = true;
+            inner.stream_enabled = false;
+            inner.emulation_active = false;
+            inner.emulation_target = "off".into();
+            inner.virtual_xinput_slot = None;
+            cvar.notify_all();
+        }
+        let handle = lock_unpoisoned(&self.worker).take();
+        if let Some(h) = handle {
+            if let Err(e) = h.join() {
+                log::error!("Gamepad runtime thread panicked on shutdown: {e:?}");
+            }
+        }
+        // Drop VirtualGamepad after worker exits so ViGEm target is cleanly unplugged.
+        let _ = lock_unpoisoned(&self.virtual_pad).take();
+    }
+}
+
+fn gamepad_worker_loop(
+    shared: Arc<(Mutex<GamepadRuntimeInner>, Condvar)>,
+    virtual_pad: Arc<Mutex<Option<VirtualGamepad>>>,
+) {
+    let mut gyro_sensor = GyroSensor::new();
+    let mut smoothed_gyro: Option<GamepadGyro> = None;
+    let mut cached_devices: Vec<GamepadDeviceInfo> = Vec::new();
+    let mut last_scan: Option<Instant> = None;
+    let mut last_emit: Option<Instant> = None;
+    let mut last_excluded_slot: Option<u32> = None;
+    let mut force_rescan = true;
+    let mut vigem_installed_cached = false;
+    let mut last_vigem_check: Option<Instant> = None;
+
+    loop {
+        let (
+            cfg,
+            stream_enabled,
+            emulation_active,
+            emulation_target,
+            excluded_slot,
+            cal_seq,
+            app_handle,
+        ) = {
+            let (lock, cvar) = &*shared;
+            let mut inner = lock_unpoisoned(lock);
+            while !inner.shutdown && !inner.needs_worker() {
+                smoothed_gyro = None;
+                last_emit = None;
+                last_scan = None;
+                force_rescan = true;
+                inner = cvar.wait(inner).unwrap_or_else(|e| e.into_inner());
+            }
+            if inner.shutdown {
+                break;
+            }
+            (
+                inner.config.clone(),
+                inner.stream_enabled,
+                inner.emulation_active,
+                inner.emulation_target.clone(),
+                inner.virtual_xinput_slot,
+                if inner.calibrate_req_seq != inner.calibrate_done_seq {
+                    Some(inner.calibrate_req_seq)
+                } else {
+                    None
+                },
+                inner.app_handle.clone(),
+            )
+        };
+
+        let tick_start = Instant::now();
+
+        if let Some(seq) = cal_seq {
+            gyro_sensor.calibrate();
+            smoothed_gyro = None;
+            let (lock, cvar) = &*shared;
+            let mut inner = lock_unpoisoned(lock);
+            inner.calibrate_done_seq = seq;
+            cvar.notify_all();
+        }
+
+        if excluded_slot != last_excluded_slot {
+            last_excluded_slot = excluded_slot;
+            force_rescan = true;
+        }
+
+        let need_scan = force_rescan
+            || last_scan
+                .map(|t| t.elapsed() >= GAMEPAD_RESCAN_INTERVAL)
+                .unwrap_or(true);
+        if need_scan {
+            cached_devices = enumerate_gamepads(excluded_slot);
+            last_scan = Some(Instant::now());
+            force_rescan = false;
+        }
+
+        if last_vigem_check
+            .map(|t| t.elapsed() >= Duration::from_secs(2))
+            .unwrap_or(true)
+        {
+            vigem_installed_cached = is_vigem_installed();
+            last_vigem_check = Some(Instant::now());
+        }
+
+        let active_dev = select_active_gamepad(&cached_devices, cfg.selected_source_id.as_deref());
+        let raw_opt = active_dev
+            .as_ref()
+            .and_then(|dev| read_gamepad_raw(dev, &cfg.dinput_preset));
+        if active_dev.is_some() && raw_opt.is_none() {
+            force_rescan = true;
+        }
+
+        let connected = raw_opt.is_some();
+        let raw = raw_opt.unwrap_or_default();
+        let mut processed = process_gamepad_state(&raw, &cfg);
+
+        let gyro_output = if stream_enabled || cfg.gyro_enabled {
+            let sample = gyro_sensor.read();
+            let smoothed = smooth_gyro(&mut smoothed_gyro, sample, cfg.gyro_smoothing);
+            if cfg.gyro_enabled && connected {
+                if cfg.gyro_mode == "mouse" {
+                    let (dx, dy) = compute_gyro_mouse_delta(
+                        &smoothed,
+                        &processed.buttons,
+                        processed.axes.lt,
+                        &cfg,
+                    );
+                    send_gyro_mouse_delta(dx, dy);
+                } else {
+                    let (rx, ry) = apply_gyro_to_stick(
+                        processed.axes.rx,
+                        processed.axes.ry,
+                        &smoothed,
+                        &processed.buttons,
+                        processed.axes.lt,
+                        &cfg,
+                    );
+                    processed.axes.rx = rx;
+                    processed.axes.ry = ry;
+                }
+            }
+            smoothed
+        } else {
+            smoothed_gyro = None;
+            GamepadGyro::default()
+        };
+
+        if emulation_active && connected {
+            let submit_err = {
+                let mut pad_guard = lock_unpoisoned(&virtual_pad);
+                match pad_guard.as_ref() {
+                    Some(pad) => match pad.submit_state(&processed) {
+                        Ok(()) => None,
+                        Err(e) => {
+                            *pad_guard = None;
+                            Some(e)
+                        }
+                    },
+                    None => None,
+                }
+            };
+            if let Some(err) = submit_err {
+                log::warn!("ViGEm report submit failed; disabling emulation: {err}");
+                let (lock, _) = &*shared;
+                let mut inner = lock_unpoisoned(lock);
+                inner.emulation_active = false;
+                inner.emulation_target = "off".into();
+                inner.emulation_error = Some(err);
+                inner.virtual_xinput_slot = None;
+            }
+        }
+
+        if stream_enabled
+            && last_emit
+                .map(|t| t.elapsed() >= GAMEPAD_EMIT_INTERVAL)
+                .unwrap_or(true)
+        {
+            if let Some(app) = app_handle.as_ref() {
+                let packet = GamepadLivePacket {
+                    connected,
+                    device: if connected { active_dev } else { None },
+                    raw,
+                    processed,
+                    emulation_active,
+                    emulation_target,
+                    vigem_installed: vigem_installed_cached,
+                    gyro: gyro_output,
+                };
+                if let Err(e) = app.emit("gamepad-state", &packet) {
+                    log::debug!("Failed to emit gamepad-state: {e}");
+                }
+            }
+            last_emit = Some(Instant::now());
+        }
+
+        let gyro_mouse_active = cfg.gyro_enabled && cfg.gyro_mode == "mouse";
+        let poll_interval = if emulation_active || gyro_mouse_active {
+            GAMEPAD_FAST_POLL
+        } else {
+            GAMEPAD_STREAM_POLL
+        };
+        let elapsed = tick_start.elapsed();
+        if let Some(remaining) = poll_interval.checked_sub(elapsed) {
+            let (lock, cvar) = &*shared;
+            let inner = lock_unpoisoned(lock);
+            if !inner.shutdown && inner.needs_worker() {
+                let _ = cvar.wait_timeout(inner, remaining);
+            }
+        }
+    }
+}
+
 pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub config_saver: ConfigSaver,
     pub dual_engine: DualEffectEngine,
+    pub gamepad_runtime: Arc<GamepadRuntime>,
     /// Serializes keyboard hardware writes + `DualEffectEngine` transitions across commands/hotkeys.
     /// Never hold `config` while acquiring this lock.
     pub keyboard_apply_lock: Arc<Mutex<()>>,
@@ -1697,6 +2329,114 @@ pub async fn scan_connected_peripherals() -> Result<Vec<ConnectedPeripheral>, St
         .map_err(|e| e.to_string())
 }
 
+/// Returns connected gamepads, tuning config, ViGEmBus availability, and emulation status.
+#[tauri::command]
+pub async fn get_gamepad_status(
+    state: State<'_, AppState>,
+) -> Result<GamepadStatusResponse, String> {
+    let runtime = Arc::clone(&state.gamepad_runtime);
+    tauri::async_runtime::spawn_blocking(move || runtime.build_status())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Enables or pauses the ~60 Hz live `"gamepad-state"` event stream (0% CPU when disabled).
+#[tauri::command]
+pub fn set_gamepad_stream_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    state.gamepad_runtime.attach_app_handle(app);
+    state.gamepad_runtime.set_stream_enabled(enabled);
+    Ok(())
+}
+
+/// Validates, applies immediately to the runtime, and persists [`GamepadConfig`].
+#[tauri::command]
+pub async fn apply_gamepad_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    config: GamepadConfig,
+) -> Result<GamepadConfig, String> {
+    state.gamepad_runtime.attach_app_handle(app);
+    let applied = state.gamepad_runtime.update_config(config);
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.gamepad = applied.clone();
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(applied)
+}
+
+/// Connects or disconnects a virtual Xbox 360 / DualShock 4 controller via ViGEmBus.
+#[tauri::command]
+pub async fn set_gamepad_emulation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    target: String,
+    source_id: Option<String>,
+) -> Result<GamepadStatusResponse, String> {
+    state.gamepad_runtime.attach_app_handle(app);
+    let runtime = Arc::clone(&state.gamepad_runtime);
+    let target_arg = target.clone();
+    let source_arg = source_id.clone();
+
+    let (norm_target, _active, _err) = tauri::async_runtime::spawn_blocking(move || {
+        runtime.set_emulation(&target_arg, source_arg)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.gamepad.emulation_target = norm_target;
+        if let Some(src) = source_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            cfg.gamepad.selected_source_id = Some(src);
+        }
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+
+    let runtime = Arc::clone(&state.gamepad_runtime);
+    tauri::async_runtime::spawn_blocking(move || runtime.build_status())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Fires a timed XInput rumble test pulse scaled by `cfg.rumble_scale`.
+#[tauri::command]
+pub async fn trigger_gamepad_rumble(
+    state: State<'_, AppState>,
+    left: u8,
+    right: u8,
+    duration_ms: u16,
+) -> Result<(), String> {
+    let runtime = Arc::clone(&state.gamepad_runtime);
+    tauri::async_runtime::spawn_blocking(move || runtime.trigger_rumble(left, right, duration_ms))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Samples the resting IMU bias of a connected DS4, DualSense, or Switch Pro controller.
+#[tauri::command]
+pub async fn calibrate_gamepad_gyro(state: State<'_, AppState>) -> Result<(), String> {
+    let runtime = Arc::clone(&state.gamepad_runtime);
+    tauri::async_runtime::spawn_blocking(move || runtime.calibrate_gyro())
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Opens the official Nefarius ViGEmBus releases page in the user's default browser.
+#[tauri::command]
+pub fn open_vigem_download_url() -> Result<(), String> {
+    open_vigem_releases_url()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1912,5 +2652,96 @@ mod tests {
         let passthrough = resolve_mouse_hardware_lighting(&non_battery, Some(10), 10);
         assert_eq!(passthrough.mode, "rainbow");
         assert_eq!(passthrough.color, RgbColor::new(11, 22, 33));
+    }
+
+    #[test]
+    fn normalize_emulation_target_accepts_aliases_and_rejects_unknown() {
+        assert_eq!(normalize_emulation_target("off").unwrap(), "off");
+        assert_eq!(normalize_emulation_target("NONE").unwrap(), "off");
+        assert_eq!(normalize_emulation_target("x360").unwrap(), "x360");
+        assert_eq!(normalize_emulation_target("xbox360").unwrap(), "x360");
+        assert_eq!(normalize_emulation_target("XInput").unwrap(), "x360");
+        assert_eq!(normalize_emulation_target("ds4").unwrap(), "ds4");
+        assert_eq!(normalize_emulation_target("DualShock4").unwrap(), "ds4");
+        assert!(normalize_emulation_target("switch").is_err());
+    }
+
+    #[test]
+    fn sanitize_gamepad_config_clamps_bounds_and_preserves_ui_presets() {
+        let raw = GamepadConfig {
+            inner_deadzone_l: 99,
+            outer_deadzone_l: 10,
+            anti_deadzone_l: 80,
+            curve_l: "invalid".into(),
+            curve_gamma_l: f32::NAN,
+            curve_gamma_r: 9.0,
+            trigger_deadzone: 90,
+            trigger_hair: 10,
+            rumble_scale: 250,
+            dinput_preset: "playstation".into(),
+            emulation_target: "xbox360".into(),
+            selected_source_id: Some("   ".into()),
+            gyro_mode: "invalid".into(),
+            gyro_activation: "invalid".into(),
+            gyro_sensitivity: 10.0,
+            gyro_deadzone: -5.0,
+            gyro_smoothing: 99,
+            gyro_yaw_axis: "roll".into(),
+            ..Default::default()
+        };
+        let clean = sanitize_gamepad_config(raw);
+        assert_eq!(clean.inner_deadzone_l, 40);
+        assert_eq!(clean.outer_deadzone_l, 60);
+        assert_eq!(clean.anti_deadzone_l, 25);
+        assert_eq!(clean.curve_l, "linear");
+        assert_eq!(clean.curve_gamma_l, 1.0);
+        assert_eq!(clean.curve_gamma_r, 3.0);
+        assert_eq!(clean.trigger_deadzone, 40);
+        assert_eq!(clean.trigger_hair, 40);
+        assert_eq!(clean.rumble_scale, 100);
+        assert_eq!(clean.dinput_preset, "playstation");
+        assert_eq!(clean.emulation_target, "x360");
+        assert_eq!(clean.selected_source_id, None);
+        assert_eq!(clean.gyro_mode, "right_stick");
+        assert_eq!(clean.gyro_activation, "lt");
+        assert_eq!(clean.gyro_sensitivity, 5.0);
+        assert_eq!(clean.gyro_deadzone, 0.0);
+        assert_eq!(clean.gyro_smoothing, 80);
+        assert_eq!(clean.gyro_yaw_axis, "roll");
+    }
+
+    #[test]
+    fn smooth_gyro_applies_ema_and_resets_when_unavailable() {
+        let mut prev = None;
+        let s1 = GamepadGyro {
+            available: true,
+            pitch: 10.0,
+            yaw: 20.0,
+            roll: 30.0,
+            accel_x: 0.0,
+            accel_y: 0.0,
+            accel_z: 1.0,
+        };
+        let out1 = smooth_gyro(&mut prev, s1, 50);
+        assert_eq!(out1, s1);
+
+        let s2 = GamepadGyro {
+            available: true,
+            pitch: 30.0,
+            yaw: 40.0,
+            roll: 30.0,
+            accel_x: 0.0,
+            accel_y: 0.0,
+            accel_z: 1.0,
+        };
+        // smoothing=50 -> alpha=0.5
+        let out2 = smooth_gyro(&mut prev, s2, 50);
+        assert!((out2.pitch - 20.0).abs() < 1e-4);
+        assert!((out2.yaw - 30.0).abs() < 1e-4);
+
+        // Unavailable sample clears EMA state
+        let out3 = smooth_gyro(&mut prev, GamepadGyro::default(), 50);
+        assert!(!out3.available);
+        assert!(prev.is_none());
     }
 }
