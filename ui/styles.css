@@ -2932,24 +2932,27 @@ a:focus-visible,
 
 .mb-visual-wrap {
   background:
-    radial-gradient(ellipse 68% 58% at 50% 48%, rgba(255, 100, 0, 0.06) 0%, transparent 72%),
+    radial-gradient(ellipse 52% 72% at 50% 50%, rgba(255, 100, 0, 0.06) 0%, transparent 72%),
     radial-gradient(circle at 50% 50%, #171b24 0%, #0b0e14 86%);
-  padding: 14px 14px;
+  padding: 14px 16px;
+  min-height: 290px;
 }
 
 .mb-ambient-glow {
-  inset: 18% 14%;
+  inset: 14% 26%;
   filter: blur(52px);
   opacity: 0.24;
 }
 
 .mb-svg {
-  position: relative;
-  width: 100%;
-  max-width: 600px;
-  height: auto;
-  z-index: 1;
   display: block;
+  height: clamp(265px, 37vh, 340px);
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: 380 / 440;
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.55));
 }
 
 /* Unified Hub Sub-Tab Bar & Sub-Panels */

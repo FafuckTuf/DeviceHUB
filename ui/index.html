@@ -176,10 +176,10 @@
               </div>
             </div>
 
-            <!-- Interactive SVG Motherboard Visual (Gigabyte RGB Fusion style) -->
+            <!-- Interactive SVG Motherboard Visual (Portrait ATX 244x305mm proportions) -->
             <div class="kb-visual-wrap mb-visual-wrap hidden" id="mbVisualWrap">
               <div class="kb-ambient-glow mb-ambient-glow" id="mbAmbientGlow"></div>
-              <svg class="mb-svg" id="mbSvg" viewBox="0 0 640 240" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <svg class="mb-svg" id="mbSvg" viewBox="0 0 380 440" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                 <defs>
                   <linearGradient id="mbLedGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                     <stop offset="0%" id="mbGradStop1" stop-color="#ff6400" />
@@ -190,227 +190,493 @@
                     <stop offset="100%" id="mbGradVertStop2" stop-color="#ff6400" />
                   </linearGradient>
                   <linearGradient id="mbPcbGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#141822" />
-                    <stop offset="52%" stop-color="#10131c" />
-                    <stop offset="100%" stop-color="#0b0d13" />
+                    <stop offset="0%" stop-color="#171b26" />
+                    <stop offset="48%" stop-color="#10141e" />
+                    <stop offset="100%" stop-color="#090c12" />
                   </linearGradient>
                   <linearGradient id="mbArmorGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#252b3b" />
-                    <stop offset="55%" stop-color="#1a1f2b" />
-                    <stop offset="100%" stop-color="#12161f" />
+                    <stop offset="0%" stop-color="#2a3142" />
+                    <stop offset="50%" stop-color="#1b202d" />
+                    <stop offset="100%" stop-color="#11151e" />
                   </linearGradient>
                   <linearGradient id="mbHeatsinkGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="#2c3345" />
-                    <stop offset="50%" stop-color="#1c212e" />
-                    <stop offset="100%" stop-color="#131720" />
+                    <stop offset="0%" stop-color="#31394d" />
+                    <stop offset="52%" stop-color="#1d2331" />
+                    <stop offset="100%" stop-color="#121620" />
                   </linearGradient>
                   <linearGradient id="mbMetalGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stop-color="#4e5870" />
-                    <stop offset="48%" stop-color="#2b3242" />
-                    <stop offset="100%" stop-color="#58637d" />
+                    <stop offset="0%" stop-color="#5a6580" />
+                    <stop offset="32%" stop-color="#2f3647" />
+                    <stop offset="68%" stop-color="#48526b" />
+                    <stop offset="100%" stop-color="#697592" />
                   </linearGradient>
-                  <filter id="mbLedBlur" x="-30%" y="-30%" width="160%" height="160%">
-                    <feGaussianBlur stdDeviation="4.5" result="blur" />
+                  <radialGradient id="mbBatteryGrad" cx="38%" cy="34%" r="65%">
+                    <stop offset="0%" stop-color="#d8e0ed" />
+                    <stop offset="55%" stop-color="#8b96ad" />
+                    <stop offset="100%" stop-color="#475166" />
+                  </radialGradient>
+                  <radialGradient id="mbGoldCapGrad" cx="35%" cy="32%" r="68%">
+                    <stop offset="0%" stop-color="#f2cf7e" />
+                    <stop offset="65%" stop-color="#b98a2c" />
+                    <stop offset="100%" stop-color="#6e5018" />
+                  </radialGradient>
+                  <filter id="mbLedBlur" x="-40%" y="-40%" width="180%" height="180%">
+                    <feGaussianBlur stdDeviation="3.4" result="blur" />
                     <feMerge>
                       <feMergeNode in="blur" />
                       <feMergeNode in="SourceGraphic" />
                     </feMerge>
                   </filter>
-                  <filter id="mbLedBlurSoft" x="-40%" y="-40%" width="180%" height="180%">
-                    <feGaussianBlur stdDeviation="7" result="blur" />
+                  <filter id="mbLedBlurSoft" x="-50%" y="-50%" width="200%" height="200%">
+                    <feGaussianBlur stdDeviation="5.5" result="blur" />
                     <feMerge>
                       <feMergeNode in="blur" />
                       <feMergeNode in="SourceGraphic" />
                     </feMerge>
                   </filter>
-                  <pattern id="mbTracePat" width="28" height="28" patternUnits="userSpaceOnUse">
-                    <path d="M0 14 L10 14 L14 10 L28 10 M6 28 L6 22 L12 16 M20 0 L20 6 L24 10" fill="none" stroke="rgba(148,163,184,0.065)" stroke-width="1" />
-                    <circle cx="14" cy="10" r="1" fill="rgba(148,163,184,0.08)" />
+                  <pattern id="mbTracePat" width="32" height="32" patternUnits="userSpaceOnUse">
+                    <path d="M0 16 L10 16 L16 10 L32 10 M8 32 L8 24 L14 18 M22 0 L22 7 L26 11 M0 26 L4 26 L10 20" fill="none" stroke="rgba(148,163,184,0.068)" stroke-width="0.9" />
+                    <circle cx="16" cy="10" r="0.95" fill="rgba(148,163,184,0.09)" />
+                    <circle cx="8" cy="24" r="0.85" fill="rgba(148,163,184,0.075)" />
                   </pattern>
                 </defs>
 
-                <!-- Main Brushed PCB Chassis -->
-                <rect x="8" y="6" width="624" height="228" rx="10" fill="url(#mbPcbGrad)" stroke="#2c3345" stroke-width="1.8" />
-                <rect x="12" y="10" width="616" height="220" rx="8" fill="url(#mbTracePat)" />
-                <rect x="12" y="10" width="616" height="220" rx="8" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="1" />
+                <!-- Main Brushed ATX PCB Chassis (360x420 ~ 244x305mm ATX) -->
+                <rect x="10" y="10" width="360" height="420" rx="10" fill="url(#mbPcbGrad)" stroke="#31394d" stroke-width="1.8" />
+                <rect x="14" y="14" width="352" height="412" rx="8" fill="url(#mbTracePat)" />
+                <rect x="14" y="14" width="352" height="412" rx="8" fill="none" stroke="rgba(255,255,255,0.045)" stroke-width="1" />
 
-                <!-- 6 PCB Mounting Standoff Holes -->
-                <g fill="#07090d" stroke="#47516a" stroke-width="1.4">
-                  <circle cx="24" cy="20" r="4" /><circle cx="320" cy="18" r="3.6" /><circle cx="614" cy="20" r="4" />
-                  <circle cx="24" cy="220" r="4" /><circle cx="320" cy="222" r="3.6" /><circle cx="614" cy="220" r="4" />
+                <!-- Subtle Structural Silkscreen PCB Routing Lines -->
+                <g fill="none" stroke="rgba(148,163,184,0.11)" stroke-width="0.85">
+                  <path d="M236 52 V190 M240 52 V190 M244 52 V190" />
+                  <path d="M126 188 V202 M132 188 V202 M138 188 V202 M144 188 V202" />
+                  <path d="M180 188 V202 M186 188 V202 M192 188 V202" />
+                  <path d="M68 238 H308 M68 386 H232" />
+                  <path d="M236 270 V388" />
                 </g>
 
-                <!-- Top VRM Heatsink Armor -->
+                <!-- 9 ATX Mounting Standoff Holes (3x3 Grid) -->
                 <g>
-                  <path d="M126 14 L310 14 L318 22 L318 42 L134 42 L126 34 Z" fill="url(#mbHeatsinkGrad)" stroke="#394156" stroke-width="1.2" />
-                  <line x1="150" y1="14" x2="150" y2="42" stroke="#10131b" stroke-width="2" />
-                  <line x1="176" y1="14" x2="176" y2="42" stroke="#10131b" stroke-width="2" />
-                  <line x1="202" y1="14" x2="202" y2="42" stroke="#10131b" stroke-width="2" />
-                  <line x1="228" y1="14" x2="228" y2="42" stroke="#10131b" stroke-width="2" />
-                  <line x1="254" y1="14" x2="254" y2="42" stroke="#10131b" stroke-width="2" />
-                  <line x1="280" y1="14" x2="280" y2="42" stroke="#10131b" stroke-width="2" />
-                  <line x1="138" y1="28" x2="306" y2="28" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+                  <!-- Top Row -->
+                  <g transform="translate(24,24)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
+                  <g transform="translate(238,24)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
+                  <g transform="translate(356,24)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
+                  <!-- Middle Row -->
+                  <g transform="translate(24,196)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
+                  <g transform="translate(238,196)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
+                  <g transform="translate(356,196)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
+                  <!-- Bottom Row -->
+                  <g transform="translate(24,416)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
+                  <g transform="translate(238,416)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
+                  <g transform="translate(356,416)">
+                    <circle r="6.8" fill="none" stroke="#5b6680" stroke-width="0.7" stroke-dasharray="1.8 1.8" />
+                    <circle r="4.1" fill="#07090e" stroke="#687492" stroke-width="1.35" />
+                  </g>
                 </g>
 
-                <!-- Left Rear I/O Armor Shroud -->
+                <!-- Rear I/O Port Blocks (Protruding along Left Edge) -->
+                <g fill="#2b3346" stroke="#47536e" stroke-width="0.9">
+                  <rect x="8" y="42" width="10" height="16" rx="1.2" />
+                  <rect x="8" y="62" width="10" height="18" rx="1.2" />
+                  <rect x="8" y="84" width="10" height="18" rx="1.2" />
+                  <rect x="8" y="106" width="10" height="18" rx="1.2" />
+                  <rect x="8" y="128" width="10" height="14" rx="1.2" />
+                  <rect x="8" y="146" width="10" height="12" rx="1.2" />
+                  <!-- Gold Wi-Fi Antenna Jacks -->
+                  <circle cx="11" cy="149.5" r="1.4" fill="#d9ad4e" stroke="none" />
+                  <circle cx="11" cy="154.5" r="1.4" fill="#d9ad4e" stroke="none" />
+                </g>
+
+                <!-- Rear I/O Armor Shroud (Top-Left, notched for standoff at 24,24) -->
                 <g>
-                  <path d="M16 14 L118 14 L118 118 L92 142 L16 142 Z" fill="url(#mbArmorGrad)" stroke="#3c455c" stroke-width="1.4" />
-                  <path d="M22 24 L106 24 L106 108 L86 128 L22 128 Z" fill="#12161f" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-                  <path d="M28 42 L98 42 M28 56 L98 56 M28 70 L98 70 M28 84 L92 84" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
-                  <rect x="18" y="34" width="6" height="16" rx="1" fill="#2b3140" />
-                  <rect x="18" y="56" width="6" height="16" rx="1" fill="#2b3140" />
-                  <rect x="18" y="78" width="6" height="18" rx="1" fill="#2b3140" />
-                  <rect x="18" y="102" width="6" height="14" rx="1" fill="#2b3140" />
+                  <path d="M36 18 L92 18 L95 21 L95 150 L80 166 L18 166 L16 164 L16 38 Z" fill="url(#mbArmorGrad)" stroke="#414b66" stroke-width="1.4" />
+                  <path d="M40 25 L87 25 L89 27 L89 144 L76 158 L24 158 L24 41 Z" fill="#121620" stroke="rgba(255,255,255,0.065)" stroke-width="0.9" />
+                  <!-- Machined Surface Lines -->
+                  <g stroke="rgba(255,255,255,0.075)" stroke-width="0.9">
+                    <line x1="48" y1="42" x2="84" y2="42" />
+                    <line x1="48" y1="54" x2="84" y2="54" />
+                    <line x1="48" y1="66" x2="84" y2="66" />
+                    <line x1="48" y1="78" x2="84" y2="78" />
+                    <line x1="48" y1="90" x2="84" y2="90" />
+                    <line x1="48" y1="102" x2="84" y2="102" />
+                    <line x1="48" y1="114" x2="84" y2="114" />
+                    <line x1="48" y1="126" x2="84" y2="126" />
+                  </g>
+                  <!-- Subtle Screw Heads -->
+                  <circle cx="43" cy="23" r="1.4" fill="#6f7c99" />
+                  <circle cx="88" cy="23" r="1.4" fill="#6f7c99" />
+                  <circle cx="24" cy="152" r="1.4" fill="#6f7c99" />
                 </g>
 
-                <!-- Choke Inductors & VRM Capacitors around CPU -->
-                <g fill="#222735" stroke="#394156" stroke-width="0.9">
-                  <rect x="140" y="48" width="12" height="12" rx="2" />
-                  <rect x="158" y="48" width="12" height="12" rx="2" />
-                  <rect x="176" y="48" width="12" height="12" rx="2" />
-                  <rect x="194" y="48" width="12" height="12" rx="2" />
-                  <rect x="212" y="48" width="12" height="12" rx="2" />
-                  <rect x="230" y="48" width="12" height="12" rx="2" />
-                  <rect x="248" y="48" width="12" height="12" rx="2" />
-                  <rect x="266" y="48" width="12" height="12" rx="2" />
-                </g>
-                <g fill="#3a4358" stroke="#5b6682" stroke-width="0.6">
-                  <circle cx="146" cy="68" r="3" /><circle cx="164" cy="68" r="3" />
-                  <circle cx="182" cy="68" r="3" /><circle cx="200" cy="68" r="3" />
-                  <circle cx="218" cy="68" r="3" /><circle cx="236" cy="68" r="3" />
-                  <circle cx="254" cy="68" r="3" /><circle cx="272" cy="68" r="3" />
-                </g>
-
-                <!-- CPU Socket (Center-Left) with Retention Bracket & Pin Array -->
+                <!-- Top EPS CPU Power Headers (8-pin + 4-pin) & CPU_FAN -->
                 <g>
-                  <rect x="152" y="78" width="114" height="72" rx="6" fill="#171b24" stroke="#3c465e" stroke-width="1.3" />
-                  <rect x="166" y="85" width="86" height="58" rx="4" fill="url(#mbMetalGrad)" stroke="#1b202b" stroke-width="1.2" />
-                  <rect x="176" y="92" width="66" height="44" rx="3" fill="#1d222f" stroke="#11151d" stroke-width="1" />
-                  <!-- CPU IHS subtle pin matrix -->
-                  <rect x="184" y="98" width="50" height="32" rx="2" fill="#2c3345" stroke="rgba(255,255,255,0.16)" stroke-width="0.8" />
-                  <path d="M192 106 H226 M192 114 H226 M192 122 H226" stroke="rgba(148,163,184,0.22)" stroke-width="1" stroke-dasharray="2 2" />
-                  <!-- Retention Arm Lever -->
-                  <path d="M254 88 L262 88 L262 138 L256 142" fill="none" stroke="#8592ad" stroke-width="2" stroke-linecap="round" />
+                  <!-- 8-pin EPS -->
+                  <rect x="112" y="15" width="34" height="12" rx="1.8" fill="#1c2230" stroke="#414b66" stroke-width="1" />
+                  <g fill="#090c12">
+                    <rect x="115.5" y="17.5" width="5" height="3.2" rx="0.5" /><rect x="122.5" y="17.5" width="5" height="3.2" rx="0.5" /><rect x="129.5" y="17.5" width="5" height="3.2" rx="0.5" /><rect x="136.5" y="17.5" width="5" height="3.2" rx="0.5" />
+                    <rect x="115.5" y="21.8" width="5" height="3.2" rx="0.5" /><rect x="122.5" y="21.8" width="5" height="3.2" rx="0.5" /><rect x="129.5" y="21.8" width="5" height="3.2" rx="0.5" /><rect x="136.5" y="21.8" width="5" height="3.2" rx="0.5" />
+                  </g>
+                  <!-- 4-pin EPS -->
+                  <rect x="150" y="15" width="18" height="12" rx="1.8" fill="#1c2230" stroke="#414b66" stroke-width="1" />
+                  <g fill="#090c12">
+                    <rect x="153.5" y="17.5" width="4.5" height="3.2" rx="0.5" /><rect x="160" y="17.5" width="4.5" height="3.2" rx="0.5" />
+                    <rect x="153.5" y="21.8" width="4.5" height="3.2" rx="0.5" /><rect x="160" y="21.8" width="4.5" height="3.2" rx="0.5" />
+                  </g>
+                  <!-- CPU_FAN / AIO_PUMP 4-pin Header -->
+                  <rect x="184" y="18" width="22" height="8" rx="1.2" fill="#202636" stroke="#414b66" stroke-width="0.8" />
+                  <g fill="#cbd5e1">
+                    <circle cx="188.5" cy="22" r="0.95" /><circle cx="192.8" cy="22" r="0.95" /><circle cx="197.1" cy="22" r="0.95" /><circle cx="201.4" cy="22" r="0.95" />
+                  </g>
+                </g>
+
+                <!-- Top VRM Heatsink Armor with Cooling Fins -->
+                <g>
+                  <path d="M112 31 L226 31 L230 35 L230 52 L112 52 Z" fill="url(#mbHeatsinkGrad)" stroke="#404a63" stroke-width="1.2" />
+                  <g stroke="#0f131b" stroke-width="2">
+                    <line x1="126" y1="31" x2="126" y2="48" />
+                    <line x1="140" y1="31" x2="140" y2="48" />
+                    <line x1="154" y1="31" x2="154" y2="48" />
+                    <line x1="168" y1="31" x2="168" y2="48" />
+                    <line x1="182" y1="31" x2="182" y2="48" />
+                    <line x1="196" y1="31" x2="196" y2="48" />
+                    <line x1="210" y1="31" x2="210" y2="48" />
+                  </g>
+                  <line x1="116" y1="39.5" x2="225" y2="39.5" stroke="rgba(255,255,255,0.08)" stroke-width="0.9" />
+                </g>
+
+                <!-- Top VRM Chokes & Solid Capacitors -->
+                <g fill="#232939" stroke="#3c465e" stroke-width="0.85">
+                  <rect x="122" y="55" width="11" height="9" rx="1.5" />
+                  <rect x="137" y="55" width="11" height="9" rx="1.5" />
+                  <rect x="152" y="55" width="11" height="9" rx="1.5" />
+                  <rect x="167" y="55" width="11" height="9" rx="1.5" />
+                  <rect x="182" y="55" width="11" height="9" rx="1.5" />
+                  <rect x="197" y="55" width="11" height="9" rx="1.5" />
+                  <rect x="212" y="55" width="11" height="9" rx="1.5" />
+                </g>
+                <g fill="#3a4358" stroke="#64708f" stroke-width="0.6">
+                  <circle cx="127.5" cy="69.5" r="2.3" /><circle cx="142.5" cy="69.5" r="2.3" />
+                  <circle cx="157.5" cy="69.5" r="2.3" /><circle cx="172.5" cy="69.5" r="2.3" />
+                  <circle cx="187.5" cy="69.5" r="2.3" /><circle cx="202.5" cy="69.5" r="2.3" />
+                  <circle cx="217.5" cy="69.5" r="2.3" />
+                </g>
+
+                <!-- Left VRM Chokes & Solid Capacitors -->
+                <g fill="#232939" stroke="#3c465e" stroke-width="0.85">
+                  <rect x="106" y="82" width="9" height="11" rx="1.5" />
+                  <rect x="106" y="97" width="9" height="11" rx="1.5" />
+                  <rect x="106" y="112" width="9" height="11" rx="1.5" />
+                  <rect x="106" y="127" width="9" height="11" rx="1.5" />
+                  <rect x="106" y="142" width="9" height="11" rx="1.5" />
+                  <rect x="106" y="157" width="9" height="11" rx="1.5" />
+                </g>
+                <g fill="#3a4358" stroke="#64708f" stroke-width="0.6">
+                  <circle cx="100.5" cy="87.5" r="2.2" /><circle cx="100.5" cy="102.5" r="2.2" />
+                  <circle cx="100.5" cy="117.5" r="2.2" /><circle cx="100.5" cy="132.5" r="2.2" />
+                  <circle cx="100.5" cy="147.5" r="2.2" /><circle cx="100.5" cy="162.5" r="2.2" />
+                </g>
+
+                <!-- Square CPU Socket (LGA1700 / AM5) -->
+                <g>
+                  <rect x="120" y="76" width="106" height="106" rx="6" fill="#161a24" stroke="#3f4a64" stroke-width="1.35" />
                   <!-- 4 Cooler Mounting Holes -->
-                  <circle cx="158" cy="84" r="2.6" fill="#080a0f" stroke="#525d75" stroke-width="1" />
-                  <circle cx="260" cy="84" r="2.6" fill="#080a0f" stroke="#525d75" stroke-width="1" />
-                  <circle cx="158" cy="144" r="2.6" fill="#080a0f" stroke="#525d75" stroke-width="1" />
-                  <circle cx="260" cy="144" r="2.6" fill="#080a0f" stroke="#525d75" stroke-width="1" />
+                  <circle cx="127" cy="83" r="2.4" fill="#07090e" stroke="#5b6782" stroke-width="0.95" />
+                  <circle cx="219" cy="83" r="2.4" fill="#07090e" stroke="#5b6782" stroke-width="0.95" />
+                  <circle cx="127" cy="175" r="2.4" fill="#07090e" stroke="#5b6782" stroke-width="0.95" />
+                  <circle cx="219" cy="175" r="2.4" fill="#07090e" stroke="#5b6782" stroke-width="0.95" />
+                  <!-- Metallic Retention Bracket (ILM) -->
+                  <rect x="133" y="89" width="80" height="80" rx="4" fill="url(#mbMetalGrad)" stroke="#1b202b" stroke-width="1.25" />
+                  <!-- Top / Bottom Torx Screws -->
+                  <circle cx="173" cy="93.5" r="2.1" fill="#1d222f" stroke="#8592ad" stroke-width="0.7" />
+                  <circle cx="173" cy="164.5" r="2.1" fill="#1d222f" stroke="#8592ad" stroke-width="0.7" />
+                  <!-- Inner Socket Bed & IHS Center -->
+                  <rect x="141" y="98" width="64" height="62" rx="3" fill="#191e2a" stroke="#11151d" stroke-width="1" />
+                  <rect x="147" y="104" width="52" height="50" rx="2.5" fill="#2b3346" stroke="rgba(255,255,255,0.2)" stroke-width="0.9" />
+                  <path d="M154 114 H192 M154 122 H192 M154 130 H192 M154 138 H192 M154 146 H192" stroke="rgba(148,163,184,0.18)" stroke-width="0.9" stroke-dasharray="2 2" />
+                  <!-- Pin-1 Triangle Marker -->
+                  <polygon points="148,153 155,153 148,146" fill="#94a3b8" opacity="0.6" />
+                  <text x="173" y="131.5" text-anchor="middle" fill="rgba(226,232,240,0.48)" font-size="8" font-weight="700" letter-spacing="1.2" font-family="Cascadia Code, Consolas, monospace">CPU</text>
+                  <!-- Retention Lever Arm -->
+                  <path d="M214 95 L221 95 L221 163 L215 167" fill="none" stroke="#96a3bf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                  <circle cx="221" cy="163" r="1.8" fill="#cbd5e1" />
                 </g>
 
-                <!-- 4 Vertical DDR5 RGB RAM DIMM Sticks -->
+                <!-- 4 Tall Vertical DDR5 RGB RAM DIMMs -->
                 <g>
-                  <!-- DIMM Slot Latch Bars -->
-                  <rect x="336" y="20" width="118" height="6" rx="2" fill="#1f2533" />
-                  <rect x="336" y="138" width="118" height="6" rx="2" fill="#1f2533" />
-                  <!-- DIMM Bodies -->
-                  <rect x="342" y="26" width="18" height="112" rx="2.5" fill="url(#mbHeatsinkGrad)" stroke="#3d465c" stroke-width="1" />
-                  <rect x="372" y="26" width="18" height="112" rx="2.5" fill="url(#mbHeatsinkGrad)" stroke="#3d465c" stroke-width="1" />
-                  <rect x="402" y="26" width="18" height="112" rx="2.5" fill="url(#mbHeatsinkGrad)" stroke="#3d465c" stroke-width="1" />
-                  <rect x="432" y="26" width="18" height="112" rx="2.5" fill="url(#mbHeatsinkGrad)" stroke="#3d465c" stroke-width="1" />
-                </g>
-
-                <!-- 24-Pin ATX Power Header & SATA Stack (Right Edge) -->
-                <g>
-                  <rect x="572" y="32" width="22" height="90" rx="3" fill="#1c212d" stroke="#3c455c" stroke-width="1.2" />
-                  <g fill="#0c0f15" stroke="#2c3345" stroke-width="0.6">
-                    <rect x="575" y="37" width="6" height="6" rx="1" /><rect x="584" y="37" width="6" height="6" rx="1" />
-                    <rect x="575" y="47" width="6" height="6" rx="1" /><rect x="584" y="47" width="6" height="6" rx="1" />
-                    <rect x="575" y="57" width="6" height="6" rx="1" /><rect x="584" y="57" width="6" height="6" rx="1" />
-                    <rect x="575" y="67" width="6" height="6" rx="1" /><rect x="584" y="67" width="6" height="6" rx="1" />
-                    <rect x="575" y="77" width="6" height="6" rx="1" /><rect x="584" y="77" width="6" height="6" rx="1" />
-                    <rect x="575" y="87" width="6" height="6" rx="1" /><rect x="584" y="87" width="6" height="6" rx="1" />
-                    <rect x="575" y="97" width="6" height="6" rx="1" /><rect x="584" y="97" width="6" height="6" rx="1" />
-                    <rect x="575" y="107" width="6" height="6" rx="1" /><rect x="584" y="107" width="6" height="6" rx="1" />
+                  <!-- Top Slot Latch Bar -->
+                  <rect x="246" y="31" width="88" height="6" rx="1.8" fill="#1d2331" stroke="#363f56" stroke-width="0.7" />
+                  <!-- Bottom Slot Latch Bar -->
+                  <rect x="246" y="191" width="88" height="6" rx="1.8" fill="#1d2331" stroke="#363f56" stroke-width="0.7" />
+                  <!-- DIMM Slot Latch Clips -->
+                  <g fill="#353f57">
+                    <rect x="255" y="29" width="8" height="4" rx="0.8" /><rect x="276" y="29" width="8" height="4" rx="0.8" />
+                    <rect x="297" y="29" width="8" height="4" rx="0.8" /><rect x="318" y="29" width="8" height="4" rx="0.8" />
+                    <rect x="255" y="195" width="8" height="4" rx="0.8" /><rect x="276" y="195" width="8" height="4" rx="0.8" />
+                    <rect x="297" y="195" width="8" height="4" rx="0.8" /><rect x="318" y="195" width="8" height="4" rx="0.8" />
                   </g>
-                  <!-- 4 Stacked SATA Ports -->
-                  <rect x="582" y="138" width="42" height="16" rx="2" fill="#1b202b" stroke="#3c455c" stroke-width="1" />
-                  <rect x="582" y="158" width="42" height="16" rx="2" fill="#1b202b" stroke="#3c455c" stroke-width="1" />
-                  <rect x="582" y="178" width="42" height="16" rx="2" fill="#1b202b" stroke="#3c455c" stroke-width="1" />
-                  <rect x="582" y="198" width="42" height="16" rx="2" fill="#1b202b" stroke="#3c455c" stroke-width="1" />
-                  <path d="M588 146 H616 M588 166 H616 M588 186 H616 M588 206 H616" stroke="#0b0d12" stroke-width="3" />
+                  <!-- 4 DIMM Heatspreader Bodies -->
+                  <rect x="252" y="37" width="14" height="154" rx="2.2" fill="url(#mbHeatsinkGrad)" stroke="#424d66" stroke-width="1" />
+                  <rect x="273" y="37" width="14" height="154" rx="2.2" fill="url(#mbHeatsinkGrad)" stroke="#424d66" stroke-width="1" />
+                  <rect x="294" y="37" width="14" height="154" rx="2.2" fill="url(#mbHeatsinkGrad)" stroke="#424d66" stroke-width="1" />
+                  <rect x="315" y="37" width="14" height="154" rx="2.2" fill="url(#mbHeatsinkGrad)" stroke="#424d66" stroke-width="1" />
                 </g>
 
-                <!-- Audio Section Capacitors (Lower-Left) -->
+                <!-- Upper-Right Diagnostic LEDs & Top-Right ARGB Header -->
                 <g>
-                  <rect x="20" y="154" width="64" height="58" rx="4" fill="#12151e" stroke="#252c3b" stroke-width="1" />
-                  <g fill="#a1adc4" stroke="#47516a" stroke-width="0.9">
-                    <circle cx="34" cy="172" r="5" /><circle cx="34" cy="188" r="5" /><circle cx="34" cy="202" r="4" />
-                    <circle cx="52" cy="176" r="4.5" /><circle cx="52" cy="194" r="4.5" />
+                  <rect x="342" y="42" width="20" height="8" rx="1.2" fill="#202636" stroke="#414b66" stroke-width="0.8" />
+                  <circle cx="346" cy="46" r="1" fill="#eab308" />
+                  <circle cx="352" cy="46" r="1" fill="#eab308" />
+                  <circle cx="358" cy="46" r="1" fill="#eab308" />
+                </g>
+
+                <!-- 24-Pin ATX Motherboard Power Connector (Right Edge) -->
+                <g>
+                  <rect x="342" y="64" width="21" height="114" rx="2.5" fill="#1b212f" stroke="#414b66" stroke-width="1.2" />
+                  <rect x="362" y="114" width="3" height="14" rx="0.8" fill="#3a4358" />
+                  <g fill="#090c12" stroke="#2c3345" stroke-width="0.55">
+                    <rect x="345" y="68.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="68.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="77.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="77.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="86.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="86.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="95.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="95.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="104.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="104.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="113.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="113.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="122.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="122.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="131.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="131.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="140.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="140.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="149.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="149.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="158.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="158.5" width="6" height="6" rx="0.8" />
+                    <rect x="345" y="167.5" width="6" height="6" rx="0.8" /><rect x="353.5" y="167.5" width="6" height="6" rx="0.8" />
                   </g>
-                  <rect x="64" y="168" width="14" height="22" rx="1.5" fill="#1f2533" stroke="#3c455c" stroke-width="0.8" />
                 </g>
 
-                <!-- M.2 NVMe Thermal Armor Shield + Silkscreen Motherboard Name -->
+                <!-- Front USB-C Type-E & USB 3.2 Headers (Right Edge below 24-pin) -->
                 <g>
-                  <rect x="116" y="158" width="234" height="22" rx="3" fill="url(#mbArmorGrad)" stroke="#3e4860" stroke-width="1.2" />
-                  <circle cx="123" cy="169" r="2.1" fill="#6f7b96" />
-                  <circle cx="343" cy="169" r="2.1" fill="#6f7b96" />
-                  <text id="mbSilkscreenText" x="233" y="172.5" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-weight="700" letter-spacing="0.9" font-family="Cascadia Code, Consolas, monospace">MOTHERBOARD</text>
+                  <rect x="345" y="216" width="16" height="20" rx="2" fill="url(#mbMetalGrad)" stroke="#687594" stroke-width="0.9" />
+                  <rect x="348" y="220" width="10" height="12" rx="1" fill="#11151e" />
+                  <rect x="345" y="244" width="16" height="30" rx="2" fill="#1b2232" stroke="#3b4d70" stroke-width="1" />
+                  <rect x="348" y="248" width="10" height="22" rx="1" fill="#0d1422" />
+                  <line x1="353" y1="251" x2="353" y2="267" stroke="#38bdf8" stroke-width="0.9" stroke-dasharray="1.5 2" opacity="0.65" />
                 </g>
 
-                <!-- Reinforced Metallic PCIe x16 Slot & Secondary PCIe x4 -->
+                <!-- 4 Stacked Right-Angle SATA 6Gb/s Ports (Lower-Right Edge) -->
                 <g>
-                  <rect x="116" y="186" width="212" height="11" rx="2" fill="url(#mbMetalGrad)" stroke="#687594" stroke-width="1.1" />
-                  <rect x="122" y="189.5" width="194" height="4" rx="1" fill="#090c12" />
-                  <rect x="330" y="184" width="14" height="15" rx="2" fill="#252c3b" stroke="#47516a" stroke-width="1" />
-                  <!-- Secondary PCIe x4 -->
-                  <rect x="116" y="203" width="112" height="8" rx="1.5" fill="#1a1f2b" stroke="#394156" stroke-width="1" />
-                  <rect x="120" y="205.5" width="102" height="3" rx="0.8" fill="#090c12" />
+                  <rect x="336" y="288" width="30" height="17" rx="2" fill="#1b202d" stroke="#414b66" stroke-width="1" />
+                  <rect x="336" y="310" width="30" height="17" rx="2" fill="#1b202d" stroke="#414b66" stroke-width="1" />
+                  <rect x="336" y="332" width="30" height="17" rx="2" fill="#1b202d" stroke="#414b66" stroke-width="1" />
+                  <rect x="336" y="354" width="30" height="17" rx="2" fill="#1b202d" stroke="#414b66" stroke-width="1" />
+                  <g stroke="#080b10" stroke-width="3.2" stroke-linecap="round">
+                    <path d="M342 296.5 H360" />
+                    <path d="M342 318.5 H360" />
+                    <path d="M342 340.5 H360" />
+                    <path d="M342 362.5 H360" />
+                  </g>
+                  <g fill="#4e5975">
+                    <rect x="336" y="294" width="3" height="5" /><rect x="336" y="316" width="3" height="5" />
+                    <rect x="336" y="338" width="3" height="5" /><rect x="336" y="360" width="3" height="5" />
+                  </g>
                 </g>
 
-                <!-- CMOS CR2032 Battery -->
+                <!-- Primary M.2 NVMe Thermal Shield + Silkscreen Motherboard Name -->
                 <g>
-                  <circle cx="394" cy="196" r="14" fill="#1b202b" stroke="#47516a" stroke-width="1.2" />
-                  <circle cx="394" cy="196" r="11" fill="url(#mbMetalGrad)" />
-                  <circle cx="394" cy="196" r="6" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="0.7" />
-                  <text x="394" y="198.5" text-anchor="middle" fill="#e2e8f0" font-size="6.5" font-weight="700">3V</text>
+                  <path d="M68 206 L312 206 L320 214 L320 232 L316 236 L68 236 Z" fill="url(#mbArmorGrad)" stroke="#444f6b" stroke-width="1.25" />
+                  <line x1="74" y1="210" x2="306" y2="210" stroke="rgba(255,255,255,0.06)" stroke-width="0.9" />
+                  <circle cx="77" cy="221" r="2.2" fill="#828fa8" stroke="#181c26" stroke-width="0.7" />
+                  <circle cx="309" cy="221" r="2.2" fill="#828fa8" stroke="#181c26" stroke-width="0.7" />
+                  <text id="mbSilkscreenText" x="193" y="225" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700" letter-spacing="0.8" font-family="Cascadia Code, Consolas, monospace">MOTHERBOARD</text>
                 </g>
 
-                <!-- Bottom-Right PCH Chipset Armor Heatsink -->
+                <!-- Primary Reinforced Steel PCIe x16 GPU Slot -->
                 <g>
-                  <path d="M446 154 L564 154 L574 166 L574 212 L446 212 L434 200 L434 166 Z" fill="url(#mbArmorGrad)" stroke="#3e4860" stroke-width="1.5" />
-                  <path d="M454 162 L556 162 L564 172 L564 204 L454 204 L444 194 L444 172 Z" fill="#12161f" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-                  <path d="M460 198 L496 162 M474 204 L516 162 M538 204 L564 178" stroke="rgba(255,255,255,0.06)" stroke-width="1.2" />
+                  <rect x="68" y="246" width="146" height="15" rx="2" fill="url(#mbMetalGrad)" stroke="#7583a3" stroke-width="1.2" />
+                  <rect x="74" y="250.5" width="30" height="5.5" rx="1" fill="#080b10" />
+                  <rect x="108" y="250.5" width="99" height="5.5" rx="1" fill="#080b10" />
+                  <!-- Right Retention Wing Clip -->
+                  <path d="M216 244 L228 244 L230 247 L230 260 L228 263 L216 263 Z" fill="#252c3d" stroke="#515d7a" stroke-width="1" />
+                  <rect x="220" y="248" width="5" height="11" rx="0.8" fill="#131722" />
                 </g>
 
-                <!-- Bottom Edge 5V ARGB & 12V RGB Pin Headers -->
+                <!-- Secondary PCIe x1 Slot -->
                 <g>
-                  <rect x="132" y="219" width="22" height="9" rx="1.5" fill="#202634" stroke="#47516a" stroke-width="0.8" />
-                  <circle cx="137" cy="223.5" r="1.1" fill="#eab308" /><circle cx="143" cy="223.5" r="1.1" fill="#eab308" /><circle cx="149" cy="223.5" r="1.1" fill="#eab308" />
-                  <rect x="164" y="219" width="26" height="9" rx="1.5" fill="#202634" stroke="#47516a" stroke-width="0.8" />
-                  <circle cx="169" cy="223.5" r="1.1" fill="#cbd5e1" /><circle cx="174.5" cy="223.5" r="1.1" fill="#cbd5e1" /><circle cx="180" cy="223.5" r="1.1" fill="#cbd5e1" /><circle cx="185.5" cy="223.5" r="1.1" fill="#cbd5e1" />
-                  <rect x="206" y="219" width="38" height="9" rx="1.5" fill="#1d222f" stroke="#394156" stroke-width="0.8" />
-                  <rect x="260" y="219" width="36" height="9" rx="1.5" fill="#1d222f" stroke="#394156" stroke-width="0.8" />
-                  <rect x="348" y="219" width="44" height="9" rx="1.5" fill="#1d222f" stroke="#394156" stroke-width="0.8" />
-                  <rect x="466" y="219" width="40" height="9" rx="1.5" fill="#1d222f" stroke="#394156" stroke-width="0.8" />
+                  <rect x="68" y="274" width="46" height="10" rx="1.5" fill="#1a202e" stroke="#3d4760" stroke-width="1" />
+                  <rect x="72" y="277" width="14" height="4" rx="0.6" fill="#080b10" />
+                  <rect x="89" y="277" width="21" height="4" rx="0.6" fill="#080b10" />
                 </g>
 
-                <!-- Glowing Synchronized RGB Lighting Group -->
-                <g id="mbLedGlowGroup" opacity="0.92">
-                  <!-- Rear I/O Armor Vertical RGB Lightbar -->
-                  <rect x="44" y="28" width="6" height="94" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
-                  <path d="M58 28 L94 28 L100 34 L100 100 L82 118 L58 118" fill="none" stroke="url(#mbLedGradVert)" stroke-width="2.2" stroke-linejoin="round" filter="url(#mbLedBlur)" opacity="0.72" />
+                <!-- CR2032 CMOS Battery -->
+                <g>
+                  <circle cx="210" cy="278" r="13.5" fill="#1a202d" stroke="#47536e" stroke-width="1.2" />
+                  <circle cx="210" cy="278" r="10.8" fill="url(#mbBatteryGrad)" />
+                  <circle cx="210" cy="278" r="6.8" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="0.7" />
+                  <!-- Retention Clip Tab -->
+                  <rect x="221" y="274.5" width="4" height="7" rx="1" fill="#6f7c99" />
+                  <text x="210" y="280.2" text-anchor="middle" fill="#1b212e" font-size="6.4" font-weight="800" font-family="Cascadia Code, Consolas, monospace">3V</text>
+                </g>
 
-                  <!-- Top VRM Heatsink Accent Strip -->
-                  <rect x="138" y="37" width="166" height="3.2" rx="1.6" fill="url(#mbLedGrad)" filter="url(#mbLedBlur)" />
+                <!-- Second M.2 NVMe Heatsink -->
+                <g>
+                  <path d="M68 298 L216 298 L224 306 L224 324 L68 324 Z" fill="url(#mbArmorGrad)" stroke="#3f4a64" stroke-width="1.15" />
+                  <g stroke="rgba(255,255,255,0.06)" stroke-width="1">
+                    <line x1="88" y1="324" x2="112" y2="298" />
+                    <line x1="100" y1="324" x2="124" y2="298" />
+                    <line x1="176" y1="324" x2="200" y2="298" />
+                  </g>
+                  <circle cx="77" cy="311" r="2" fill="#7c88a3" />
+                  <circle cx="214" cy="311" r="2" fill="#7c88a3" />
+                  <text x="146" y="313.8" text-anchor="middle" fill="rgba(203,213,225,0.58)" font-size="7.2" font-weight="700" letter-spacing="1" font-family="Cascadia Code, Consolas, monospace">M.2_2 NVMe</text>
+                </g>
 
-                  <!-- 4 Glowing DDR5 RAM Diffuser Lightbars -->
-                  <rect x="346.5" y="30" width="9" height="104" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
-                  <rect x="376.5" y="30" width="9" height="104" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
-                  <rect x="406.5" y="30" width="9" height="104" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
-                  <rect x="436.5" y="30" width="9" height="104" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
+                <!-- Secondary PCIe x16 Slot -->
+                <g>
+                  <rect x="68" y="335" width="144" height="14" rx="2" fill="#1e2433" stroke="#525f7d" stroke-width="1.1" />
+                  <rect x="74" y="339.5" width="29" height="4.8" rx="0.8" fill="#080b10" />
+                  <rect x="107" y="339.5" width="98" height="4.8" rx="0.8" fill="#080b10" />
+                  <rect x="214" y="334" width="12" height="16" rx="1.6" fill="#252c3d" stroke="#47536e" stroke-width="0.9" />
+                </g>
 
-                  <!-- M.2 Shield Edge RGB Accent -->
-                  <line x1="130" y1="158" x2="336" y2="158" stroke="url(#mbLedGrad)" stroke-width="2.2" stroke-linecap="round" filter="url(#mbLedBlur)" opacity="0.88" />
+                <!-- Third PCIe x16/x4 Slot -->
+                <g>
+                  <rect x="68" y="364" width="144" height="12" rx="1.8" fill="#1a1f2d" stroke="#3c465e" stroke-width="1" />
+                  <rect x="74" y="367.8" width="29" height="4.2" rx="0.8" fill="#080b10" />
+                  <rect x="107" y="367.8" width="98" height="4.2" rx="0.8" fill="#080b10" />
+                  <rect x="214" y="363" width="12" height="14" rx="1.5" fill="#202636" stroke="#3c465e" stroke-width="0.85" />
+                </g>
 
-                  <!-- Audio Isolation Glow Line -->
-                  <path d="M90 148 L90 216" stroke="url(#mbLedGradVert)" stroke-width="1.8" stroke-linecap="round" filter="url(#mbLedBlur)" opacity="0.65" />
+                <!-- Isolated Audio PCB Zone (Lower-Left) -->
+                <g>
+                  <rect x="18" y="242" width="40" height="158" rx="5" fill="#0d1017" stroke="#252c3d" stroke-width="1" />
+                  <!-- Audio EMI Codec Chip -->
+                  <rect x="25" y="256" width="26" height="26" rx="2.5" fill="#1c2230" stroke="#4e5975" stroke-width="1" />
+                  <rect x="29" y="260" width="18" height="18" rx="1.5" fill="#141822" stroke="rgba(255,255,255,0.08)" stroke-width="0.7" />
+                  <text x="38" y="271.2" text-anchor="middle" fill="rgba(203,213,225,0.52)" font-size="5.6" font-weight="700" font-family="Cascadia Code, Consolas, monospace">ALC</text>
+                  <!-- 5 Gold/Silver Nichicon-style Audio Capacitors -->
+                  <g>
+                    <g transform="translate(38,302)">
+                      <circle r="6.2" fill="url(#mbGoldCapGrad)" stroke="#4f3b14" stroke-width="0.8" />
+                      <circle r="3.6" fill="#d3dae6" opacity="0.28" />
+                      <path d="M-3 -3 L3 -3" stroke="#3c2d10" stroke-width="1.2" />
+                    </g>
+                    <g transform="translate(38,320)">
+                      <circle r="6.2" fill="url(#mbGoldCapGrad)" stroke="#4f3b14" stroke-width="0.8" />
+                      <circle r="3.6" fill="#d3dae6" opacity="0.28" />
+                      <path d="M-3 -3 L3 -3" stroke="#3c2d10" stroke-width="1.2" />
+                    </g>
+                    <g transform="translate(38,338)">
+                      <circle r="6.2" fill="url(#mbGoldCapGrad)" stroke="#4f3b14" stroke-width="0.8" />
+                      <circle r="3.6" fill="#d3dae6" opacity="0.28" />
+                      <path d="M-3 -3 L3 -3" stroke="#3c2d10" stroke-width="1.2" />
+                    </g>
+                    <g transform="translate(38,356)">
+                      <circle r="6.2" fill="url(#mbGoldCapGrad)" stroke="#4f3b14" stroke-width="0.8" />
+                      <circle r="3.6" fill="#d3dae6" opacity="0.28" />
+                      <path d="M-3 -3 L3 -3" stroke="#3c2d10" stroke-width="1.2" />
+                    </g>
+                    <g transform="translate(38,374)">
+                      <circle r="6.2" fill="url(#mbGoldCapGrad)" stroke="#4f3b14" stroke-width="0.8" />
+                      <circle r="3.6" fill="#d3dae6" opacity="0.28" />
+                      <path d="M-3 -3 L3 -3" stroke="#3c2d10" stroke-width="1.2" />
+                    </g>
+                  </g>
+                </g>
 
-                  <!-- PCH Chipset Geometric Emblem -->
-                  <polygon points="484,183 504,169 524,183 504,197" fill="none" stroke="url(#mbLedGrad)" stroke-width="2.8" stroke-linejoin="round" filter="url(#mbLedBlurSoft)" />
-                  <polygon points="494,183 504,176 514,183 504,190" fill="url(#mbLedGrad)" filter="url(#mbLedBlur)" opacity="0.88" />
-                  <path d="M454 167 H476 M532 199 H554" stroke="url(#mbLedGrad)" stroke-width="2.2" stroke-linecap="round" filter="url(#mbLedBlur)" opacity="0.8" />
+                <!-- Angular Gaming PCH Chipset Armor Heatsink (Lower-Right) -->
+                <g>
+                  <path d="M250 278 L318 278 L328 289 L328 378 L318 388 L250 388 L240 376 L240 290 Z" fill="url(#mbArmorGrad)" stroke="#46526f" stroke-width="1.5" />
+                  <path d="M256 286 L312 286 L320 295 L320 371 L312 380 L256 380 L248 370 L248 296 Z" fill="#11151f" stroke="rgba(255,255,255,0.065)" stroke-width="0.95" />
+                  <!-- Diagonal CNC Brushed Accents -->
+                  <g stroke="rgba(255,255,255,0.065)" stroke-width="1.2">
+                    <line x1="252" y1="316" x2="282" y2="286" />
+                    <line x1="248" y1="336" x2="298" y2="286" />
+                    <line x1="286" y1="380" x2="320" y2="346" />
+                    <line x1="302" y1="380" x2="320" y2="362" />
+                  </g>
+                </g>
+
+                <!-- Bottom Edge Headers: HD_AUDIO, 5V ARGB, 12V RGB, USB 2.0, SYS_FAN, F_PANEL -->
+                <g>
+                  <!-- HD_AUDIO -->
+                  <rect x="44" y="405" width="26" height="10" rx="1.4" fill="#1d2332" stroke="#414b66" stroke-width="0.85" />
+                  <g fill="#cbd5e1"><circle cx="49" cy="408.2" r="0.85" /><circle cx="54" cy="408.2" r="0.85" /><circle cx="59" cy="408.2" r="0.85" /><circle cx="64" cy="408.2" r="0.85" /><circle cx="49" cy="411.8" r="0.85" /><circle cx="54" cy="411.8" r="0.85" /><circle cx="64" cy="411.8" r="0.85" /></g>
+                  <!-- 5V ARGB (3-pin) -->
+                  <rect x="80" y="405" width="22" height="10" rx="1.4" fill="#202636" stroke="#525f7d" stroke-width="0.9" />
+                  <g fill="#eab308"><circle cx="85.5" cy="410" r="1.15" /><circle cx="91" cy="410" r="1.15" /><circle cx="96.5" cy="410" r="1.15" /></g>
+                  <!-- 12V RGB (4-pin) -->
+                  <rect x="110" y="405" width="26" height="10" rx="1.4" fill="#202636" stroke="#525f7d" stroke-width="0.9" />
+                  <g fill="#cbd5e1"><circle cx="115" cy="410" r="1.1" /><circle cx="120.3" cy="410" r="1.1" /><circle cx="125.6" cy="410" r="1.1" /><circle cx="131" cy="410" r="1.1" /></g>
+                  <!-- USB 2.0 Headers -->
+                  <rect x="146" y="405" width="28" height="10" rx="1.4" fill="#1c2230" stroke="#3c465e" stroke-width="0.85" />
+                  <rect x="182" y="405" width="28" height="10" rx="1.4" fill="#1c2230" stroke="#3c465e" stroke-width="0.85" />
+                  <!-- SYS_FAN Headers -->
+                  <rect x="254" y="405" width="22" height="10" rx="1.4" fill="#1c2230" stroke="#3c465e" stroke-width="0.85" />
+                  <rect x="282" y="405" width="22" height="10" rx="1.4" fill="#1c2230" stroke="#3c465e" stroke-width="0.85" />
+                  <!-- Front-Panel Pin Block (F_PANEL) -->
+                  <rect x="310" y="405" width="32" height="10" rx="1.4" fill="#1c2230" stroke="#47536e" stroke-width="0.9" />
+                  <g>
+                    <circle cx="315" cy="408" r="0.9" fill="#ef4444" /><circle cx="320" cy="408" r="0.9" fill="#38bdf8" /><circle cx="325" cy="408" r="0.9" fill="#cbd5e1" /><circle cx="330" cy="408" r="0.9" fill="#10b981" /><circle cx="335" cy="408" r="0.9" fill="#eab308" />
+                    <circle cx="315" cy="412" r="0.9" fill="#cbd5e1" /><circle cx="320" cy="412" r="0.9" fill="#cbd5e1" /><circle cx="325" cy="412" r="0.9" fill="#cbd5e1" /><circle cx="330" cy="412" r="0.9" fill="#cbd5e1" /><circle cx="335" cy="412" r="0.9" fill="#cbd5e1" />
+                  </g>
+                </g>
+
+                <!-- Glowing Synchronized RGB Lighting Group (driven by updateAccentUI) -->
+                <g id="mbLedGlowGroup" opacity="0.94">
+                  <!-- Rear I/O Armor Vertical RGB Lightbar + Angled Edge Trace -->
+                  <rect x="31" y="34" width="6.5" height="114" rx="3.2" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
+                  <rect x="32.8" y="37" width="2.9" height="108" rx="1.5" fill="rgba(255,255,255,0.42)" />
+                  <path d="M46 31 L82 31 L86 35 L86 140 L72 154 L46 154" fill="none" stroke="url(#mbLedGradVert)" stroke-width="2.1" stroke-linejoin="round" filter="url(#mbLedBlur)" opacity="0.8" />
+
+                  <!-- Top VRM Heatsink Horizontal RGB Accent Strip -->
+                  <rect x="118" y="47.5" width="106" height="3.2" rx="1.6" fill="url(#mbLedGrad)" filter="url(#mbLedBlur)" />
+                  <rect x="122" y="48.5" width="98" height="1.2" rx="0.6" fill="rgba(255,255,255,0.42)" />
+
+                  <!-- 4 Vivid Vertical DDR5 RAM RGB Diffuser Bars -->
+                  <rect x="255.7" y="42" width="6.6" height="144" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
+                  <rect x="276.7" y="42" width="6.6" height="144" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
+                  <rect x="297.7" y="42" width="6.6" height="144" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
+                  <rect x="318.7" y="42" width="6.6" height="144" rx="3" fill="url(#mbLedGradVert)" filter="url(#mbLedBlur)" />
+                  <g fill="rgba(255,255,255,0.42)">
+                    <rect x="257.8" y="45" width="2.4" height="138" rx="1.2" />
+                    <rect x="278.8" y="45" width="2.4" height="138" rx="1.2" />
+                    <rect x="299.8" y="45" width="2.4" height="138" rx="1.2" />
+                    <rect x="320.8" y="45" width="2.4" height="138" rx="1.2" />
+                  </g>
+
+                  <!-- Primary M.2 NVMe Shield Subtle RGB Edge -->
+                  <line x1="82" y1="206" x2="306" y2="206" stroke="url(#mbLedGrad)" stroke-width="2.1" stroke-linecap="round" filter="url(#mbLedBlur)" opacity="0.88" />
+
+                  <!-- Vertical Audio Isolation RGB Trace Line -->
+                  <path d="M62 232 V398 L56 404" fill="none" stroke="url(#mbLedGradVert)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" filter="url(#mbLedBlur)" opacity="0.78" />
+
+                  <!-- PCH Chipset Geometric RGB Emblem -->
+                  <polygon points="284,308 306,333 284,358 262,333" fill="none" stroke="url(#mbLedGrad)" stroke-width="2.7" stroke-linejoin="round" filter="url(#mbLedBlurSoft)" />
+                  <polygon points="284,318 297,333 284,348 271,333" fill="url(#mbLedGrad)" filter="url(#mbLedBlur)" opacity="0.9" />
+                  <polygon points="284,324 291,333 284,342 277,333" fill="rgba(255,255,255,0.34)" />
+                  <path d="M256 296 H274 M294 370 H312" stroke="url(#mbLedGrad)" stroke-width="2.1" stroke-linecap="round" filter="url(#mbLedBlur)" opacity="0.84" />
+
+                  <!-- Bottom 5V ARGB Header Active Glow Indicator -->
+                  <rect x="81" y="416.5" width="20" height="2.2" rx="1.1" fill="url(#mbLedGrad)" filter="url(#mbLedBlur)" opacity="0.92" />
                 </g>
               </svg>
             </div>
