@@ -1,31 +1,31 @@
-# AGENTS-INFO.md — Технический справочник DeviceHUB v0.9.0
+# AGENTS-INFO.md — Технический справочник DeviceHUB v0.10.0
 
-> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.9.0** (ранее **ASUSlightHub**).
+> Документ предназначен для AI-агентов и разработчиков. Актуально для **DeviceHUB v0.10.0** (ранее **ASUSlightHub**).
 
 ---
 
-## 1. Общая сводка проекта (Snapshot v0.9.0)
+## 1. Общая сводка проекта (Snapshot v0.10.0)
 
 | Параметр | Значение |
 |---|---|
 | Название / crate | `DeviceHUB` (`device-hub`, bin `DeviceHUB`, lib `device_hub_lib`) |
-| Версия | `0.9.0` (единственный источник: `src-tauri/Cargo.toml`) |
-| Платформа | **Windows-only** (Win32 ACPI, SetupAPI, WASAPI, Registry, USB HID) |
+| Версия | `0.10.0` (единственный источник: `src-tauri/Cargo.toml`) |
+| Платформа | **Windows-only** (Win32 ACPI, SetupAPI, WASAPI, Registry, USB HID, XInput/WinMM, ViGEmBus IOCTL) |
 | Стек | Rust (`edition = "2021"`, `rust-version = "1.88"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера) |
 | Лицензия | `GPL-3.0-only` |
 | Identifier | `io.github.devicehub` |
 | Репозиторий | `https://github.com/FafuckTuf/DeviceHUB` (OTA-валидатор также принимает legacy `FafuckTuf/ASUSlightHub`) |
-| Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — **4.23 MB** (`4,430,336` байт) |
+| Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — ~**4.4 MB** |
 | Release profile | `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` |
-| IPC-команды | **41** `#[tauri::command]` эндпоинт |
-| Покрытие тестами | **141** Rust unit-тест (`cargo test --locked`: **139** lib + **2** bin в `src/main.rs`), 0 failures |
+| IPC-команды | **48** `#[tauri::command]` эндпоинт |
+| Покрытие тестами | **176** Rust unit-тестов (`cargo test --locked`: **174** lib + **2** bin в `src/main.rs`), 0 failures |
 | Static analysis | 0 предупреждений Clippy под `-D warnings -W clippy::undocumented_unsafe_blocks` |
-| Локализация | 3 языка (`uk`, `ru`, `en`), по **408** ключей в `ui/i18n/{uk,ru,en}.json` (0 diff, 0 Cyrillic в `en.json` и `app.js`) |
+| Локализация | 3 языка (`uk`, `ru`, `en`), по **612** ключей в `ui/i18n/{uk,ru,en}.json` (0 diff, 0 Cyrillic в `en.json` и `app.js`) |
 | Гигиена UI | **0** `innerHTML` в `ui/app.js`, **0** `transition: all` в `ui/styles.css` |
 
 ### Ключевые правила для агентов
 - **Не изменять** сырые байты HID/ACPI/OpenRGB-пакетов без реального захвата трафика с устройства и синхронного обновления golden-byte тестов.
-- **Zero-bloat**: держать размер `DeviceHUB.exe` около **~4.1 MB**. Перед добавлением любой зависимости, увеличивающей бинарник более чем на **0.5 MB**, обязательно оценить и сообщить дельту размера.
+- **Zero-bloat**: держать размер `DeviceHUB.exe` около **~4.4 MB**. Перед добавлением любой зависимости, увеличивающей бинарник более чем на **0.5 MB**, обязательно оценить и сообщить дельту размера.
 - **Zero `innerHTML`**: во всём `ui/app.js` **0** вхождений `innerHTML`; DOM строится только через `createElement` / `DocumentFragment` / `replaceChildren` / `textContent`.
 - **Безопасность `unsafe`**: любой блок `unsafe` (и `unsafe impl`) обязан иметь комментарий `// SAFETY:` с доказательством инвариантов (проверяется в CI через `-W clippy::undocumented_unsafe_blocks`).
 - **Не запускать PowerShell для опроса железа**: батарея гарнитуры читается нативно через Win32 SetupAPI + USB HID, гарнитура определяется через WASAPI `FormFactor`, автозапуск и BIOS-модель читаются через Win32 Registry API.
@@ -48,7 +48,7 @@
   - `url = "2"`
   - `semver = "1"`
   - `sha2 = "0.11"`
-- **Windows-only dependency**: `windows = "0.58"` со строго минимальным набором features (**17** шт.):
+- **Windows-only dependency**: `windows = "0.58"` со строго минимальным набором features (**26** шт.):
   - `Win32_Foundation`
   - `Win32_Security`
   - `Win32_Storage_FileSystem`
@@ -64,8 +64,17 @@
   - `Win32_Devices_DeviceAndDriverInstallation`
   - `Win32_Devices_Properties`
   - `Win32_System_Threading`
+  - `Win32_System_LibraryLoader`
   - `Win32_UI_WindowsAndMessaging`
   - `Win32_UI_Input_KeyboardAndMouse`
+  - `Win32_UI_Input_XboxController`
+  - `Win32_Media_Multimedia`
+  - `Win32_System_Ioctl`
+  - `Win32_UI_Shell`
+  - `Win32_UI_HiDpi`
+  - `Win32_UI_Accessibility`
+  - `Win32_Graphics_Gdi`
+  - `Win32_Graphics_Dwm`
 
 ### Tauri config и Capabilities
 - `src-tauri/tauri.conf.json`:
@@ -87,25 +96,29 @@
 | Файл | Строк | Тесты | Назначение и ключевые символы |
 |---|---:|---:|---|
 | `src-tauri/src/main.rs` | 198 | 2 (bin) | Точка входа. `parse_wait_pid` (`--wait-pid <pid>`), `single_instance` (`SingleInstanceGuard`, `ProcessHandleGuard`, `wait_for_process_exit` через `OpenProcess(PROCESS_SYNCHRONIZE)` + `WaitForSingleObject` до `10_000 ms`, `Local\DeviceHUB_SingleInstance_v1`, `acquire_or_focus_existing(after_ota)` с повтором до `50×100 ms`), вызов `device_hub_lib::run()`. |
-| `src-tauri/src/lib.rs` | 942 | 0 | Инициализация Tauri, `pub mod drivers`, `TrayMenuHandles` + `TrayRenderCache`, локализация трея/уведомлений через `Language`, глобальные хоткеи (`spawn_blocking`), 2 фоновых потока (мышь HID + динамический `sync_mouse_battery_led_if_enabled` при `"battery"` + гарнитура BT/USB HID), 3 иконки трея (`main-tray`, `headset-batt-tray`, `mouse-batt-tray`) с кэшем рендера, `invoke_handler!` (**41** команда), flush/shutdown `ConfigSaver` + `logging::flush_logs()`. |
+| `src-tauri/src/lib.rs` | 1208 | 0 | Инициализация Tauri, `pub mod drivers`, `GamepadRuntime` (чистое отключение виртуального ViGEm при выходе), `TrayMenuHandles` + `TrayRenderCache`, локализация трея/уведомлений через `Language`, глобальные хоткеи (`spawn_blocking`), фоновые потоки (мышь HID + гарнитура BT/USB HID + taskbar widget), 3 иконки трея (`main-tray`, `headset-batt-tray`, `mouse-batt-tray`), `invoke_handler!` (**48** команд), flush/shutdown `ConfigSaver` + `logging::flush_logs()`. |
 | `src-tauri/src/logging.rs` | 290 | 2 | `FileLogger` с динамической ротацией на **1 MB** (`1_048_576` байт: `devicehub.log` → `devicehub.1.log`) в `%APPDATA%\DeviceHUB\logs`, `INIT_ONCE` (`Once`), немедленный flush для `Warn`/`Error` и panic hook, `logs_dir()`, `init_logging()`, `flush_logs()`. |
-| `src-tauri/src/config.rs` | 957 | 10 | `AppConfig`, `KeyboardConfig`, `TufPowerFlags`, `ColorPreset`, `SavedMouseConfig`, нормализация `language`/`theme`, автомиграция `%APPDATA%\ASUSlightHub\config.json` → `%APPDATA%\DeviceHUB\config.json`, миграция v1→v2 яркости, бэкап битого JSON (`*.bad-<ts>`), атомарная запись (`*.tmp` → `sync_all` → `rename`), `ConfigSaver` (coalescing debounce **500 ms**, `Box<AppConfig>`, синхронный fallback если канал закрыт). |
-| `src-tauri/src/commands.rs` | 1893 | 8 | `AppState` (вкл. `keyboard_apply_lock`), `lock_unpoisoned`, `compute_hybrid_brightness`, `compute_dual_color`, `resolve_mouse_hardware_lighting`, `sync_mouse_battery_led_if_enabled`, `DualEffectEngine` (поток `"dual-effect-engine"`, `Acquire`/`Release` generation + `io_gate`, skip без изменений, rate-limit warn 5 s, sleep 1500 ms в steady `BatteryLevel`), валидация `PollingRate::try_from`, DPI/пресетов, интеграция `DriverRegistry`, все **41** `#[tauri::command]`. |
+| `src-tauri/src/config.rs` | 989 | 10 | `AppConfig`, `KeyboardConfig`, `TufPowerFlags`, `ColorPreset`, `SavedMouseConfig`, настройки геймпада и taskbar widget, нормализация `language`/`theme`, автомиграция `%APPDATA%\ASUSlightHub\config.json` → `%APPDATA%\DeviceHUB\config.json`, миграция v1→v2 яркости, бэкап битого JSON (`*.bad-<ts>`), атомарная запись (`*.tmp` → `sync_all` → `rename`), `ConfigSaver` (coalescing debounce **500 ms**, `Box<AppConfig>`, синхронный fallback если канал закрыт). |
+| `src-tauri/src/commands.rs` | 2794 | 11 | `AppState` (вкл. `keyboard_apply_lock` и `GamepadRuntime`), `lock_unpoisoned`, `compute_hybrid_brightness`, `compute_dual_color`, `resolve_mouse_hardware_lighting`, `sync_mouse_battery_led_if_enabled`, `DualEffectEngine`, `GamepadRuntime` (250 Гц эмуляция / 60 Гц тестер / 0% CPU на `Condvar`), `get_overview` & `get_presence` (с `gamepad_connected`/`gamepad_count`, исключая виртуальный слот ViGEm), все **48** `#[tauri::command]`. |
+| `src-tauri/src/taskbar_widget.rs` | 1843 | 1 | Нативный Win32 оверлей заряда возле часов + 12h карточка (UI Automation для Windows 11 и Windhawk / floating docks). |
+| `src-tauri/src/battery_history.rs` | 200 | 2 | Хранение и расчёт 12-часовой истории заряда и ETA для карточки taskbar widget. |
 | `src-tauri/src/traits.rs` | 326 | 6 | `RgbColor` (`lerp`, `scale`, ASCII-safe `from_hex`, `to_hex`), `RgbEffect` (`is_software_dual`, `as_tuf_byte`), `RgbSpeed` (`as_tuf_byte`, `cycle_seconds`), `Language`, `Theme`, `PollingRate` (`TryFrom<u16>`), `TrayDeviceKind`, трейт `RgbController: Send + Sync`. |
 | `src-tauri/src/tray_badge.rs` | 279 | 4 | Генератор 32×32 RGBA-иконок заряда (`render_battery_badge(percent, TrayDeviceKind)` + wrapper `render_battery_tray_icon`): пиксельный шрифт 5×7 (`0–100`/`--`), бейдж `M`/`H` 5×5 (colorblind-friendly) и нижняя полоса цвета. |
 
-### Бэкенды (`src-tauri/src/backends/`) — 10 модулей
+### Бэкенды (`src-tauri/src/backends/`) — 12 модулей
 | Файл | Строк | Тесты | Назначение и ключевые символы |
 |---|---:|---:|---|
-| `src-tauri/src/backends/mod.rs` | 10 | 0 | Реэкспорт 10 модулей бэкендов. |
+| `src-tauri/src/backends/mod.rs` | 12 | 0 | Реэкспорт 12 модулей бэкендов. |
 | `src-tauri/src/backends/asus_tuf.rs` | 312 | 0 | Нативный IOCTL-драйвер `\\.\ATKACPI` (`AsusTufController`, постоянный `AcpiHandle` с `unsafe impl Send` внутри `ACPI_LOCK`, stack-буферы `[u8; 32]`/`[u8; 24]`, кэш `ACPI_CONNECTED: OnceLock<bool>` и `TUF_KB_MODE: AtomicU8`). |
-| `src-tauri/src/backends/attack_shark.rs` | 1351 | 14 | Нативный USB HID драйвер Attack Shark X11/X6/X3 (`VID 0x1D57`), `HID_CACHE`, `DPI_3311` (8 ступеней `MAX_DPI_STAGES = 8`), `quantize_dpi`, строгая проверка `y_byte == 0x01` для `DPI_MAGIC = 20100`, Feature Reports `0x04`/`0x05`/`0x06`/`0x08`, grant `0xA0`, event `0x03`. |
+| `src-tauri/src/backends/attack_shark.rs` | 1351 | 15 | Нативный USB HID драйвер Attack Shark X11/X6/X3 (`VID 0x1D57`), `HID_CACHE`, `DPI_3311` (8 ступеней `MAX_DPI_STAGES = 8`), `quantize_dpi`, строгая проверка `y_byte == 0x01` для `DPI_MAGIC = 20100`, Feature Reports `0x04`/`0x05`/`0x06`/`0x08` (однобайтовая контрольная сумма по смещению `58`, fallback `default_buttons_raw`, слот DPI Cycle `#6`), grant `0xA0`, event `0x03`. |
 | `src-tauri/src/backends/audio.rs` | 618 | 2 | WASAPI-контроллер (`AudioController`), `ComGuard`, `CoTaskMemString`, определение гарнитуры по `PKEY_AudioEndpoint_FormFactor` + fallback-ключевым словам, `select_active_headset`, `!Send` `AudioPeakMeter`. |
 | `src-tauri/src/backends/battery.rs` | 577 | 4 | Нативный SetupAPI опрос `DEVPKEY_Bluetooth_Battery` с фильтром `"BTHENUM"` и строгим `should_accept_bt_battery_device` (`DEVPKEY_Device_IsConnected == Some(true)`), `DevInfoGuard`, `usb_headset.rs` для 2.4 GHz USB HID (short-circuit при `u.percent.is_some() && preferred_audio_name.is_none()`), `select_best_headset_battery`, Toast-уведомления. |
 | `src-tauri/src/backends/bloody.rs` | 408 | 5 | Нативный USB HID драйвер A4Tech Bloody (`VID 0x09DA`, 15 именованных моделей вкл. **Bloody A70 `09DA:1BDD`**), `HID_CACHE`, Feature Report `0x07` (72 байта), строгая проверка заголовка ответа `parse_brightness_response` (`0x07`/`0x11`, уровень `<= 3`). |
 | `src-tauri/src/backends/motospeed.rs` | 634 | 12 | Нативный USB HID драйвер Motospeed / EVision V1 (**14** проверенных PID на `VID 0x0C45`/`0x320F`, `IF 1`, `UsagePage 0xFF1C`), типизированный `MotospeedMode` (15 режимов), гарантированный пакет `end` после успешного `begin`. Sinowealth (`0x258A`) намеренно исключён. |
 | `src-tauri/src/backends/openrgb.rs` | 822 | 7 | Zero-dependency TCP-клиент OpenRGB SDK (`OpenRgbClient`), согласование `0..=4` (+ пропуск `zone.flags` при `v >= 5`), `MAX_CONTROLLERS = 256`, `SET_CLIENT_NAME = "DeviceHUB\0"`, single-stream `sync_all_color`, отказ при 0 LED, `set_device_split_color_with_zones`, бинарный парсер `parse_controller_data`. |
-| `src-tauri/src/backends/system.rs` | 1324 | 9 | `APP_VERSION`, `RegKeyGuard`, BIOS-модель, нативный Win32 Registry автозапуск, `update_is_installable`, строгие URL-валидаторы, preflight `ensure_exe_dir_writable` (`PROTECTED_DIR:`), потоковый `BufReader` SHA-256 (`verify_exe_file_sha256`), валидация имени exe в `.sha256`, staging рядом с текущим exe + `.exe.old` rollback, `--after-ota --wait-pid <pid>`, `cleanup_ota_artifacts` (6×150 ms retry), `get_laptop_battery_status`, `open_url_in_browser`. |
+| `src-tauri/src/backends/gamepad.rs` | 1711 | 17 | XInput + WinMM `joyGetPosEx` (DirectInput) чтение геймпадов; радиальные inner/outer/anti-deadzone; кривые отклика (`Linear`, `Precision`, `Aggressive`, custom gamma); trigger deadzone & hair-trigger; пресеты DirectInput (`generic`, `ps_dinput`, `playstation`, `swapped_zr`, `swapped_z`); USB HID IMU-гироскоп (Sony DS4, DualSense, Nintendo Switch Pro) с калибровкой, `SendInput` mouse-delta aim и подмешиванием к правому стику; 2-пальцевый мультитач-тачпад и клик Sony DS4/DualSense. |
+| `src-tauri/src/backends/vigem.rs` | 1149 | 11 | Чистый Rust-клиент kernel IOCTL для `ViGEmBus` (без C++-зависимостей): эмуляция виртуального **Xbox 360** или **DualShock 4** (вкл. клик тачпада DS4), чистое отключение при выходе. |
+| `src-tauri/src/backends/system.rs` | 1613 | 14 | `APP_VERSION`, `MotherboardInfo` (`BaseBoardManufacturer` & `BaseBoardProduct` из `HKLM\HARDWARE\DESCRIPTION\System\BIOS` с фильтрацией OEM-заглушек и нормализацией брендов), `RegKeyGuard`, BIOS-модель, нативный Win32 Registry автозапуск, `update_is_installable`, строгие URL-валидаторы, preflight `ensure_exe_dir_writable` (`PROTECTED_DIR:`), потоковый `BufReader` SHA-256 (`verify_exe_file_sha256`), staging + `.exe.old` rollback, `--after-ota --wait-pid <pid>`, `cleanup_ota_artifacts`, `get_laptop_battery_status`, `open_url_in_browser`. |
 | `src-tauri/src/backends/usb_headset.rs` | 3275 | 17 | Нативный USB HID бэкенд заряда беспроводных 2.4 GHz гарнитур: **80** проверенных PID в 5 вендорских семействах (SteelSeries: 34, Corsair: 22, Logitech: 17, HyperX: 6, Razer: 1) + стандартный HID `USAGE_BATTERY_STRENGTH = 0x0065` (с поддержкой `0%`), `BatteryParse::ChargingUnknownPercent` → `percent: None, charging: true`. |
 | `src-tauri/src/backends/win_mouse.rs` | 640 | 5 | Universal Native Mode: Win32 `SystemParametersInfoW` / `GetDoubleClickTime` / `SetDoubleClickTime` для любой мыши (`pointer_speed 1..=20`, Enhance Pointer Precision, `wheel_scroll_lines 1..=20`, `double_click_ms 200..=900`) и универсальный сканер ACPI/USB HID периферии (`scan_connected_peripherals`, дедупликация по `(vid, pid)`, приоритет `native_rgb` перед `openrgb_ready`). |
 
@@ -122,14 +135,14 @@
 ### Frontend, CI/Release и документация
 | Файл | Строк | Назначение |
 |---|---:|---|
-| `ui/index.html` | 833 | Разметка **8** панелей (`tab-keyboard`, `panel-motospeed`, `tab-mouse`, `tab-bloody`, `tab-audio`, `tab-openrgb`, `panel-devices`, `tab-settings`), `role="tablist"`, SVG-клавиатура, `canvas#colorWheel`, `data-i18n*`-атрибуты. |
-| `ui/app.js` | 2861 | Состояние UI, i18n-загрузчик с `FALLBACK_I18N`, `Promise.allSettled` при старте и на вкладках, батчинг через `DocumentFragment`, 0 `innerHTML`, 0 кириллицы, `tablist` Arrow/Home/End + Escape-восстановление фокуса, 6 s polling `get_presence`, тихая OTA-проверка через 4 s (`check_updates_on_startup`) с бейджем на кнопке Settings. |
-| `ui/styles.css` | 1803 | 4 темы (`fusion`, `cyber`, `crimson`, `violet`), `content-visibility: auto`, `font-variant-numeric: tabular-nums`, 0 `transition: all`, `:focus-visible`, `@media (prefers-reduced-motion: reduce)`. |
-| `ui/i18n/{en,ru,uk}.json` | 410×3 | Словари локализации — ровно **408** ключей в каждом файле, 0 diff между языками. |
+| `ui/index.html` | 2454 | Единая вкладка **Hub & Tools** (`#navHub`) с сегментированными подвкладками (`Devices`, `OpenRGB`, автоскрываемый `Gamepad`), интерактивный портретный ATX Motherboard SVG (`#mbSvg`, `380×440`) с переключателем `Motherboard | Keyboard` на ASUS TUF ноутбуках, 3D-затенённые SVG-контроллеры (Xbox Series X|S Carbon Black + DualShock 4 / DualSense Jet Black с тачпадом и лайтбаром), 2D-холсты стиков, `canvas#colorWheel`, `data-i18n*`-атрибуты. |
+| `ui/app.js` | 4390 | Состояние UI, i18n-загрузчик с `FALLBACK_I18N`, `Promise.allSettled` при старте и на вкладках, батчинг через `DocumentFragment`, 0 `innerHTML`, 0 кириллицы, `tablist` Arrow/Home/End + Escape-восстановление фокуса, 6 s polling `get_presence` (с автоскрытием Gamepad при 0 физ. контроллеров), 60 Гц тестер геймпада, тихая OTA-проверка через 4 s (`check_updates_on_startup`). |
+| `ui/styles.css` | 3051 | 4 темы (`fusion`, `cyber`, `crimson`, `violet`), стили `#mbSvg`, `#navHub` и геймпада, `content-visibility: auto`, `font-variant-numeric: tabular-nums`, 0 `transition: all`, `:focus-visible`, `@media (prefers-reduced-motion: reduce)`. |
+| `ui/i18n/{en,ru,uk}.json` | 614×3 | Словари локализации — ровно **612** ключей в каждом файле, 0 diff между языками. |
 | `.github/workflows/ci.yml` | 58 | CI на `windows-latest`: `cargo fmt --all -- --check`, `cargo test --locked`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks`, `cargo build --release --locked`; плюс job `security-audit` (`rustsec/audit-check@v2` на `ubuntu-latest`). |
 | `.github/workflows/release.yml` | 46 | Релиз по тегам `v*`: `cargo build --release --locked`, генерация `DeviceHUB.exe.sha256`, публикация через `softprops/action-gh-release@v2`. |
 | `docs/ci.yml` | 58 | Копия конфигурации CI в `docs/`. |
-| `CHANGELOG.md` | 151 | История изменений по Keep a Changelog (вкл. `0.8.1`). |
+| `CHANGELOG.md` | актуально | История изменений по Keep a Changelog (вкл. `0.10.0`). |
 | `SECURITY.md` | 43 | Политика раскрытия уязвимостей, OTA SHA-256, trust boundaries. |
 | `README.md` | 188 | Пользовательская документация и список поддерживаемых устройств. |
 | `src-tauri/build.rs` | 3 | Стандартный `tauri_build::build()`. |
@@ -301,13 +314,13 @@ pub struct AppState {
 
 ## 6. Справочник Tauri IPC
 
-### 6.1. Все 41 `#[tauri::command]` эндпоинт
+### 6.1. Все 48 `#[tauri::command]` эндпоинтов
 
 #### Обзор, присутствие и логи (3)
 | Команда | Параметры | Тип | Примечание |
 |---|---|---|---|
-| `get_overview` | — | `async` | Полный срез: версия, модель ПК, autostart, подключения (вкл. Motospeed), батареи, `hotkey_status`, `config`. |
-| `get_presence` | — | `async` | Лёгкая проверка присутствия без Registry и `IAudioEndpointVolume`; переиспользует `battery_summary.mouse.connected`. |
+| `get_overview` | — | `async` | Полный срез: версия, модель ПК, `MotherboardInfo`, autostart, подключения (вкл. Motospeed, `gamepad_connected`, `gamepad_count`), батареи, `hotkey_status`, `config`. |
+| `get_presence` | — | `async` | Лёгкая проверка присутствия без Registry и `IAudioEndpointVolume`; включает `gamepad_connected` и `gamepad_count` (исключая виртуальный слот ViGEm); переиспользует `battery_summary.mouse.connected`. |
 | `open_logs_folder` | — | `async` | Создаёт при необходимости и открывает `%APPDATA%\DeviceHUB\logs` в `explorer`. |
 
 #### Клавиатура ASUS TUF, профили и пресеты (6)
@@ -370,6 +383,17 @@ pub struct AppState {
 | `set_openrgb_split_color` | `host`, `port`, `device_index`, `led_count`, `color1`, `color2` | `async` | Двухцветная заливка по границам зон (или пополам). |
 | `sync_all_rgb` | `color`, `color2?`, `effect` | `async` | Синхронизирует **ASUS TUF + Attack Shark** (сохраняя speed/brightness/sleep/debounce) **+ Motospeed + `DriverRegistry` (84 PID) + OpenRGB** (single-stream или split-zone). |
 
+#### Геймпад, гироскоп и эмуляция ViGEmBus (7)
+| Команда | Параметры | Тип | Примечание |
+|---|---|---|---|
+| `get_gamepad_status` | — | `async` | Возвращает список подключённых геймпадов, активную эмуляцию ViGEmBus и состояние конфига. |
+| `set_gamepad_stream_enabled` | `enabled: bool` | sync | Включает/останавливает 60 Гц поток живого тестера в `GamepadRuntime` (0% CPU на `Condvar` при простое). |
+| `apply_gamepad_config` | `config` | `async` | Сохраняет и применяет deadzone, кривые отклика, пресет DirectInput, параметры курков и гироскопа. |
+| `set_gamepad_emulation` | `mode` | `async` | Включает/выключает виртуальный контроллер **Xbox 360** или **DualShock 4** через pure-Rust `ViGEmBus` (250 Гц). |
+| `trigger_gamepad_rumble` | — | `async` | Тестовая вибрация активного геймпада. |
+| `calibrate_gamepad_gyro` | — | `async` | Калибрует смещение USB HID IMU-гироскопа (DS4, DualSense, Switch Pro). |
+| `open_vigem_download_url` | — | sync | Открывает официальную страницу загрузки `ViGEmBus` в браузере. |
+
 #### Система, обновления, окно и настройки (6)
 | Команда | Параметры | Тип | Примечание |
 |---|---|---|---|
@@ -421,7 +445,7 @@ pub struct AppState {
 
 ## 8. Локализация (i18n) и конвенции frontend
 
-- 3 словаря: `ui/i18n/{en,ru,uk}.json` — ровно по **408** ключей, **0** расхождений между языками.
+- 3 словаря: `ui/i18n/{en,ru,uk}.json` — ровно по **612** ключей, **0** расхождений между языками.
 - Кириллица: **0** вхождений в `ui/i18n/en.json` и `ui/app.js`; в `ui/index.html` ровно **2** строки (`Українська (UA)` и `Русский (RU)` в `<select id="prefLanguage">`).
 - `FALLBACK_I18N` (English) встроен в `ui/app.js` на случай отсутствия JSON-файлов.
 - Локализация на стороне Rust: `tr(lang, key)` + `format_low_battery_body` в `src-tauri/src/lib.rs` и `localized_low_battery_test_copy` в `src-tauri/src/commands.rs`.
@@ -455,15 +479,17 @@ node --check ui/app.js
 Stop-Process -Name DeviceHUB -ErrorAction SilentlyContinue
 ```
 
-### Точное распределение 136 unit-тестов (134 lib + 2 bin)
+### Точное распределение 176 unit-тестов (174 lib + 2 bin)
 | Модуль | Кол-во | Что проверяют |
 |---|---:|---|
+| `backends/gamepad.rs` | 17 | XInput/DirectInput маппинг и пресеты, deadzone/anti-deadzone, кривые отклика стиков, курки/hair-trigger, парсеры IMU-гироскопа (DS4/DualSense/Switch Pro) и тачпада. |
 | `backends/usb_headset.rs` | 17 | Lookup 5 вендорских семейств (80 PID), парсеры SteelSeries Arctis/Nova/7+, golden requests, кривые напряжения Logitech/HyperX/Razer, Corsair Void/Virtuoso Bragi, CRC и bounds Razer, стандартный HID Battery `0%` + валидация Report ID, ASCII case-insensitive поиск. |
-| `backends/attack_shark.rs` | 14 | DPI round-trip/quantize, action/light mode bytes, golden reports (`0x04`, `0x05`, `0x06`, `0x08` RMW), `with_static_color`, serde defaults, `checksum16`, `parse_battery_event`, строгий `y_byte == 0x01` для `DPI_MAGIC`. |
+| `backends/attack_shark.rs` | 15 | DPI round-trip/quantize, action/light mode bytes, golden reports (`0x04`, `0x05`, `0x06`, `0x08` RMW с checksum @ 58 и `default_buttons_raw`), `with_static_color`, serde defaults, `checksum16`, `parse_battery_event`, строгий `y_byte == 0x01` для `DPI_MAGIC`. |
+| `backends/system.rs` | 14 | `semver`, строгий GitHub/release URL валидатор, `verify_sha256`, потоковый `verify_exe_file_sha256` + `MZ`, `update_is_installable`, градиент батареи, `ensure_exe_dir_writable`, `remove_file_with_retry`, `MotherboardInfo` (фильтрация OEM-заглушек и нормализация брендов). |
 | `backends/motospeed.rs` | 12 | 14 проверенных PID, отклонение Sinowealth `0x258A` и неверных IF/UsagePage, 15 режимов `MotospeedMode` + serde, golden `begin`/`end`/`mode_ex` + LE checksum + clamp, форматирование имён. |
+| `commands.rs` | 11 | `compute_hybrid_brightness`, `DualFade`, `DualPulse`/`DualSplit`, `AudioPulse` clamp, `BatteryLevel`/charging, `validate_and_quantize_dpi`, `validate_preset`, `resolve_mouse_hardware_lighting`, хелперы `GamepadRuntime`/эмуляции. |
+| `backends/vigem.rs` | 11 | Протокол IOCTL `ViGEmBus`, сериализация отчётов Xbox 360 / DualShock 4 (вкл. клик тачпада), маппинг состояний и границы. |
 | `config.rs` | 10 | `ConfigSaver: Send + Sync`, round-trip, default при отсутствии, `.bad-*` бэкап, v1→v2, совместимость старого JSON, coalesce/flush/shutdown, legacy-миграция, частичные профили/clamp `active_profile`, нормализация `language`/`theme`. |
-| `backends/system.rs` | 9 | `semver`, строгий GitHub/release URL валидатор, `verify_sha256`, потоковый `verify_exe_file_sha256` + `MZ`, `update_is_installable`, градиент батареи, `ensure_exe_dir_writable`, `remove_file_with_retry`. |
-| `commands.rs` | 8 | `compute_hybrid_brightness`, `DualFade`, `DualPulse`/`DualSplit`, `AudioPulse` clamp, `BatteryLevel`/charging, `validate_and_quantize_dpi`, `validate_preset`, `resolve_mouse_hardware_lighting`. |
 | `backends/openrgb.rs` | 7 | Фикстуры v3 (12-LED mouse), v4 (64-LED 2-zone keyboard с matrix/segments), v0 (сумма зон), усечённый буфер, `compute_split_point`, `build_update_leds_payload`, 0/1-LED кейсы. |
 | `drivers/razer.rs` | 7 | 91-байтный XOR CRC `[3..89]`, golden reports `Extended`/`Standard` (static/breathing/cycle/off), яркость/масштабирование, классификация 37 PID. |
 | `drivers/logitech.rs` | 6 | 26 мышей/гарнитур, discovery-пакеты HID++ 2.0, direct mode, static/breathing/cycle/off. |
@@ -476,19 +502,21 @@ Stop-Process -Name DeviceHUB -ErrorAction SilentlyContinue
 | `drivers/steelseries.rs` | 4 | Matching `0x1824`/`0x184C` на `IF 3`, golden color/effect, static/off последовательности, speed mapping. |
 | `tray_badge.rs` | 4 | 32×32 RGBA, различие `M`/`H`, `format_percent_bytes`, совместимость wrapper API. |
 | `backends/audio.rs` | 2 | Детект гарнитуры (`FormFactor` + локализованные имена), приоритет `select_active_headset`. |
+| `battery_history.rs` | 2 | Кольцевой буфер 12h истории заряда и расчёт ETA. |
 | `logging.rs` | 2 | Ротация при старте > 1 MB, динамическая ротация в рантайме. |
-| **Lib итого** | **134** | |
+| `taskbar_widget.rs` | 1 | Базовые проверки оверлея батареи. |
+| **Lib итого** | **174** | |
 | `src/main.rs` (bin) | **2** | `parse_wait_pid_extracts_valid_other_pid`, `parse_wait_pid_ignores_zero_self_and_invalid_values`. |
-| **Всего** | **136** | **0 failures** |
+| **Всего** | **176** | **0 failures** |
 
 ---
 
 ## 10. Матрица аппаратной верификации и открытые задачи
 
-### Проверено автоматически (v0.9.0)
-- Релизная сборка `DeviceHUB.exe` (`4,430,336` байт / `4.23 MB`), `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks` (0 warnings), **141** unit-тест (**139** lib + **2** bin), `node --check ui/app.js`, `vite build` (`vite 6.4.6`, 0 npm vulnerabilities).
-- Локализация `ui/i18n/{en,ru,uk}.json`: по **408** ключей, 0 diff, 0 Cyrillic в `en.json` и `app.js`, 0 `innerHTML`, 0 `transition: all`.
-- Golden-byte тесты для `attack_shark.rs`, `bloody.rs` (вкл. A70 `09DA:1BDD`), `motospeed.rs` (14 PID), `usb_headset.rs` (80 PID + `0x0065`), `openrgb.rs`, и всех 5 модульных драйверов в `src-tauri/src/drivers/` (**84** PID).
+### Проверено автоматически (v0.10.0)
+- Релизная сборка `DeviceHUB.exe` (~**4.4 MB**), `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks` (0 warnings), **176** unit-тестов (**174** lib + **2** bin), `node --check ui/app.js`.
+- Локализация `ui/i18n/{en,ru,uk}.json`: по **612** ключей, 0 diff, 0 Cyrillic в `en.json` и `app.js`, 0 `innerHTML`, 0 `transition: all`.
+- Golden-byte тесты для `gamepad.rs`, `vigem.rs`, `attack_shark.rs`, `bloody.rs` (вкл. A70 `09DA:1BDD`), `motospeed.rs` (14 PID), `usb_headset.rs` (80 PID + `0x0065`), `openrgb.rs`, `system.rs` (`MotherboardInfo`), и всех 5 модульных драйверов в `src-tauri/src/drivers/` (**84** PID).
 
 ### Требует ручной проверки на реальном железе / окружении (`🔬`)
 - `🔬` **C8**: восстановление подсветки и фоновых воркеров после Sleep/Hibernate Resume (вкл. переоткрытие `AcpiHandle` и `sync_mouse_battery_led_if_enabled`).

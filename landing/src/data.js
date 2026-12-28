@@ -1,7 +1,7 @@
 // All static content and translations live at module level (no re-creation on render).
-// Facts verified against AGENTS-INFO.md (DeviceHUB v0.8.1) and release binary size (4.16 MB).
+// Facts verified against DeviceHUB v0.10.0 (4.4 MB release binary, 176 unit tests, 48 Tauri IPC commands).
 
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 export const REPO = "https://github.com/FafuckTuf/DeviceHUB";
 export const RELEASES_ALL = `${REPO}/releases`;
 export const LATEST_RELEASE_API = "https://api.github.com/repos/FafuckTuf/DeviceHUB/releases/latest";
@@ -10,7 +10,7 @@ export const STORAGE_LANG_KEY = "devicehub-landing-lang";
 export const DEFAULT_RELEASE = {
   version: `v${VERSION}`,
   exeUrl: `${REPO}/releases/latest/download/DeviceHUB.exe`,
-  exeSizeMb: "4.16 MB",
+  exeSizeMb: "4.4 MB",
   shaUrl: `${REPO}/releases/latest/download/DeviceHUB.exe.sha256`,
   shaSizeKb: "< 1 KB",
 };
@@ -51,7 +51,7 @@ export const GALLERY_IDS = ["keyboard", "mouse", "audio", "devices", "tray", "th
 
 export const COPY = {
   en: {
-    metaTitle: "DeviceHUB: RGB and peripheral control for Windows in one 4.16 MB file",
+    metaTitle: "DeviceHUB: RGB, peripheral and gamepad control for Windows in one 4.4 MB file",
     skipToContent: "Skip to content",
     navLabel: "Main",
     openMenu: "Open menu",
@@ -67,16 +67,16 @@ export const COPY = {
     navCta: "Download",
     ctaPrimary: "Download for Windows",
     hero: {
-      titleLines: ["Control every RGB light", "and mouse setting", "from one 4.16 MB app"],
-      sub: "Keyboard RGB, mouse DPI and wireless headset battery for ASUS TUF, Attack Shark, Logitech G, Razer and more. One 4.16 MB Windows exe.",
-      proof: "GPL-3.0 · 136 tests · 4.16 MB · Zero telemetry",
+      titleLines: ["Control every RGB light,", "mouse and gamepad", "from one 4.4 MB app"],
+      sub: "Keyboard and motherboard RGB, mouse DPI, headset battery and Xbox 360 / DS4 gamepad emulation. One 4.4 MB Windows exe.",
+      proof: "GPL-3.0 · 176 tests · 48 IPC commands · 4.4 MB · Zero telemetry",
     },
     brandsTitle: "Works with hardware from",
     stats: [
-      { value: "4.16 MB", label: "portable Windows exe" },
+      { value: "4.4 MB", label: "portable Windows exe" },
       { value: "84", label: "native RGB device IDs" },
       { value: "80", label: "wireless 2.4 GHz headset IDs" },
-      { value: "136", label: "Rust unit tests" },
+      { value: "176", label: "Rust unit tests" },
       { value: "3", label: "languages: uk, ru, en" },
     ],
     problem: {
@@ -94,12 +94,12 @@ export const COPY = {
         {
           icon: "Lightning",
           title: "One window for every device",
-          body: "Keyboard, mouse and headset live in eight tabs. Press SYNC ALL and every supported device takes the same color.",
+          body: "Keyboard, mouse, headset, motherboard RGB and gamepad sit behind one unified Hub tab. Hit SYNC ALL and every supported device takes the same color.",
         },
         {
           icon: "FileArchive",
           title: "Portable, no setup",
-          body: "One 4.16 MB Windows exe. Copy it anywhere, run it, delete it when you don't need it.",
+          body: "One 4.4 MB Windows exe. Copy it anywhere, run it, delete it when you don't need it.",
         },
         {
           icon: "BatteryCharging",
@@ -118,7 +118,7 @@ export const COPY = {
         },
       ],
     },
-    tagline: "Your keyboard, mouse and headset already speak USB. DeviceHUB just gives them one place to listen.",
+    tagline: "Your keyboard, mouse, headset, motherboard and gamepad already speak USB. DeviceHUB just gives them one place to listen.",
     how: {
       title: "Running in three steps",
       steps: [
@@ -137,9 +137,9 @@ export const COPY = {
       ],
       features: [
         { title: "ASUS TUF keyboard", body: "Native ACPI control for color, effects, speed, brightness and power state flags." },
-        { title: "Mice", body: "Attack Shark DPI stages, polling rate and button bindings. Windows pointer speed for any mouse." },
-        { title: "Headsets", body: "Battery for Bluetooth and 2.4 GHz USB dongles. Volume and mute from the same window." },
-        { title: "OpenRGB bridge", body: "Connects to a local OpenRGB server to reach devices that have no native driver yet." },
+        { title: "Mice and headsets", body: "Attack Shark DPI, polling rate and bindings. Battery and volume for Bluetooth and 2.4 GHz headsets." },
+        { title: "Gamepads and emulation", body: "Drift and circularity tester, deadzone tuning, DS4/DualSense touchpad plus gyro aiming, and pure-Rust ViGEmBus Xbox 360 / DS4 emulation. Auto-hides when unplugged." },
+        { title: "Motherboard and Hub", body: "Native SMBIOS detection with an interactive portrait ATX RGB motherboard view, grouped with OpenRGB and Gamepad in one Hub tab." },
         { title: "Global hotkeys", body: "Ctrl+Alt+Up, Ctrl+Alt+Down and Ctrl+Alt+L work even while the window stays hidden." },
         { title: "Four themes", body: "fusion, cyber, crimson and violet, with full keyboard navigation and reduced motion support." },
       ],
@@ -163,9 +163,9 @@ export const COPY = {
       cta: "View source on GitHub",
       specs: [
         ["Platform", "Windows 10 and 11"],
-        ["Stack", "Rust, Tauri v2, Vanilla JS"],
-        ["Binary", "4.16 MB portable exe"],
-        ["Tests", "136 Rust unit tests"],
+        ["Stack", "Rust, Tauri v2, Vanilla JS (48 IPC)"],
+        ["Binary", "4.4 MB portable exe"],
+        ["Tests", "176 Rust unit tests"],
         ["Languages", "Ukrainian, Russian, English"],
         ["License", "GPL-3.0 only"],
       ],
@@ -173,12 +173,12 @@ export const COPY = {
         {
           icon: "CheckCircle",
           title: "Golden-byte protocol tests",
-          body: "HID reports for Attack Shark, Bloody, Motospeed, USB headsets and 84 native RGB IDs are locked against golden bytes inside 136 Rust unit tests.",
+          body: "HID reports for Attack Shark, Bloody, Motospeed, USB headsets, gamepads and 84 native RGB IDs are locked against golden bytes inside 176 Rust unit tests.",
         },
         {
           icon: "Lightning",
           title: "Zero PowerShell Win32 native",
-          body: "Battery polling, WASAPI audio endpoints, BIOS lookup and autostart call Win32 APIs directly instead of spawning PowerShell processes.",
+          body: "Battery polling, WASAPI audio endpoints, SMBIOS motherboard detection and autostart call Win32 APIs directly instead of spawning PowerShell processes.",
         },
         {
           icon: "ArrowsClockwise",
@@ -201,15 +201,15 @@ export const COPY = {
         },
         {
           q: "Which devices are supported?",
-          a: "ASUS TUF keyboards, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, plus 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. 80 wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets.",
+          a: "ASUS TUF keyboards, native SMBIOS motherboard RGB detection, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, plus 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. 80 wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets. Generic, DualShock 4 and DualSense gamepads get stick drift testing, gyro/touchpad support and Xbox 360 / DS4 emulation.",
         },
         {
           q: "Do I need to install anything?",
-          a: "No. Single 4.16 MB portable exe — drop it anywhere and run it.",
+          a: "No. Single 4.4 MB portable exe — drop it anywhere and run it.",
         },
         {
           q: "Is it safe to run?",
-          a: "The source is public under GPL-3.0. CI checks formatting, runs 136 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. Every release ships with a SHA-256 checksum.",
+          a: "The source is public under GPL-3.0. CI checks formatting, runs 176 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. Every release ships with a SHA-256 checksum.",
         },
         {
           q: "How do updates work?",
@@ -266,7 +266,7 @@ export const COPY = {
     backHome: "Back to home",
     privacy: {
       title: "Privacy policy",
-      updated: "Last updated: DeviceHUB v0.9.0",
+      updated: "Last updated: DeviceHUB v0.10.0",
       intro: "DeviceHUB runs locally on your PC and never phones home.",
       sections: [
         {
@@ -289,7 +289,7 @@ export const COPY = {
     },
     terms: {
       title: "Terms of use",
-      updated: "Last updated: DeviceHUB v0.9.0",
+      updated: "Last updated: DeviceHUB v0.10.0",
       intro: "DeviceHUB is free and open source software licensed under GPL 3.0 only.",
       sections: [
         {
@@ -318,7 +318,7 @@ export const COPY = {
   },
 
   uk: {
-    metaTitle: "DeviceHUB: керування RGB та периферією Windows в одному файлі 4.16 МБ",
+    metaTitle: "DeviceHUB: керування RGB, периферією та геймпадами Windows в одному файлі 4.4 МБ",
     skipToContent: "Перейти до вмісту",
     navLabel: "Головна навігація",
     openMenu: "Відкрити меню",
@@ -334,16 +334,16 @@ export const COPY = {
     navCta: "Завантажити",
     ctaPrimary: "Завантажити для Windows",
     hero: {
-      titleLines: ["Керуйте RGB-підсвіткою", "та налаштуваннями миші", "з одного файлу 4.16 МБ"],
-      sub: "Підсвітка клавіатур, DPI мишей і заряд бездротових гарнітур ASUS TUF, Attack Shark, Logitech G, Razer та інших. Один портативний exe на 4.16 МБ для Windows.",
-      proof: "GPL-3.0 · 136 тестів · 4.16 МБ · Нуль телеметрії",
+      titleLines: ["Керуйте RGB-підсвіткою,", "мишею та геймпадом", "з одного файлу 4.4 МБ"],
+      sub: "RGB клавіатур і материнських плат, DPI мишей, заряд гарнітур та емуляція геймпадів Xbox 360 / DS4. Один exe на 4.4 МБ для Windows.",
+      proof: "GPL-3.0 · 176 тестів · 48 IPC-команд · 4.4 МБ · Нуль телеметрії",
     },
     brandsTitle: "Працює з обладнанням від",
     stats: [
-      { value: "4.16 МБ", label: "портативний exe для Windows" },
+      { value: "4.4 МБ", label: "портативний exe для Windows" },
       { value: "84", label: "нативних RGB ID пристроїв" },
       { value: "80", label: "ID гарнітур 2.4 ГГц" },
-      { value: "136", label: "unit-тестів на Rust" },
+      { value: "176", label: "unit-тестів на Rust" },
       { value: "3", label: "мови: uk, ru, en" },
     ],
     problem: {
@@ -361,12 +361,12 @@ export const COPY = {
         {
           icon: "Lightning",
           title: "Одне вікно для всіх пристроїв",
-          body: "Клавіатура, миша та гарнітура зібрані у восьми вкладках. Натисніть SYNC ALL, і кожен підтримуваний пристрій отримає однаковий колір.",
+          body: "Клавіатура, миша, гарнітура, RGB материнської плати та геймпад зібрані в єдиній вкладці Hub. Натисніть SYNC ALL, і кожен підтримуваний пристрій отримає однаковий колір.",
         },
         {
           icon: "FileArchive",
           title: "Портативний, без інсталятора",
-          body: "Один exe-файл на 4.16 МБ. Скопіюйте куди завгодно, запустіть і видаліть, коли більше не потрібен.",
+          body: "Один exe-файл на 4.4 МБ. Скопіюйте куди завгодно, запустіть і видаліть, коли більше не потрібен.",
         },
         {
           icon: "BatteryCharging",
@@ -385,7 +385,7 @@ export const COPY = {
         },
       ],
     },
-    tagline: "Ваші клавіатура, миша й гарнітура вже говорять мовою USB. DeviceHUB просто дає їм спільне місце.",
+    tagline: "Ваші клавіатура, миша, гарнітура, материнська плата й геймпад уже говорять мовою USB. DeviceHUB просто дає їм спільне місце.",
     how: {
       title: "Запуск у три кроки",
       steps: [
@@ -404,9 +404,9 @@ export const COPY = {
       ],
       features: [
         { title: "Клавіатура ASUS TUF", body: "Нативне керування ACPI: колір, ефекти, швидкість, яскравість і прапорці живлення." },
-        { title: "Миші", body: "Ступені DPI, частота опитування і кнопки Attack Shark. Швидкість вказівника Windows для будь-якої миші." },
-        { title: "Гарнітури", body: "Заряд для Bluetooth та USB-донглів 2.4 ГГц. Гучність і вимкнення звуку в тому самому вікні." },
-        { title: "Міст OpenRGB", body: "Підключається до локального сервера OpenRGB для пристроїв без нативного драйвера." },
+        { title: "Миші та гарнітури", body: "DPI, частота опитування і кнопки Attack Shark. Заряд і гучність для Bluetooth та 2.4 ГГц гарнітур." },
+        { title: "Геймпади й емуляція", body: "Тест дрифту й округлості стіків, мертві зони, тачпад DS4/DualSense + гіроскоп та емуляція Xbox 360 / DS4 через ViGEmBus на чистому Rust. Автоматично ховається без підключення." },
+        { title: "Материнська плата й Hub", body: "Нативне визначення SMBIOS з інтерактивним ATX RGB-видом, об’єднане з OpenRGB і геймпадами в одній вкладці Hub." },
         { title: "Глобальні клавіші", body: "Ctrl+Alt+Up, Ctrl+Alt+Down і Ctrl+Alt+L працюють, навіть коли вікно приховане." },
         { title: "Чотири теми", body: "fusion, cyber, crimson і violet з навігацією з клавіатури та підтримкою зменшеного руху." },
       ],
@@ -430,9 +430,9 @@ export const COPY = {
       cta: "Відкрити код на GitHub",
       specs: [
         ["Платформа", "Windows 10 і 11"],
-        ["Стек", "Rust, Tauri v2, Vanilla JS"],
-        ["Бінарник", "4.16 МБ портативний exe"],
-        ["Тести", "136 unit-тестів на Rust"],
+        ["Стек", "Rust, Tauri v2, Vanilla JS (48 IPC)"],
+        ["Бінарник", "4.4 МБ портативний exe"],
+        ["Тести", "176 unit-тестів на Rust"],
         ["Мови", "Українська, російська, англійська"],
         ["Ліцензія", "Тільки GPL-3.0"],
       ],
@@ -440,12 +440,12 @@ export const COPY = {
         {
           icon: "CheckCircle",
           title: "Golden-byte тести протоколів",
-          body: "HID-пакети для Attack Shark, Bloody, Motospeed, USB-гарнітур і 84 нативних RGB ID зафіксовані у 136 unit-тестах на Rust.",
+          body: "HID-пакети для Attack Shark, Bloody, Motospeed, USB-гарнітур, геймпадів і 84 нативних RGB ID зафіксовані у 176 unit-тестах на Rust.",
         },
         {
           icon: "Lightning",
           title: "Без PowerShell, чистий Win32",
-          body: "Опитування заряду, аудіо WASAPI, модель BIOS і автозапуск викликають Win32 API напряму без запуску PowerShell.",
+          body: "Опитування заряду, аудіо WASAPI, визначення материнської плати SMBIOS і автозапуск викликають Win32 API напряму без PowerShell.",
         },
         {
           icon: "ArrowsClockwise",
@@ -468,15 +468,15 @@ export const COPY = {
         },
         {
           q: "Які пристрої підтримуються?",
-          a: "Клавіатури ASUS TUF, миші Attack Shark X11, X6 та X3, A4Tech Bloody, клавіатури Motospeed і EVision, а також 84 нативних RGB ID Logitech G, Razer, Redragon, HyperX та SteelSeries. Плюс 80 ID бездротових гарнітур 2.4 ГГц і Bluetooth.",
+          a: "Клавіатури ASUS TUF, нативне визначення RGB материнських плат через SMBIOS, миші Attack Shark X11, X6 та X3, A4Tech Bloody, клавіатури Motospeed і EVision, а також 84 нативних RGB ID Logitech G, Razer, Redragon, HyperX та SteelSeries. Плюс 80 ID гарнітур 2.4 ГГц і Bluetooth. Звичайні, DualShock 4 і DualSense геймпади отримують тест дрифту, гіроскоп/тачпад та емуляцію Xbox 360 / DS4.",
         },
         {
           q: "Чи потрібно щось встановлювати?",
-          a: "Ні. Один портативний файл 4.16 МБ — покладіть куди завгодно й запускайте.",
+          a: "Ні. Один портативний файл 4.4 МБ — покладіть куди завгодно й запускайте.",
         },
         {
           q: "Чи безпечно запускати програму?",
-          a: "Код відкритий під GPL-3.0. CI перевіряє форматування, 136 тестів на Rust, Clippy із забороною попереджень і недокументованого unsafe, а також RustSec-аудит. Кожен реліз має SHA-256 суму.",
+          a: "Код відкритий під GPL-3.0. CI перевіряє форматування, 176 тестів на Rust, Clippy із забороною попереджень і недокументованого unsafe, а також RustSec-аудит. Кожен реліз має SHA-256 суму.",
         },
         {
           q: "Як працюють оновлення?",
@@ -533,7 +533,7 @@ export const COPY = {
     backHome: "На головну",
     privacy: {
       title: "Політика приватності",
-      updated: "Оновлено: DeviceHUB v0.9.0",
+      updated: "Оновлено: DeviceHUB v0.10.0",
       intro: "DeviceHUB працює локально на вашому ПК і нікуди не надсилає дані.",
       sections: [
         {
@@ -556,7 +556,7 @@ export const COPY = {
     },
     terms: {
       title: "Умови використання",
-      updated: "Оновлено: DeviceHUB v0.9.0",
+      updated: "Оновлено: DeviceHUB v0.10.0",
       intro: "DeviceHUB є вільним програмним забезпеченням з відкритим кодом під ліцензією тільки GPL 3.0.",
       sections: [
         {
@@ -585,7 +585,7 @@ export const COPY = {
   },
 
   ru: {
-    metaTitle: "DeviceHUB: управление RGB и периферией Windows в одном файле 4.16 МБ",
+    metaTitle: "DeviceHUB: управление RGB, периферией и геймпадами Windows в одном файле 4.4 МБ",
     skipToContent: "Перейти к содержимому",
     navLabel: "Основная навигация",
     openMenu: "Открыть меню",
@@ -601,16 +601,16 @@ export const COPY = {
     navCta: "Скачать",
     ctaPrimary: "Скачать для Windows",
     hero: {
-      titleLines: ["Управляйте RGB-подсветкой", "и настройками мыши", "из одного файла 4.16 МБ"],
-      sub: "Подсветка клавиатур, DPI мышей и заряд беспроводных гарнитур ASUS TUF, Attack Shark, Logitech G, Razer и других. Один портативный exe на 4.16 МБ для Windows.",
-      proof: "GPL-3.0 · 136 тестов · 4.16 МБ · Ноль телеметрии",
+      titleLines: ["Управляйте RGB-подсветкой,", "мышью и геймпадом", "из одного файла 4.4 МБ"],
+      sub: "RGB клавиатур и материнских плат, DPI мышей, заряд гарнитур и эмуляция геймпадов Xbox 360 / DS4. Один exe на 4.4 МБ для Windows.",
+      proof: "GPL-3.0 · 176 тестов · 48 IPC-команд · 4.4 МБ · Ноль телеметрии",
     },
     brandsTitle: "Работает с оборудованием от",
     stats: [
-      { value: "4.16 МБ", label: "портативный exe для Windows" },
+      { value: "4.4 МБ", label: "портативный exe для Windows" },
       { value: "84", label: "нативных RGB ID устройств" },
       { value: "80", label: "ID гарнитур 2.4 ГГц" },
-      { value: "136", label: "unit-тестов на Rust" },
+      { value: "176", label: "unit-тестов на Rust" },
       { value: "3", label: "языка: uk, ru, en" },
     ],
     problem: {
@@ -628,12 +628,12 @@ export const COPY = {
         {
           icon: "Lightning",
           title: "Одно окно для всех устройств",
-          body: "Клавиатура, мышь и гарнитура собраны в восьми вкладках. Нажмите SYNC ALL, и каждое поддерживаемое устройство примет один цвет.",
+          body: "Клавиатура, мышь, гарнитура, RGB материнской платы и геймпад собраны в единой вкладке Hub. Нажмите SYNC ALL, и каждое поддерживаемое устройство примет один цвет.",
         },
         {
           icon: "FileArchive",
           title: "Портативный, без установщика",
-          body: "Один exe-файл на 4.16 МБ. Скопируйте куда угодно, запустите и удалите, когда станет не нужен.",
+          body: "Один exe-файл на 4.4 МБ. Скопируйте куда угодно, запустите и удалите, когда станет не нужен.",
         },
         {
           icon: "BatteryCharging",
@@ -652,7 +652,7 @@ export const COPY = {
         },
       ],
     },
-    tagline: "Ваши клавиатура, мышь и гарнитура уже говорят по USB. DeviceHUB просто дает им одно место.",
+    tagline: "Ваши клавиатура, мышь, гарнитура, материнская плата и геймпад уже говорят по USB. DeviceHUB просто дает им одно место.",
     how: {
       title: "Запуск в три шага",
       steps: [
@@ -671,9 +671,9 @@ export const COPY = {
       ],
       features: [
         { title: "Клавиатура ASUS TUF", body: "Нативное управление ACPI: цвет, эффекты, скорость, яркость и флаги питания." },
-        { title: "Мыши", body: "Ступени DPI, частота опроса и кнопки Attack Shark. Скорость указателя Windows для любой мыши." },
-        { title: "Гарнитуры", body: "Заряд для Bluetooth и USB-донглов 2.4 ГГц. Громкость и отключение звука в том же окне." },
-        { title: "Мост OpenRGB", body: "Подключается к локальному серверу OpenRGB для устройств без нативного драйвера." },
+        { title: "Мыши и гарнитуры", body: "DPI, частота опроса и кнопки Attack Shark. Заряд и громкость для Bluetooth и 2.4 ГГц гарнитур." },
+        { title: "Геймпады и эмуляция", body: "Тест дрифта и округлости стиков, мертвые зоны, тачпад DS4/DualSense + гироскоп и эмуляция Xbox 360 / DS4 через ViGEmBus на чистом Rust. Автоматически скрывается без подключения." },
+        { title: "Материнская плата и Hub", body: "Нативное определение SMBIOS с интерактивным ATX RGB-видом, объединенное с OpenRGB и геймпадами в одной вкладке Hub." },
         { title: "Глобальные клавиши", body: "Ctrl+Alt+Up, Ctrl+Alt+Down и Ctrl+Alt+L работают даже при скрытом окне." },
         { title: "Четыре темы", body: "fusion, cyber, crimson и violet с клавиатурной навигацией и поддержкой уменьшенного движения." },
       ],
@@ -697,9 +697,9 @@ export const COPY = {
       cta: "Открыть код на GitHub",
       specs: [
         ["Платформа", "Windows 10 и 11"],
-        ["Стек", "Rust, Tauri v2, Vanilla JS"],
-        ["Бинарник", "4.16 МБ портативный exe"],
-        ["Тесты", "136 unit-тестов на Rust"],
+        ["Стек", "Rust, Tauri v2, Vanilla JS (48 IPC)"],
+        ["Бинарник", "4.4 МБ портативный exe"],
+        ["Тесты", "176 unit-тестов на Rust"],
         ["Языки", "Украинский, русский, английский"],
         ["Лицензия", "Только GPL-3.0"],
       ],
@@ -707,12 +707,12 @@ export const COPY = {
         {
           icon: "CheckCircle",
           title: "Golden-byte тесты протоколов",
-          body: "HID-пакеты для Attack Shark, Bloody, Motospeed, USB-гарнитур и 84 нативных RGB ID закреплены в 136 unit-тестах на Rust.",
+          body: "HID-пакеты для Attack Shark, Bloody, Motospeed, USB-гарнитур, геймпадов и 84 нативных RGB ID закреплены в 176 unit-тестах на Rust.",
         },
         {
           icon: "Lightning",
           title: "Без PowerShell, чистый Win32",
-          body: "Опрос заряда, аудио WASAPI, модель BIOS и автозапуск вызывают Win32 API напрямую без запуска PowerShell.",
+          body: "Опрос заряда, аудио WASAPI, определение материнской платы SMBIOS и автозапуск вызывают Win32 API напрямую без PowerShell.",
         },
         {
           icon: "ArrowsClockwise",
@@ -735,15 +735,15 @@ export const COPY = {
         },
         {
           q: "Какие устройства поддерживаются?",
-          a: "Клавиатуры ASUS TUF, мыши Attack Shark X11, X6 и X3, A4Tech Bloody, клавиатуры Motospeed и EVision, а также 84 нативных RGB ID Logitech G, Razer, Redragon, HyperX и SteelSeries. Плюс 80 ID беспроводных гарнитур 2.4 ГГц и Bluetooth.",
+          a: "Клавиатуры ASUS TUF, нативное определение RGB материнских плат через SMBIOS, мыши Attack Shark X11, X6 и X3, A4Tech Bloody, клавиатуры Motospeed и EVision, а также 84 нативных RGB ID Logitech G, Razer, Redragon, HyperX и SteelSeries. Плюс 80 ID гарнитур 2.4 ГГц и Bluetooth. Обычные, DualShock 4 и DualSense геймпады получают тест дрифта, гироскоп/тачпад и эмуляцию Xbox 360 / DS4.",
         },
         {
           q: "Нужно ли что-либо устанавливать?",
-          a: "Нет. Один портативный файл 4.16 МБ — положите куда угодно и запускайте.",
+          a: "Нет. Один портативный файл 4.4 МБ — положите куда угодно и запускайте.",
         },
         {
           q: "Безопасно ли запускать программу?",
-          a: "Код открыт под GPL-3.0. CI проверяет форматирование, 136 тестов на Rust, Clippy с запретом предупреждений и недокументированного unsafe, а также RustSec-аудит. Каждый релиз идет с SHA-256 суммой.",
+          a: "Код открыт под GPL-3.0. CI проверяет форматирование, 176 тестов на Rust, Clippy с запретом предупреждений и недокументированного unsafe, а также RustSec-аудит. Каждый релиз идет с SHA-256 суммой.",
         },
         {
           q: "Как работают обновления?",
@@ -800,7 +800,7 @@ export const COPY = {
     backHome: "На главную",
     privacy: {
       title: "Политика конфиденциальности",
-      updated: "Обновлено: DeviceHUB v0.9.0",
+      updated: "Обновлено: DeviceHUB v0.10.0",
       intro: "DeviceHUB работает локально на вашем ПК и никуда не отправляет данные.",
       sections: [
         {
@@ -823,7 +823,7 @@ export const COPY = {
     },
     terms: {
       title: "Условия использования",
-      updated: "Обновлено: DeviceHUB v0.9.0",
+      updated: "Обновлено: DeviceHUB v0.10.0",
       intro: "DeviceHUB является свободным программным обеспечением с открытым кодом под лицензией только GPL-3.0.",
       sections: [
         {

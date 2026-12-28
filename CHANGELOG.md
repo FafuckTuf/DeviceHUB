@@ -5,6 +5,28 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-28
+
+### Added
+- **Full Gamepad Suite: Tester, Calibration, Gyroscope, Touchpad & Controller Emulation** (`src-tauri/src/backends/gamepad.rs`, `src-tauri/src/backends/vigem.rs`):
+  - XInput + WinMM `joyGetPosEx` (DirectInput) input reader with radial inner/outer/anti-deadzone, stick response curves (`Linear`, `Precision`, `Aggressive`, custom gamma), trigger deadzone & hair-trigger, and DirectInput layout presets (`generic`, `ps_dinput`, `playstation`, `swapped_zr`, `swapped_z`).
+  - USB HID IMU **Gyroscope** support for Sony DualShock 4, DualSense, and Nintendo Switch Pro with calibration, `SendInput` mouse-delta aim, and right-stick mixing.
+  - Sony DualShock 4 / DualSense **2-finger multitouch touchpad** and physical click reader.
+  - Pure-Rust **ViGEmBus** kernel IOCTL client (zero C++ dependencies) emulating virtual **Xbox 360** or **DualShock 4** controllers (including DS4 touchpad click) so generic/DirectInput gamepads work seamlessly in modern PC games.
+  - **`GamepadRuntime`** (`src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`): 250 Hz emulation loop, 60 Hz live tester stream, **0% idle CPU** via `Condvar`, and clean virtual controller unplug on exit.
+  - Seven new Tauri IPC commands (**48 total**): `get_gamepad_status`, `set_gamepad_stream_enabled`, `apply_gamepad_config`, `set_gamepad_emulation`, `trigger_gamepad_rumble`, `calibrate_gamepad_gyro`, and `open_vigem_download_url`.
+  - Photorealistic 3D-shaded inline SVG controllers (Xbox Series X|S Carbon Black + PlayStation DualShock 4 / DualSense Jet Black with interactive lightbar & 2-finger multitouch touchpad), 2D stick drift/circularity tester canvases, and simple mode + collapsible Advanced settings.
+- **Native Motherboard Detection & Authentic ATX Motherboard SVG** (`MotherboardInfo` in `src-tauri/src/backends/system.rs`):
+  - Reads `BaseBoardManufacturer` & `BaseBoardProduct` natively from `HKLM\HARDWARE\DESCRIPTION\System\BIOS`, filtering OEM placeholders and normalizing vendor names (ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer).
+  - Main stage renders a portrait ATX (`380×440`, 244×305 mm proportions) interactive RGB Motherboard SVG (`#mbSvg` — Rear I/O shroud, VRM heatsinks, CPU socket, 4 vertical DDR5 RGB RAM slots, M.2 NVMe shield with live detected model silkscreen, reinforced PCIe x16, audio isolation trace, chipset RGB emblem, 5V ARGB header) by default when a motherboard is recognized.
+  - ASUS TUF laptops with `\\.\ATKACPI` show a compact `Motherboard | Keyboard` toggle; desktop PCs without TUF ACPI never show the laptop keyboard.
+
+### Changed
+- **Unified Hub & Tools Tab (`#navHub`) & Auto-Hide Gamepad**:
+  - Grouped **Devices**, **OpenRGB**, and **Gamepad** into a single topbar tab (**Hub & Tools**) with an internal segmented sub-tab bar so topbar device tiles stay spacious and never truncate.
+  - `get_overview` and `get_presence` now report `gamepad_connected` and `gamepad_count` (excluding DeviceHUB's own virtual ViGEm slot); the Gamepad sub-tab completely disappears when 0 gamepads are connected and reappears automatically on plug-in.
+- **Quality & Metrics**: **176 Rust unit tests** (`174 lib + 2 bin`), 0 Clippy warnings (`-D warnings -W clippy::undocumented_unsafe_blocks`), **612 i18n keys** across EN/UK/RU, ~**4.4 MB** single portable `.exe`.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added

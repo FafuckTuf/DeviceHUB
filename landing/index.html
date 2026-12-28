@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DeviceHUB: RGB and peripheral control for Windows in one 4.16 MB file</title>
+    <title>DeviceHUB: RGB, peripheral and gamepad control for Windows in one 4.4 MB file</title>
     <meta
       name="description"
-      content="DeviceHUB controls RGB lighting, mouse DPI and wireless headset battery for Windows from one portable 4.16 MB exe. Open source under GPL-3.0, zero telemetry."
+      content="DeviceHUB controls RGB lighting, motherboard RGB, mouse DPI, wireless headset battery and gamepads for Windows from one portable 4.4 MB exe. Open source under GPL-3.0, zero telemetry."
     />
     <meta name="theme-color" content="#000000" />
     <meta name="referrer" content="no-referrer" />
@@ -25,7 +25,7 @@
     <meta property="og:title" content="DeviceHUB: RGB and peripheral control for Windows" />
     <meta
       property="og:description"
-      content="One portable 4.16 MB Windows app for keyboard lighting, mouse DPI and wireless headset battery. Open source under GPL 3.0."
+      content="One portable 4.4 MB Windows app for RGB lighting, motherboard RGB, mouse DPI, headset battery and Xbox 360 / DS4 gamepad emulation. Open source under GPL-3.0."
     />
     <meta property="og:image" content="https://fafucktuf.github.io/DeviceHUB/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -40,7 +40,7 @@
     <meta name="twitter:title" content="DeviceHUB: RGB and peripheral control for Windows" />
     <meta
       name="twitter:description"
-      content="One portable 4.16 MB Windows app for keyboard lighting, mouse DPI and wireless headset battery. Open source under GPL 3.0."
+      content="One portable 4.4 MB Windows app for RGB lighting, motherboard RGB, mouse DPI, headset battery and Xbox 360 / DS4 gamepad emulation. Open source under GPL-3.0."
     />
     <meta name="twitter:image" content="https://fafucktuf.github.io/DeviceHUB/og.png" />
 
@@ -50,15 +50,15 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "DeviceHUB",
-        "softwareVersion": "0.9.0",
+        "softwareVersion": "0.10.0",
         "operatingSystem": "Windows 10, Windows 11",
         "applicationCategory": "UtilitiesApplication",
-        "fileSize": "4.16 MB",
+        "fileSize": "4.4 MB",
         "license": "https://www.gnu.org/licenses/gpl-3.0.html",
         "url": "https://fafucktuf.github.io/DeviceHUB/",
         "downloadUrl": "https://github.com/FafuckTuf/DeviceHUB/releases/latest",
         "codeRepository": "https://github.com/FafuckTuf/DeviceHUB",
-        "description": "Portable Windows desktop app to control RGB lighting, mouse DPI and wireless headset battery across ASUS TUF, Attack Shark, Logitech G, Razer, Redragon, HyperX, SteelSeries, Corsair, Bloody and Motospeed hardware.",
+        "description": "Portable Windows desktop app to control RGB lighting, motherboard RGB, mouse DPI, wireless headset battery and gamepads with Xbox 360 / DualShock 4 emulation across ASUS TUF, Attack Shark, Logitech G, Razer, Redragon, HyperX, SteelSeries, Corsair, Bloody and Motospeed hardware.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -86,7 +86,7 @@
             "name": "Which devices are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "ASUS TUF keyboards, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, plus 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. 80 wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets."
+              "text": "ASUS TUF keyboards, native SMBIOS motherboard RGB detection, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, plus 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. 80 wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets. Generic, DualShock 4 and DualSense gamepads get stick drift testing, gyro/touchpad support and Xbox 360 / DS4 emulation."
             }
           },
           {
@@ -94,7 +94,7 @@
             "name": "Do I need to install anything?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. DeviceHUB is a single 4.16 MB portable exe. Drop it anywhere and run it."
+              "text": "No. DeviceHUB is a single 4.4 MB portable exe. Drop it anywhere and run it."
             }
           },
           {
@@ -102,7 +102,7 @@
             "name": "Is it safe to run?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. The source code is public under GPL-3.0. CI checks formatting, runs 136 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. Every release ships with a SHA-256 checksum."
+              "text": "Yes. The source code is public under GPL-3.0. CI checks formatting, runs 176 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. Every release ships with a SHA-256 checksum."
             }
           },
           {

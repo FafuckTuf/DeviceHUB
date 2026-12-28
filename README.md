@@ -12,13 +12,14 @@
 ### Why I built this
 If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is huge, eats RAM, and runs a dozen background services just to change your keyboard color. Lightweight alternatives like G-Helper are great for performance, but their RGB controls are super basic and inconvenient if you like tweaking your setup.
 
-**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem — a clean, fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2**. It compiles into a single **~4.1 MB `.exe`**, uses **0% CPU when idle in the tray**, and brings keyboard RGB, **Attack Shark & gaming mice** settings, **Bluetooth & 2.4 GHz USB HID headset** battery monitoring, Windows audio controls, and **OpenRGB** devices together in one place.
+**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem — a clean, fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2**. It compiles into a single **~4.4 MB `.exe`**, uses **0% CPU when idle in the tray**, and brings **Motherboard RGB view** & keyboard RGB, **Attack Shark & gaming mice** settings, **Bluetooth & 2.4 GHz USB HID headset** battery monitoring, Windows audio controls, a full **Gamepad Tester + Xbox 360 / DualShock 4 emulation + Gyroscope** suite, and **OpenRGB** devices together behind a clean **unified Hub tab**.
 
 ---
 
-### What it can do right now (v0.9.0)
+### What it can do right now (v0.10.0)
 
-#### 1. ASUS TUF Keyboard Control (`\\.\ATKACPI`)
+#### 1. Motherboard RGB View & ASUS TUF Keyboard Control (`\\.\ATKACPI`)
+- **Native Motherboard Detection & Interactive ATX SVG**: reads `BaseBoardManufacturer` & `BaseBoardProduct` natively from `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (filtering OEM placeholders and normalizing vendors like ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). The main stage displays a portrait ATX (`380×440`, 244×305 mm proportions) interactive RGB Motherboard SVG (`#mbSvg` — Rear I/O shroud, VRM heatsinks, CPU socket, 4 vertical DDR5 RGB RAM slots, M.2 NVMe shield with live detected model silkscreen, reinforced PCIe x16, audio isolation trace, chipset RGB emblem, and 5V ARGB header) by default whenever recognized. On ASUS TUF laptops with `\\.\ATKACPI`, a compact `Motherboard | Keyboard` toggle lets you flip between both views; on desktop PCs without TUF ACPI, the laptop keyboard is never shown.
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
 - **RGB Fusion 2.0-style interface**: circular HSV color wheel, live glowing SVG keyboard preview, RGB/HEX fields, quick swatches, **11 built-in presets** (+ custom saved presets), **4 UI themes** (`Fusion Orange`, `Cyber Cyan`, `ROG Crimson`, `Stealth Violet`), **UA / RU / EN language switcher**, and **3 instant profiles (P1 / P2 / P3)**.
 - **Smooth 0–100% brightness (1% steps)**: ASUS TUF keyboards only have 3 hardware brightness levels (33% / 66% / 100%). DeviceHUB combines those hardware steps with smooth RGB scaling so you can actually set 15%, 40%, 50%, 75%, etc.
@@ -46,11 +47,20 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 - **Native Windows Taskbar Battery Overlay + 12h Hover Card (`taskbar_widget.rs`, `battery_history.rs`)**: per-pixel alpha Win32 overlay near the clock (UI Automation tray detection for both standard Windows 11 and Windhawk / floating docks) showing mouse, headset, extra Bluetooth devices (gamepads, phones, speakers, keyboards), and laptop battery. Hover or click for a rounded Windows 11 card with a **12-hour battery chart** and ETA. Stays visible in borderless games, freely draggable in X/Y with saved position, **5 background modes** (`Dark`, `Transparent`, `Light`, `Theme Accent`, `Auto`), and instant toggle via `Ctrl + Alt + B` or tray menu.
 - **Native Windows Taskbar numeric battery icons**: optional crisp numeric icons rendered in Rust directly inside the Windows system tray (next to the clock).
 
-#### 4. Future Peripherals & Sync (`OpenRGB SDK`)
+#### 4. Unified Hub Tab: Devices, OpenRGB & Sync (`#navHub`)
+- Groups **Devices**, **OpenRGB**, and **Gamepad** into one clean topbar tab (**Hub & Tools**) with an internal segmented sub-tab bar, keeping topbar device tiles spacious so names never truncate.
 - Built-in TCP client for **OpenRGB SDK Server** (`127.0.0.1:6742`).
 - **Split 2-Color mode** for multi-LED OpenRGB devices (left half = Color 1, right half = Color 2).
 - **One-click `SYNC ALL`** to sync keyboard, mouse, and OpenRGB devices together.
-- **Auto-detect**: unplug a mouse or headset and its tile disappears automatically; plug it back in and it returns.
+- **Auto-detect**: unplug a mouse, headset, or gamepad and its tab/tile disappears automatically; plug it back in and it returns.
+
+#### 5. Gamepad Tester, Calibration, Gyroscope & Xbox 360 / DualShock 4 Emulation
+- **XInput + DirectInput (`joyGetPosEx`) reader** (`gamepad.rs`): works with Xbox, PlayStation, Switch Pro, and generic USB/Bluetooth gamepads, with DirectInput layout presets (`generic`, `ps_dinput`, `playstation`, `swapped_zr`, `swapped_z`).
+- **Pure-Rust `ViGEmBus` emulation** (`vigem.rs`, zero C++ deps): turn any generic or DirectInput gamepad into a virtual **Xbox 360** or **DualShock 4** controller (including DS4 touchpad click) so it works out of the box in modern PC games. Unplugs the virtual controller cleanly on exit.
+- **Photorealistic SVG controllers & live tester**: 3D-shaded inline SVG visuals (Xbox Series X|S Carbon Black and PlayStation DualShock 4 / DualSense Jet Black with interactive lightbar and 2-finger multitouch touchpad), 2D stick drift/circularity canvases, and simple mode + collapsible Advanced settings.
+- **Calibration & tuning**: radial inner/outer/anti-deadzone, stick response curves (`Linear`, `Precision`, `Aggressive`, custom gamma), trigger deadzone & hair-trigger, and rumble test.
+- **USB HID IMU Gyroscope & Touchpad**: native DualShock 4, DualSense, and Nintendo Switch Pro gyro with calibration, `SendInput` mouse-delta aim, and right-stick mixing; plus 2-finger multitouch touchpad and physical click reading on Sony DS4/DualSense.
+- **Efficient runtime & auto-hide**: runs emulation at 250 Hz and live tester updates at 60 Hz with **0% idle CPU** on a `Condvar`. `get_overview` and `get_presence` exclude DeviceHUB's own virtual ViGEm slot, hiding the Gamepad sub-tab completely when no physical gamepad is connected.
 
 ---
 
@@ -58,8 +68,10 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 | Device / Subsystem | Status | Notes |
 | --- | --- | --- |
+| Native Motherboard SMBIOS Detection (`system.rs`) | Verified by unit tests; Win32 native | Reads `BaseBoardManufacturer` & `BaseBoardProduct` from `HKLM\HARDWARE\DESCRIPTION\System\BIOS`; interactive ATX `#mbSvg` view |
 | ASUS TUF Laptop Keyboard (`\\.\ATKACPI`) | Verified on hardware | Direct Win32 `DeviceIoControl` RGB, brightness & power states |
-| Universal Windows Mouse & Peripheral Scanner (`win_mouse.rs`) | Verified by unit tests; Win32 native | Any mouse pointer speed, acceleration, scroll lines, double-click speed & HID/ACPI inventory (41 Tauri IPC commands total) |
+| Universal Windows Mouse & Peripheral Scanner (`win_mouse.rs`) | Verified by unit tests; Win32 native | Any mouse pointer speed, acceleration, scroll lines, double-click speed & HID/ACPI inventory (**48** Tauri IPC commands total) |
+| Gamepad Suite (`gamepad.rs`, `vigem.rs`) | Verified by unit tests; hardware check pending for some controllers | XInput + DirectInput reader, pure-Rust ViGEmBus X360/DS4 emulation, DS4/DualSense/Switch Pro IMU gyro, DS4/DualSense 2-finger touchpad |
 | Modular Native RGB Drivers (`src-tauri/src/drivers/`) | Verified by OpenRGB protocol spec / golden-byte tests; hardware check pending | **84 PIDs** — **Logitech G** (26: 19 mice, 7 headsets), **Razer** (37: 35 mice, 2 headsets), **Redragon** (12 mice), **HyperX Pulsefire** (7 mice), **SteelSeries Rival 3** (2 mice); zero OpenRGB required |
 | Motospeed / EVision USB RGB Keyboards (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Verified by OpenRGB protocol spec / tests; hardware check pending | 15 EVision lighting modes, color/random, brightness (`0–4`), speed (`0–5`), direction; Sinowealth `0x258A` intentionally excluded for safety |
 | Attack Shark X11 (`VID 0x1D57`) | Verified on hardware | USB HID DPI, polling, buttons, lighting & battery |
@@ -99,13 +111,14 @@ The project is actively evolving! Planned future updates include:
 ### Зачем вообще была сделана эта программа
 Если у тебя ноутбук **ASUS TUF**, ты наверняка знаешь эту боль: родной Armoury Crate весит гигабайты, отжирает оперативку и держит в фоне кучу служб просто ради того, чтобы поменять цвет клавиатуры. Лёгкие утилиты вроде G-Helper отличные, но настраивать там подсветку неудобно — маленькие списки, мало гибкости, а периферию (мышку, наушники) приходится крутить вообще в отдельных программах.
 
-**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая, быстрая и реально удобная замена всему этому зоопарку — в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.1 МБ**, в трее почти не ест ресурсы (**0% CPU в простое**) и объединяет в одном окне клавиатуру ASUS TUF, **игровые мышки (линейка Attack Shark и любые другие через OpenRGB)**, управление звуком и зарядом **Bluetooth и 2.4 GHz USB HID наушников**, а также будущую RGB-периферию.
+**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая, быстрая и реально удобная замена всему этому зоопарку — в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.4 МБ**, в трее почти не ест ресурсы (**0% CPU в простое**) и объединяет в одном окне **схему материнской платы (Motherboard RGB view)** и клавиатуру ASUS TUF, **игровые мышки (линейка Attack Shark и любые другие через OpenRGB)**, управление звуком и зарядом **Bluetooth и 2.4 GHz USB HID наушников**, **тестер геймпадов с эмуляцией Xbox 360 / DualShock 4 и гироскопом**, а также прочую RGB-периферию в единой вкладке **Hub**.
 
 ---
 
-### Что уже умеет программа (v0.9.0)
+### Что уже умеет программа (v0.10.0)
 
-#### 1. Подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
+#### 1. Материнская плата (ATX SVG) и подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
+- **Нативное определение материнской платы и интерактивная ATX-схема**: программа читает `BaseBoardManufacturer` и `BaseBoardProduct` напрямую из `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (фильтруя заглушки OEM и нормализуя бренды вроде ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). На главном экране по умолчанию отображается портретная ATX (`380×440`, пропорции 244×305 мм) интерактивная RGB-схема платы (`#mbSvg` — кожух Rear I/O, радиаторы VRM, сокет CPU, 4 вертикальных слота DDR5 RGB RAM, радиатор M.2 NVMe с названием обнаруженной модели, усиленный PCIe x16, аудиотракт, RGB-эмблема чипсета и коннектор 5V ARGB). На ноутбуках ASUS TUF с `\\.\ATKACPI` доступен компактный переключатель `Motherboard | Keyboard`; на настольных ПК без TUF ACPI клавиатура ноутбука не показывается.
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
 - **Дизайн в духе Gigabyte RGB Fusion 2.0**: круглое цветовое колесо HSV, живая SVG-схема клавиатуры, ввод `R / G / B` и `HEX`, **11 готовых пресетов** (+ свои), **4 темы интерфейса** (`Fusion Orange`, `Cyber Cyan`, `ROG Crimson`, `Stealth Violet`), **переключатель языка (UA / RU / EN)** и **3 быстрых профиля (P1 / P2 / P3)**.
 - **Плавная яркость от 0% до 100% (шаг 1%)**: аппаратные уровни ASUS TUF + плавное масштабирование RGB — можно выставить 15%, 40%, 50%, 75% и любое другое значение.
@@ -133,11 +146,20 @@ The project is actively evolving! Planned future updates include:
 - **Нативный виджет заряда возле часов + карточка с 12-часовым графиком (`taskbar_widget.rs`, `battery_history.rs`)**: лёгкий Win32-оверлей с UI Automation (работает и на стандартной Windows 11, и с Windhawk / док-панелью) для мышки, гарнитуры, других Bluetooth-устройств (геймпады, телефоны, колонки) и батареи ноутбука. При наведении/клике открывается карточка с уровнем заряда, типом подключения, прогнозом времени и 12-часовым графиком. Работает поверх borderless-игр, свободно перетаскивается мышкой (позиция сохраняется), поддерживает **5 режимов фона** (`Тёмный`, `Прозрачный`, `Светлый`, `Цвет темы`, `Авто`) и быстрое переключение по `Ctrl + Alt + B`.
 - **Цифровые иконки заряда в трее Windows**: опциональные иконки с цифрой заряда отдельно для гарнитуры и мышки в системном трее.
 
-#### 4. Будущая периферия и синхронизация (`OpenRGB SDK`)
+#### 4. Единая вкладка Hub: Устройства, OpenRGB и синхронизация (`#navHub`)
+- **Устройства**, **OpenRGB** и **Геймпад** собраны в одну аккуратную вкладку верхней панели (**Hub & Tools**) с внутренним сегментированным переключателем подвкладок — плитки устройств не обрезаются и не теснятся.
 - Встроенный лёгкий клиент **OpenRGB SDK** (`127.0.0.1:6742`) — если поменяешь мышку, наушники или добавишь LED-ленту, программа подхватит их без переписывания кода.
 - **Режим Split 1 + 2**: для многозонных устройств OpenRGB можно покрасить левую половину в Цвет 1, а правую — в Цвет 2.
 - **Кнопка `SYNC ALL`**: синхронизирует подсветку всех подключённых устройств в один клик.
-- **Авто-детекция**: отключил устройство — оно исчезло из верхней панели; подключил обратно — сразу появилось.
+- **Авто-детекция**: отключил мышку, гарнитуру или геймпад — вкладка/плитка исчезла; подключил обратно — сразу появилась.
+
+#### 5. Тестер геймпадов, калибровка, гироскоп и эмуляция Xbox 360 / DualShock 4
+- **Чтение XInput и DirectInput (`joyGetPosEx`)** (`gamepad.rs`): поддержка Xbox, PlayStation, Switch Pro и любых универсальных USB/Bluetooth-геймпадов с пресетами раскладок DirectInput (`generic`, `ps_dinput`, `playstation`, `swapped_zr`, `swapped_z`).
+- **Эмуляция `ViGEmBus` на чистом Rust** (`vigem.rs`, без C++-зависимостей): превращает обычный или DirectInput-геймпад в виртуальный **Xbox 360** или **DualShock 4** (включая клик тачпада DS4), чтобы он без проблем работал в современных ПК-играх. При выходе виртуальный контроллер корректно отключается.
+- **Реалистичные SVG-контроллеры и тестер**: 3D-затенённые встроенные SVG-модели (Xbox Series X|S Carbon Black и PlayStation DualShock 4 / DualSense Jet Black с интерактивной подсветкой и 2-пальцевым тачпадом), 2D-холсты проверки дрифта/круговости стиков, простой режим и сворачиваемые расширенные настройки.
+- **Калибровка и кривые**: радиальные inner/outer/anti-deadzone, кривые отклика стиков (`Linear`, `Precision`, `Aggressive`, своя gamma), мёртвая зона и hair-trigger для курков, тест вибрации.
+- **USB HID IMU-гироскоп и тачпад**: нативная работа с гироскопом DualShock 4, DualSense и Nintendo Switch Pro (калибровка, прицеливание мышью через `SendInput` и подмешивание к правому стику), а также 2-пальцевый мультитач-тачпад и клик на Sony DS4/DualSense.
+- **Экономичный рантайм и автоскрытие**: эмуляция работает на 250 Гц, поток тестера — на 60 Гц, в простое — **0% CPU** на `Condvar`. `get_overview` и `get_presence` не считают собственный виртуальный слот ViGEm, поэтому подвкладка геймпада полностью скрывается, когда физические контроллеры отключены.
 
 ---
 
@@ -145,8 +167,10 @@ The project is actively evolving! Planned future updates include:
 
 | Устройство / подсистема | Статус | Примечание |
 | --- | --- | --- |
+| Нативное определение материнской платы (`system.rs`) | Проверено тестами; нативный Win32 | Читает `BaseBoardManufacturer` и `BaseBoardProduct` из `HKLM\HARDWARE\DESCRIPTION\System\BIOS`; интерактивная ATX-схема `#mbSvg` |
 | Клавиатура ASUS TUF (`\\.\ATKACPI`) | Проверено на железе | Прямой Win32 `DeviceIoControl` (цвет, яркость, режимы питания) |
-| Универсальные настройки мыши и сканер периферии (`win_mouse.rs`) | Проверено тестами; нативный Win32 | Скорость курсора, акселерация, прокрутка, двойной клик для любой мыши и инвентарь HID/ACPI (всего 41 команда Tauri IPC) |
+| Универсальные настройки мыши и сканер периферии (`win_mouse.rs`) | Проверено тестами; нативный Win32 | Скорость курсора, акселерация, прокрутка, двойной клик для любой мыши и инвентарь HID/ACPI (всего **48** команд Tauri IPC) |
+| Геймпад (`gamepad.rs`, `vigem.rs`) | Проверено тестами; часть контроллеров ожидает проверки на железе | XInput + DirectInput, ViGEmBus X360/DS4 на чистом Rust, гироскоп DS4/DualSense/Switch Pro, 2-пальцевый тачпад DS4/DualSense |
 | Модульные нативные RGB-драйверы (`src-tauri/src/drivers/`) | Проверено по спецификации OpenRGB / golden-byte тестам; ожидает проверки на железе | **84 PID** — **Logitech G** (26: 19 мышей, 7 гарнитур), **Razer** (37: 35 мышей, 2 гарнитуры), **Redragon** (12 мышей), **HyperX Pulsefire** (7 мышей), **SteelSeries Rival 3** (2 мыши); без OpenRGB |
 | USB RGB клавиатуры Motospeed / EVision (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Проверено по спецификации OpenRGB / тестам; ожидает проверки на железе | 15 режимов подсветки EVision, цвет/случайный, яркость (`0–4`), скорость (`0–5`), направление; Sinowealth `0x258A` намеренно исключён ради безопасности |
 | Attack Shark X11 (`VID 0x1D57`) | Проверено на железе | USB HID DPI, polling rate, кнопки, подсветка и заряд |
