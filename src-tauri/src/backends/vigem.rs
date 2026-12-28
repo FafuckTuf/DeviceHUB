@@ -5,6 +5,7 @@
 //! `DeviceIoControl` with zero external C DLLs, runtime wrappers, or subprocesses.
 
 use crate::backends::gamepad::GamepadState;
+#[cfg(any(windows, target_os = "linux", test))]
 use std::mem::size_of;
 
 #[cfg(windows)]

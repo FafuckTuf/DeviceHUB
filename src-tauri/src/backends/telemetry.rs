@@ -54,12 +54,30 @@ pub fn bytes_to_gb_tenths(bytes: u64) -> u16 {
     tenths.min(u16::MAX as u128) as u16
 }
 
+/// Returns trusted absolute candidate paths for `nvml.dll` (System32, then NVSMI).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn nvml_candidate_paths() -> Vec<std::path::PathBuf> {
+    let program_files = std::env::var_os("ProgramFiles")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Program Files"));
+
+    vec![
+        crate::backends::system::windows_system32_dll_path("nvml.dll"),
+        program_files
+            .join("NVIDIA Corporation")
+            .join("NVSMI")
+            .join("nvml.dll"),
+    ]
+}
+
 #[cfg(windows)]
 mod win {
-    use super::{bytes_to_gb_tenths, CpuTimes};
+    use super::{bytes_to_gb_tenths, nvml_candidate_paths, CpuTimes};
     use std::ffi::c_void;
     use std::mem::{size_of, transmute};
-    use windows::core::{s, w};
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{s, PCWSTR};
     use windows::Win32::Foundation::{FreeLibrary, HMODULE};
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
@@ -181,8 +199,16 @@ mod win {
 
     impl NvmlClient {
         pub fn try_load() -> Option<Self> {
-            // SAFETY: Loads `nvml.dll` via standard Windows loader search path.
-            let module = unsafe { LoadLibraryW(w!("nvml.dll")) }.ok()?;
+            let module = nvml_candidate_paths().into_iter().find_map(|path| {
+                let wide: Vec<u16> = path
+                    .as_os_str()
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                // SAFETY: `wide` is a NUL-terminated UTF-16 absolute path to a trusted
+                // `%SystemRoot%\System32\nvml.dll` or `%ProgramFiles%\NVIDIA Corporation\NVSMI\nvml.dll` location.
+                unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.ok()
+            })?;
             let module_guard = ModuleGuard(module);
 
             // SAFETY: Each `GetProcAddress` call queries a documented NVML export from the
@@ -832,5 +858,25 @@ Pages occupied by compressor:            131072.
         assert_eq!(parse_macos_vm_stat_ram(total, vm_stat), Some((50, 80, 160)));
         assert_eq!(parse_macos_vm_stat_ram(0, vm_stat), None);
         assert_eq!(parse_macos_vm_stat_ram(total, "invalid"), None);
+    }
+
+    #[test]
+    fn nvml_candidate_paths_cover_trusted_locations() {
+        let paths = nvml_candidate_paths();
+        assert_eq!(paths.len(), 2);
+        assert!(
+            paths[0].ends_with(std::path::Path::new("System32").join("nvml.dll")),
+            "expected System32 nvml.dll path, got {:?}",
+            paths[0]
+        );
+        assert!(
+            paths[1].ends_with(
+                std::path::Path::new("NVIDIA Corporation")
+                    .join("NVSMI")
+                    .join("nvml.dll")
+            ),
+            "expected NVSMI nvml.dll path, got {:?}",
+            paths[1]
+        );
     }
 }

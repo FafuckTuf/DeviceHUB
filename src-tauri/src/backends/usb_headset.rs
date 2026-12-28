@@ -1869,6 +1869,7 @@ struct UsbHeadsetHidCache {
 }
 
 static HID_CACHE: Mutex<Option<UsbHeadsetHidCache>> = Mutex::new(None);
+static HID_QUERY_LOCK: Mutex<()> = Mutex::new(());
 const RAZER_CACHE_TTL: Duration = Duration::from_secs(60);
 
 fn lock_hid_cache() -> Option<std::sync::MutexGuard<'static, Option<UsbHeadsetHidCache>>> {
@@ -2470,6 +2471,8 @@ fn query_standard_hid_battery(dev: &HidDevice) -> Option<u8> {
 /// Uses a cached dongle path on steady-state polls and always drops the `HID_CACHE` mutex
 /// before performing multi-100ms HID I/O so other callers never stall.
 pub fn read_usb_headset_battery(preferred_audio_name: Option<&str>) -> Option<UsbHeadsetBattery> {
+    let _query_guard = HID_QUERY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
     // 1) Fast path: open the cached dongle directly without full refresh_devices().
     let cached_attempt = {
         let mut guard = lock_hid_cache()?;

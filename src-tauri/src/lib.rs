@@ -1455,7 +1455,6 @@ pub fn run() {
                 .spawn(move || {
                     let mut reader = TelemetryReader::new();
                     let mut last_seq = 0u64;
-                    let mut last_mic_muted: Option<bool> = None;
 
                     loop {
                         let (
@@ -1491,16 +1490,13 @@ pub fn run() {
 
                         if strip_enabled && show_mic_mute {
                             let muted = is_default_mic_muted();
-                            if last_mic_muted != Some(muted) {
-                                last_mic_muted = Some(muted);
-                                let widget_opt = {
-                                    let st = app_telem.state::<AppState>();
-                                    let guard = lock_unpoisoned(&st.taskbar_widget);
-                                    guard.clone()
-                                };
-                                if let Some(widget) = widget_opt {
-                                    widget.set_mic_muted(muted);
-                                }
+                            let widget_opt = {
+                                let st = app_telem.state::<AppState>();
+                                let guard = lock_unpoisoned(&st.taskbar_widget);
+                                guard.clone()
+                            };
+                            if let Some(widget) = widget_opt {
+                                widget.set_mic_muted(muted);
                             }
                         }
 

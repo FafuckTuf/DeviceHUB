@@ -583,6 +583,24 @@ fn supported_modes_for(spec: &RazerDeviceSpec) -> Vec<String> {
 
 pub struct RazerHidDriver;
 
+/// Derives a physical-device deduplication key so multiple HID interfaces on one
+/// physical device collapse while distinct physical devices of the same PID stay separate.
+fn physical_device_key(pid: u16, serial_number: Option<&str>, path: &str) -> String {
+    if let Some(serial) = serial_number.map(str::trim).filter(|s| !s.is_empty()) {
+        return format!("{pid:04X}:serial:{serial}");
+    }
+    let lower = path.to_ascii_lowercase();
+    let cutoff = [lower.find("&col"), lower.find("&mi_")]
+        .into_iter()
+        .flatten()
+        .min();
+    let base = match cutoff {
+        Some(idx) if idx > 0 => &path[..idx],
+        _ => path,
+    };
+    format!("{pid:04X}:path:{base}")
+}
+
 impl RgbPeripheralDriver for RazerHidDriver {
     fn id(&self) -> &'static str {
         DRIVER_ID
@@ -609,10 +627,12 @@ impl RgbPeripheralDriver for RazerHidDriver {
         let mut out = Vec::new();
         for (info, spec) in candidates {
             let pid = info.product_id();
-            let id = format!("razer:{RAZER_VID:04X}:{pid:04X}");
-            if !seen.insert(id.clone()) {
+            let hid_path = info.path().to_string_lossy().into_owned();
+            let key = physical_device_key(pid, info.serial_number(), &hid_path);
+            if !seen.insert(key) {
                 continue;
             }
+            let id = format!("razer:{RAZER_VID:04X}:{pid:04X}:{hid_path}");
             out.push(NativeRgbDevice {
                 id,
                 driver_id: DRIVER_ID.to_string(),
@@ -625,7 +645,7 @@ impl RgbPeripheralDriver for RazerHidDriver {
                 supports_speed: false,
                 vid: RAZER_VID,
                 pid,
-                hid_path: info.path().to_string_lossy().into_owned(),
+                hid_path,
             });
         }
         out
@@ -845,5 +865,33 @@ mod tests {
         assert_eq!(lookup_spec(0x0F03).unwrap().category, "headset");
         assert!(!is_supported_vid_pid(0x1532, 0xFFFF));
         assert!(!is_supported_vid_pid(0x046D, 0x0084));
+    }
+
+    #[test]
+    fn physical_device_key_deduplicates_interfaces_and_separates_devices() {
+        assert_eq!(
+            physical_device_key(0x0084, Some("RZ-01"), "/dev/hidraw2"),
+            physical_device_key(0x0084, Some(" RZ-01 "), "/dev/hidraw3")
+        );
+        assert_ne!(
+            physical_device_key(0x0084, Some("RZ-01"), "/dev/hidraw2"),
+            physical_device_key(0x0084, Some("RZ-02"), "/dev/hidraw2")
+        );
+        assert_eq!(
+            physical_device_key(
+                0x0084,
+                None,
+                r"\\?\HID#VID_1532&PID_0084&MI_00#7&aaaa&0&0000#{guid}"
+            ),
+            physical_device_key(
+                0x0084,
+                Some(""),
+                r"\\?\HID#VID_1532&PID_0084&mi_01&Col02#7&bbbb&0&0001#{guid}"
+            )
+        );
+        assert_ne!(
+            physical_device_key(0x0084, None, "/dev/hidraw2"),
+            physical_device_key(0x0084, None, "/dev/hidraw3")
+        );
     }
 }

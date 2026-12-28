@@ -530,6 +530,7 @@ struct GamepadRuntimeInner {
     emulation_target: String,
     emulation_error: Option<String>,
     virtual_xinput_slot: Option<u32>,
+    emulation_gen: u64,
     calibrate_req_seq: u64,
     calibrate_done_seq: u64,
     app_handle: Option<AppHandle>,
@@ -568,6 +569,7 @@ impl GamepadRuntime {
                 emulation_target: "off".into(),
                 emulation_error: None,
                 virtual_xinput_slot: None,
+                emulation_gen: 0,
                 calibrate_req_seq: 0,
                 calibrate_done_seq: 0,
                 app_handle: None,
@@ -671,6 +673,7 @@ impl GamepadRuntime {
         if normalized == "off" {
             let (lock, cvar) = &*self.shared;
             let mut inner = lock_unpoisoned(lock);
+            inner.emulation_gen = inner.emulation_gen.wrapping_add(1);
             inner.emulation_active = false;
             inner.emulation_target = "off".into();
             inner.emulation_error = None;
@@ -683,6 +686,19 @@ impl GamepadRuntime {
             return Ok(("off".into(), false, None));
         }
 
+        // Invalidate any in-flight worker tick referencing the previous virtual pad before
+        // connecting the new target.
+        {
+            let (lock, cvar) = &*self.shared;
+            let mut inner = lock_unpoisoned(lock);
+            inner.emulation_gen = inner.emulation_gen.wrapping_add(1);
+            inner.emulation_active = false;
+            inner.emulation_target = "off".into();
+            inner.emulation_error = None;
+            inner.virtual_xinput_slot = None;
+            cvar.notify_all();
+        }
+
         let kind = match normalized {
             "x360" => ViGEmTargetKind::Xbox360,
             "ds4" => ViGEmTargetKind::DualShock4,
@@ -692,10 +708,13 @@ impl GamepadRuntime {
         match VirtualGamepad::connect(kind) {
             Ok(pad) => {
                 let xinput_slot = pad.xinput_user_index();
-                *lock_unpoisoned(&self.virtual_pad) = Some(pad);
+                // Lock order: `virtual_pad` before `shared.0`.
+                let mut pad_guard = lock_unpoisoned(&self.virtual_pad);
+                *pad_guard = Some(pad);
 
                 let (lock, cvar) = &*self.shared;
                 let mut inner = lock_unpoisoned(lock);
+                inner.emulation_gen = inner.emulation_gen.wrapping_add(1);
                 inner.emulation_active = true;
                 inner.emulation_target = normalized.into();
                 inner.emulation_error = None;
@@ -710,6 +729,7 @@ impl GamepadRuntime {
             Err(err) => {
                 let (lock, cvar) = &*self.shared;
                 let mut inner = lock_unpoisoned(lock);
+                inner.emulation_gen = inner.emulation_gen.wrapping_add(1);
                 inner.emulation_active = false;
                 inner.emulation_target = "off".into();
                 inner.emulation_error = Some(err.clone());
@@ -808,6 +828,7 @@ impl GamepadRuntime {
             let mut inner = lock_unpoisoned(lock);
             inner.shutdown = true;
             inner.stream_enabled = false;
+            inner.emulation_gen = inner.emulation_gen.wrapping_add(1);
             inner.emulation_active = false;
             inner.emulation_target = "off".into();
             inner.virtual_xinput_slot = None;
@@ -845,6 +866,7 @@ fn gamepad_worker_loop(
             emulation_active,
             emulation_target,
             excluded_slot,
+            emu_gen,
             cal_seq,
             app_handle,
         ) = {
@@ -866,6 +888,7 @@ fn gamepad_worker_loop(
                 inner.emulation_active,
                 inner.emulation_target.clone(),
                 inner.virtual_xinput_slot,
+                inner.emulation_gen,
                 if inner.calibrate_req_seq != inner.calibrate_done_seq {
                     Some(inner.calibrate_req_seq)
                 } else {
@@ -968,27 +991,27 @@ fn gamepad_worker_loop(
         }
 
         if emulation_active && connected {
-            let submit_err = {
-                let mut pad_guard = lock_unpoisoned(&virtual_pad);
-                match pad_guard.as_ref() {
-                    Some(pad) => match pad.submit_state(&processed) {
-                        Ok(()) => None,
-                        Err(e) => {
-                            *pad_guard = None;
-                            Some(e)
-                        }
-                    },
-                    None => None,
-                }
-            };
-            if let Some(err) = submit_err {
-                log::warn!("ViGEm report submit failed; disabling emulation: {err}");
+            // Lock order: acquire `virtual_pad` before `shared.0`.
+            let mut pad_guard = lock_unpoisoned(&virtual_pad);
+            let is_current_gen = {
                 let (lock, _) = &*shared;
-                let mut inner = lock_unpoisoned(lock);
-                inner.emulation_active = false;
-                inner.emulation_target = "off".into();
-                inner.emulation_error = Some(err);
-                inner.virtual_xinput_slot = None;
+                lock_unpoisoned(lock).emulation_gen == emu_gen
+            };
+            if is_current_gen {
+                if let Some(pad) = pad_guard.as_ref() {
+                    if let Err(err) = pad.submit_state(&processed) {
+                        log::warn!("ViGEm report submit failed; disabling emulation: {err}");
+                        let (lock, _) = &*shared;
+                        let mut inner = lock_unpoisoned(lock);
+                        if inner.emulation_gen == emu_gen {
+                            *pad_guard = None;
+                            inner.emulation_active = false;
+                            inner.emulation_target = "off".into();
+                            inner.emulation_error = Some(err);
+                            inner.virtual_xinput_slot = None;
+                        }
+                    }
+                }
             }
         }
 
@@ -2868,7 +2891,11 @@ pub async fn import_config_json(
     state: State<'_, AppState>,
     json: String,
 ) -> Result<AppConfig, String> {
-    let imported = cfg_import_json(&json)?;
+    let mut imported = cfg_import_json(&json)?;
+    let applied_gamepad = state
+        .gamepad_runtime
+        .update_config(imported.gamepad.clone());
+    imported.gamepad = applied_gamepad;
     {
         let mut cfg = lock_unpoisoned(&state.config);
         *cfg = imported.clone();

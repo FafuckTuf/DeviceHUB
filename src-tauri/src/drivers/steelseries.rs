@@ -140,29 +140,24 @@ pub fn build_rival3_request_packets(req: &NativeRgbRequest) -> Vec<Vec<u8>> {
 }
 
 fn open_steelseries_device(api: &HidApi, device: &NativeRgbDevice) -> Result<HidDevice, String> {
-    if !device.hid_path.is_empty() {
-        if let Ok(c_path) = CString::new(device.hid_path.as_str()) {
-            if let Ok(dev) = api.open_path(&c_path) {
-                return Ok(dev);
-            }
-        }
+    if device.hid_path.is_empty() {
+        return Err(format!(
+            "Missing HID path for SteelSeries mouse ({})",
+            device.vid_pid
+        ));
     }
-
-    for info in api.device_list() {
-        if info.vendor_id() == device.vid
-            && info.product_id() == device.pid
-            && is_matching_device_info(info)
-        {
-            if let Ok(dev) = info.open_device(api) {
-                return Ok(dev);
-            }
-        }
-    }
-
-    Err(format!(
-        "Failed to open SteelSeries mouse HID endpoint ({})",
-        device.vid_pid
-    ))
+    let c_path = CString::new(device.hid_path.as_str()).map_err(|e| {
+        format!(
+            "Invalid HID path for SteelSeries mouse ({}): {e}",
+            device.vid_pid
+        )
+    })?;
+    api.open_path(&c_path).map_err(|e| {
+        format!(
+            "Failed to open SteelSeries mouse HID endpoint ({}): {e}",
+            device.vid_pid
+        )
+    })
 }
 
 impl RgbPeripheralDriver for SteelSeriesMouseDriver {

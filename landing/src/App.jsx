@@ -82,7 +82,10 @@ function safeReleaseUrl(raw, fallback) {
       !u.search &&
       !u.hash &&
       !u.pathname.includes("..") &&
-      u.pathname.startsWith("/FafuckTuf/DeviceHUB/releases/download/");
+      !u.pathname.includes("%") &&
+      /^\/FafuckTuf\/DeviceHUB\/releases\/download\/[^/%]+\/[A-Za-z0-9._-]+\.(?:exe|AppImage|deb|dmg)(?:\.sha256)?$/.test(
+        u.pathname,
+      );
     return ok ? u.href : fallback;
   } catch {
     return fallback;
@@ -93,6 +96,12 @@ function formatSizeMb(asset, fallback = "") {
   return typeof asset?.size === "number" && asset.size > 0
     ? `${(asset.size / (1024 * 1024)).toFixed(2)} MB`
     : fallback;
+}
+
+function formatShaSize(size) {
+  if (typeof size !== "number" || size <= 0) return DEFAULT_RELEASE.shaSizeKb;
+  if (size < 1024) return "< 1 KB";
+  return `${(size / 1024).toFixed(1)} KB`;
 }
 
 function useLatestRelease() {
@@ -131,9 +140,7 @@ function useLatestRelease() {
           exeUrl: safeReleaseUrl(exeAsset?.browser_download_url, DEFAULT_RELEASE.exeUrl),
           exeSizeMb: formatSizeMb(exeAsset, DEFAULT_RELEASE.exeSizeMb),
           shaUrl: safeReleaseUrl(shaAsset?.browser_download_url, DEFAULT_RELEASE.shaUrl),
-          shaSizeKb: typeof shaAsset?.size === "number" && shaAsset.size > 0
-            ? (shaAsset.size < 1024 ? "< 1 KB" : `${(shaAsset.size / 1024).toFixed(1)} KB`)
-            : DEFAULT_RELEASE.shaSizeKb,
+          shaSizeKb: formatShaSize(shaAsset?.size),
           appImageUrl: safeReleaseUrl(appImageAsset?.browser_download_url, RELEASES_ALL),
           appImageSizeMb: formatSizeMb(appImageAsset, ""),
           debUrl: safeReleaseUrl(debAsset?.browser_download_url, RELEASES_ALL),
@@ -374,7 +381,12 @@ function Nav({ t, lang, onLangChange, active, isHome }) {
         </div>
       </nav>
 
-      <div id="mobile-menu" className={`mobile-menu ${open ? "is-open" : ""}`} aria-hidden={!open}>
+      <div
+        id="mobile-menu"
+        className={`mobile-menu ${open ? "is-open" : ""}`}
+        aria-hidden={!open}
+        inert={!open || undefined}
+      >
         <ul>
           {[...t.nav, { id: "download", label: t.navCta }].map((item, idx) => (
             <li key={item.id} style={{ "--i": Math.min(idx, 6) }}>

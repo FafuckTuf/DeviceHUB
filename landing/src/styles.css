@@ -78,7 +78,7 @@ img { max-width: 100%; display: block; }
 .caption-1 { font-size: 14px; line-height: 20px; font-weight: 500; }
 .caption-2 { font-size: 14px; line-height: 20px; font-weight: 400; }
 .caption-3 { font-size: 12px; line-height: 16px; font-weight: 600; }
-.caption-5 { font-size: 12px; line-height: 16px; font-weight: 400; font-family: "Geist Mono", ui-monospace, monospace; }
+.caption-5 { font-size: 12px; line-height: 16px; font-weight: 400; font-family: ui-monospace, monospace; }
 
 .muted { color: var(--muted); }
 .balance { text-wrap: balance; }
@@ -916,13 +916,16 @@ a.dl-row:hover .dl-row-icon {
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
-    transition: opacity 500ms var(--ease);
+    transition: opacity 500ms var(--ease), visibility 0s linear 500ms;
   }
 
   .mobile-menu.is-open {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
+    transition: opacity 500ms var(--ease), visibility 0s linear 0s;
   }
 
   .mobile-menu ul {

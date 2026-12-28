@@ -5,6 +5,37 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **AI Harness Auto-Discovery (`AGENTS.md`, `CLAUDE.md`)**: added root `AGENTS.md` and `CLAUDE.md` entry points referencing `AGENTS-INFO.md` so AI coding harnesses automatically load project rules, build/test gates, lock invariants, and full technical documentation; synchronized `AGENTS-INFO.md` and `README.md` with current metrics (**247** unit tests, **756** i18n keys, **73** IPC commands).
+- **Unit Test Coverage (+6 OCR tests, 247 total)**: added tests for multi-byte UTF-8 app names in `audio.rs`, trusted `System32\dxva2.dll` and `nvml.dll` path resolution in `monitor.rs` / `telemetry.rs`, and Logitech/Razer `physical_device_key` + non-double-attenuated breathing brightness in `drivers/`.
+
+### Fixed
+- **Win32 Overlays & GDI Safety (`src-tauri/src/taskbar_widget.rs`)**:
+  - Restored prior `SelectObject` handles before `DeleteObject` for all 7 temporary `HBRUSH`/`HPEN` objects in `paint_card`, eliminating per-repaint GDI handle leaks.
+  - Fixed `GetMessageW` loops in `run_widget_loop` and `run_telemetry_overlay_loop` to break on `ret.0 <= 0` (preventing 100% CPU spin on Win32 `-1` errors).
+  - Handled `WM_CAPTURECHANGED` in both strip and telemetry window procedures so drag state never sticks on external capture loss.
+  - Added `shutdown_flag`, joined GUI thread `JoinHandle`s on `shutdown()`/`Drop`, added RAII `ComInitGuard` for `CoUninitialize()`, and invoked callbacks outside `RefCell` borrows inside `catch_unwind`.
+- **Concurrency, Protocol & Core State Fixes**:
+  - Fixed UTF-8 byte-index panic in `audio::friendly_app_name_from_exe` for multi-byte non-`.exe` names and skipped non-system `raw_pid == 0` sessions in `for_each_matching_app_session`.
+  - Synced imported gamepad settings into `GamepadRuntime` during `import_config_json` and added `emulation_gen` to prevent stale submit errors from clobbering a newly attached virtual controller.
+  - Removed stale `last_mic_muted` cache in `devicehub-telemetry-updater` (`lib.rs`) so external mic-mute changes always stay in sync with the taskbar `MIC OFF` badge.
+  - Serialized `InputTesterRuntime::set_enabled` / `shutdown` via `lifecycle: Mutex<()>` (`input_tester.rs`) and concurrent USB HID headset queries via `HID_QUERY_LOCK` (`usb_headset.rs`).
+  - Updated `OpenRgbClient::connect` to try all resolved `SocketAddr`s (fixing IPv6-first `localhost` failures) and validated `PKT_REQUEST_CONTROLLER_COUNT` in `scan_on_stream`.
+  - Fixed Logitech HID++ 2.0 driver (`drivers/logitech.rs`) to use 20-byte `REPORT_ID_LONG` (`0x11`) packets on long collections and avoided quadratic brightness double-attenuation in `MODE_BREATHING` / `MODE_CYCLE`; added per-device `physical_device_key` IDs in `logitech.rs` and `razer.rs`; removed unsafe cross-device VID:PID open fallbacks in `redragon.rs`, `hyperx.rs`, and `steelseries.rs`.
+  - Reused `is_placeholder_smbios_value` in `system::detect_system_model`.
+- **Desktop UI, Accessibility & Localization (`ui/`)**:
+  - Fixed Gamepad `@media (max-width: 1020px)` rules being overridden by later base rules in `ui/styles.css`, replaced 12 hardcoded Fusion Orange colors with theme-aware `var(--fusion)` / `color-mix`, fixed `.device-strip` overflow/focus clipping (`justify-content: safe center`), and removed dead `.hotkey-badge*` CSS selectors.
+  - Replaced invalid `<div class="pref-copy">` inside `<label class="pref-row">` with `<span class="pref-copy">`, fixed ARIA roles (`#tab-settings`, `#kbTesterGrid`, `#gpStickL`/`#gpStickR`), and localized 11 `aria-label` attributes across `en`/`ru`/`uk` while pruning 28 orphaned legacy i18n keys (**756** keys with 0 diff).
+  - Fixed `ui/app.js`: cleared `recordingHotkeyAction` on leaving Settings, cleared stuck NKRO tester keys on blur/tab switch, guarded `applyLanguage` against stale fetches, moved `applyLanguage` inside `try/catch` in `savePrefs`, cancelled `brightDebounce` on effect/preset clicks, preserved imported `"uk"` language and hydrated gamepad/mouse/motospeed in `applyLoadedConfigToUI`, deduplicated `init()`, and flattened nested ternaries.
+  - Fixed macOS `cargo clippy --all-targets -- -D warnings` unused warnings in `vigem.rs`, `audio.rs`, and `system.rs` so all three CI targets (Windows, Linux, macOS) pass with 0 warnings.
+- **Landing Page (`landing/`)**: added `inert` / `visibility: hidden` on closed `#mobile-menu`, tightened `safeReleaseUrl` regex against percent-encoded traversal (supporting `.exe`, `.AppImage`, `.deb`, `.dmg`, and `.sha256`), fixed two Ukrainian typos in `landing/src/data.js`, and cleaned up unbundled `"Geist Mono"` in `landing/src/styles.css`.
+
+### Security
+- **Prevented DLL Planting (`monitor.rs`, `telemetry.rs`, `system.rs`)**: loaded `dxva2.dll` and `nvml.dll` via explicit absolute paths (`%SystemRoot%\System32\...` and `%ProgramFiles%\NVIDIA Corporation\NVSMI\nvml.dll`) instead of unqualified `LoadLibraryW`.
+- **CI/Release Supply Chain & Tauri Hardening**: pinned all third-party GitHub Actions in `.github/workflows/{ci,release}.yml` to immutable 40-char commit SHAs, added top-level `permissions: contents: read`, `concurrency`, and `timeout-minutes` across all workflows, upgraded `actions/upload-pages-artifact@v4`, added `repository` metadata to `src-tauri/Cargo.toml`, and tightened `src-tauri/tauri.conf.json` CSP with `object-src 'none'; base-uri 'self'; form-action 'none'`.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

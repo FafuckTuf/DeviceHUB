@@ -773,9 +773,9 @@
             </div>
 
             <div class="rgb-inputs">
-              <label><span>R</span><input type="number" id="inR" name="rgbR" inputmode="numeric" min="0" max="255" value="255" aria-label="Red" /></label>
-              <label><span>G</span><input type="number" id="inG" name="rgbG" inputmode="numeric" min="0" max="255" value="100" aria-label="Green" /></label>
-              <label><span>B</span><input type="number" id="inB" name="rgbB" inputmode="numeric" min="0" max="255" value="0" aria-label="Blue" /></label>
+              <label><span>R</span><input type="number" id="inR" name="rgbR" inputmode="numeric" min="0" max="255" value="255" aria-label="Red" data-i18n-aria-label="aria_rgb_r" /></label>
+              <label><span>G</span><input type="number" id="inG" name="rgbG" inputmode="numeric" min="0" max="255" value="100" aria-label="Green" data-i18n-aria-label="aria_rgb_g" /></label>
+              <label><span>B</span><input type="number" id="inB" name="rgbB" inputmode="numeric" min="0" max="255" value="0" aria-label="Blue" data-i18n-aria-label="aria_rgb_b" /></label>
             </div>
             <div class="hex-row">
               <input type="text" id="kbHexInput" name="hexColor" autocomplete="off" spellcheck="false" value="#FF6400" maxlength="7" aria-label="HEX color" data-i18n-aria-label="hex_input_aria" />
@@ -958,7 +958,7 @@
             <div class="inline-form">
               <span class="accel-pill" id="badgeWinMouseAccel" data-i18n="win_mouse_accel_off_badge">Raw Input (OFF)</span>
               <label class="switch">
-                <input type="checkbox" id="winMouseDisableAccel" aria-label="Disable Mouse Acceleration" />
+                <input type="checkbox" id="winMouseDisableAccel" aria-label="Disable Mouse Acceleration" data-i18n-aria-label="aria_win_mouse_disable_accel" />
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
             </div>
@@ -1394,7 +1394,7 @@
                 <strong class="tester-kpi-val num-readout" id="kbTesterChatter">0</strong>
               </div>
             </div>
-            <div class="kb-tester-grid" id="kbTesterGrid" aria-label="Interactive ANSI keyboard tester"></div>
+            <div class="kb-tester-grid" id="kbTesterGrid" role="group" aria-label="Interactive ANSI keyboard tester" data-i18n-aria-label="aria_kb_tester_grid"></div>
             <div class="muted-text" id="kbTesterStatusNote" data-i18n="tester_kb_note">Pure browser DOM keydown/keyup tester (zero kernel or global keyboard hooks — 100% anti-cheat safe).</div>
           </div>
         </div>
@@ -1573,7 +1573,7 @@
             </div>
 
             <div class="gp-controller-stage" id="gpControllerStage" data-gp-skin="xbox">
-              <svg id="gpControllerSvg" class="gp-controller-svg" viewBox="0 0 640 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive gamepad visualizer">
+              <svg id="gpControllerSvg" class="gp-controller-svg" viewBox="0 0 640 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive gamepad visualizer" data-i18n-aria-label="aria_gp_controller_svg">
                 <defs>
                   <!-- Shared Filters -->
                   <filter id="gpGlow" x="-45%" y="-45%" width="190%" height="190%">
@@ -2217,7 +2217,7 @@
               </div>
             </div>
 
-            <div class="gp-emu-cards" id="gpEmulationGroup" role="group" aria-label="Virtual controller emulation target">
+            <div class="gp-emu-cards" id="gpEmulationGroup" role="group" aria-label="Virtual controller emulation target" data-i18n-aria-label="aria_gp_emulation_group">
               <button type="button" class="gp-emu-card active" data-val="off">
                 <span class="gp-emu-ico off" aria-hidden="true">
                   <svg viewBox="0 0 24 24" width="22" height="22">
@@ -2292,7 +2292,7 @@
                     <span class="mini-title" data-i18n="gp_stick_left">LEFT STICK</span>
                     <span class="gp-circ-badge num-readout" id="gpCircErrL" data-i18n="gp_circ_waiting">Rotate stick in full circle</span>
                   </div>
-                  <canvas id="gpStickL" width="156" height="156" aria-label="Left analog stick visualizer"></canvas>
+                  <canvas id="gpStickL" width="156" height="156" role="img" aria-label="Left analog stick visualizer" data-i18n-aria-label="aria_gp_stick_l"></canvas>
                   <div class="gp-axis-readout num-readout">
                     <div><span class="gp-axis-tag" data-i18n="gp_stick_raw">Raw</span> <span id="gpRawL">X 0.00 · Y 0.00</span></div>
                     <div><span class="gp-axis-tag out" data-i18n="gp_stick_processed">Out</span> <span id="gpOutL">X 0.00 · Y 0.00</span></div>
@@ -2310,7 +2310,7 @@
                   </div>
                   <div class="slider-block">
                     <div class="slider-head"><span data-i18n="gp_sens_preset_label">Stick feel</span></div>
-                    <div class="segmented" id="gpFeelGroupL" role="group" aria-label="Left stick feel">
+                    <div class="segmented" id="gpFeelGroupL" role="group" aria-label="Left stick feel" data-i18n-aria-label="aria_gp_feel_l">
                       <button type="button" class="seg-btn" data-val="precision" data-i18n="gp_sens_smooth">Smooth</button>
                       <button type="button" class="seg-btn active" data-val="linear" data-i18n="gp_sens_standard">Standard</button>
                       <button type="button" class="seg-btn" data-val="aggressive" data-i18n="gp_sens_fast">Fast</button>
@@ -2326,7 +2326,7 @@
                     <span class="mini-title" data-i18n="gp_stick_right">RIGHT STICK</span>
                     <span class="gp-circ-badge num-readout" id="gpCircErrR" data-i18n="gp_circ_waiting">Rotate stick in full circle</span>
                   </div>
-                  <canvas id="gpStickR" width="156" height="156" aria-label="Right analog stick visualizer"></canvas>
+                  <canvas id="gpStickR" width="156" height="156" role="img" aria-label="Right analog stick visualizer" data-i18n-aria-label="aria_gp_stick_r"></canvas>
                   <div class="gp-axis-readout num-readout">
                     <div><span class="gp-axis-tag" data-i18n="gp_stick_raw">Raw</span> <span id="gpRawR">X 0.00 · Y 0.00</span></div>
                     <div><span class="gp-axis-tag out" data-i18n="gp_stick_processed">Out</span> <span id="gpOutR">X 0.00 · Y 0.00</span></div>
@@ -2344,7 +2344,7 @@
                   </div>
                   <div class="slider-block">
                     <div class="slider-head"><span data-i18n="gp_sens_preset_label">Stick feel</span></div>
-                    <div class="segmented" id="gpFeelGroupR" role="group" aria-label="Right stick feel">
+                    <div class="segmented" id="gpFeelGroupR" role="group" aria-label="Right stick feel" data-i18n-aria-label="aria_gp_feel_r">
                       <button type="button" class="seg-btn" data-val="precision" data-i18n="gp_sens_smooth">Smooth</button>
                       <button type="button" class="seg-btn active" data-val="linear" data-i18n="gp_sens_standard">Standard</button>
                       <button type="button" class="seg-btn" data-val="aggressive" data-i18n="gp_sens_fast">Fast</button>
@@ -2582,7 +2582,7 @@
       </section>
 
       <!-- TAB 6: DEDICATED SETTINGS -->
-      <section class="tab-panel" id="tab-settings" role="tabpanel" aria-labelledby="btnTabSettings">
+      <section class="tab-panel" id="tab-settings" role="region" aria-labelledby="btnTabSettings">
         <div class="sub-header">
           <div class="header-title-wrap">
             <h2 data-i18n="settings_title">DEVICEHUB SETTINGS</h2>
@@ -2638,17 +2638,17 @@
 
           <div class="prefs-list">
             <label class="pref-row">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_autostart">Start with Windows</strong>
                 <span data-i18n="pref_autostart_sub">Launch DeviceHUB automatically on Windows login</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefAutostart" />
             </label>
             <label class="pref-row" id="prefTaskbarStripRow">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip">Taskbar Battery Strip + 12h Hover Card (near clock)</strong>
                 <span data-i18n="pref_taskbar_strip_sub">Native Windows 11/10 strip next to the clock with device icons, percentages, and a 12-hour chart card on hover</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefTaskbarStrip" checked />
             </label>
             <div class="pref-row" id="prefTaskbarStripBgRow">
@@ -2668,59 +2668,59 @@
               </div>
             </div>
             <label class="pref-row" id="prefTaskbarStripBtRow">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_bt">Show extra Bluetooth devices on strip</strong>
                 <span data-i18n="pref_taskbar_strip_bt_sub">Include gamepads, phones, speakers, and other Bluetooth devices reporting battery</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefTaskbarStripBtExtras" checked />
             </label>
             <label class="pref-row" id="prefTaskbarStripLaptopRow">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_laptop">Show laptop battery on strip</strong>
                 <span data-i18n="pref_taskbar_strip_laptop_sub">Display the system laptop battery alongside your wireless peripherals</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefTaskbarStripLaptop" checked />
             </label>
             <label class="pref-row" id="prefTaskbarStripMicMuteRow">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_mic_mute">Show MIC OFF badge when microphone is muted</strong>
                 <span data-i18n="pref_taskbar_strip_mic_mute_sub">Displays a red MIC OFF indicator on the battery strip while the default microphone is muted</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefTaskbarStripMicMute" checked />
             </label>
             <label class="pref-row" id="prefShowWidgetRow">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_tray_icons">Windows Taskbar Battery Icons (near clock)</strong>
                 <span data-i18n="pref_tray_icons_sub">Separate numeric battery icons for headset and mouse in the system tray</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefShowWidget" checked />
             </label>
             <label class="pref-row">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_hide_disc">Hide disconnected devices (auto-detect)</strong>
                 <span data-i18n="pref_hide_disc_sub">Automatically hides mouse/keyboard tabs when unplugged (Windows Pointer stays available)</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefHideDisconnected" checked />
             </label>
             <label class="pref-row">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_min_tray">Minimize to system tray on close</strong>
                 <span data-i18n="pref_min_tray_sub">0% idle CPU usage in background with active global hotkeys</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefMinimizeTray" checked />
             </label>
             <label class="pref-row">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_restore">Restore lighting on startup</strong>
                 <span data-i18n="pref_restore_sub">Automatically applies your active RGB profile on launch</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefRestoreStartup" checked />
             </label>
             <label class="pref-row">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_check_updates_startup">Automatically check for updates on startup</strong>
                 <span data-i18n="pref_check_updates_startup_sub">Silently checks GitHub Releases shortly after launch and shows a badge on Settings</span>
-              </div>
+              </span>
               <input type="checkbox" id="settingCheckUpdatesOnStartup" checked />
             </label>
           </div>
@@ -2732,24 +2732,24 @@
           <p class="muted-text" data-i18n="telemetry_overlay_desc">Independent draggable Win32 widget for GPU temperature, CPU, and RAM — works even when the Battery Strip is turned off.</p>
           <div class="prefs-list">
             <label class="pref-row">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_telemetry_overlay">Independent Temperature / CPU / RAM Overlay</strong>
                 <span data-i18n="pref_telemetry_overlay_sub">Shows a standalone floating pill with live hardware telemetry (0% CPU when disabled)</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefTelemetryOverlay" />
             </label>
             <label class="pref-row">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_telemetry_gpu_temp">Show NVIDIA GPU Temperature (°C)</strong>
                 <span data-i18n="pref_telemetry_gpu_temp_sub">Reads GPU core temperature via NVML when an NVIDIA GPU is present</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefTelemetryGpuTemp" />
             </label>
             <label class="pref-row">
-              <div class="pref-copy">
+              <span class="pref-copy">
                 <strong data-i18n="pref_telemetry_cpu_ram">Show CPU &amp; RAM Usage (%)</strong>
                 <span data-i18n="pref_telemetry_cpu_ram_sub">Displays total CPU utilization and system memory usage</span>
-              </div>
+              </span>
               <input type="checkbox" id="prefTelemetryCpuRam" />
             </label>
             <div class="pref-row">

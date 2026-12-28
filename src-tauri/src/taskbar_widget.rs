@@ -6,7 +6,7 @@ use crate::traits::{Language, Theme};
 use std::sync::{Arc, Mutex};
 
 #[cfg(windows)]
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StripBackground {
@@ -151,6 +151,10 @@ pub struct TaskbarWidgetHandle {
     snapshot: Arc<Mutex<WidgetSnapshot>>,
     #[cfg(windows)]
     strip_hwnd: Arc<AtomicIsize>,
+    #[cfg(windows)]
+    shutdown_flag: Arc<AtomicBool>,
+    #[cfg(windows)]
+    join_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl TaskbarWidgetHandle {
@@ -162,14 +166,17 @@ impl TaskbarWidgetHandle {
         #[cfg(windows)]
         {
             let strip_hwnd = Arc::new(AtomicIsize::new(0));
+            let shutdown_flag = Arc::new(AtomicBool::new(false));
             let snap_clone = Arc::clone(&snapshot);
             let hwnd_clone = Arc::clone(&strip_hwnd);
-            std::thread::Builder::new()
+            let shutdown_clone = Arc::clone(&shutdown_flag);
+            let join_handle = std::thread::Builder::new()
                 .name("devicehub-taskbar-widget".into())
                 .spawn(move || {
                     win32_impl::run_widget_loop(
                         snap_clone,
                         hwnd_clone,
+                        shutdown_clone,
                         on_open_main,
                         on_pos_changed,
                     );
@@ -178,6 +185,8 @@ impl TaskbarWidgetHandle {
             Self {
                 snapshot,
                 strip_hwnd,
+                shutdown_flag,
+                join_handle: Mutex::new(join_handle),
             }
         }
         #[cfg(not(windows))]
@@ -274,11 +283,28 @@ impl TaskbarWidgetHandle {
     pub fn shutdown(&self) {
         #[cfg(windows)]
         {
-            let raw = self.strip_hwnd.load(Ordering::Acquire);
+            self.shutdown_flag.store(true, Ordering::SeqCst);
+            let raw = self.strip_hwnd.load(Ordering::SeqCst);
             if raw != 0 {
                 win32_impl::post_quit(raw);
             }
+            let handle = self
+                .join_handle
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(h) = handle {
+                if h.thread().id() != std::thread::current().id() {
+                    let _ = h.join();
+                }
+            }
         }
+    }
+}
+
+impl Drop for TaskbarWidgetHandle {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 
@@ -314,6 +340,10 @@ pub struct TelemetryOverlayHandle {
     snapshot: Arc<Mutex<TelemetryOverlaySnapshot>>,
     #[cfg(windows)]
     overlay_hwnd: Arc<AtomicIsize>,
+    #[cfg(windows)]
+    shutdown_flag: Arc<AtomicBool>,
+    #[cfg(windows)]
+    join_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl TelemetryOverlayHandle {
@@ -325,18 +355,27 @@ impl TelemetryOverlayHandle {
         #[cfg(windows)]
         {
             let overlay_hwnd = Arc::new(AtomicIsize::new(0));
+            let shutdown_flag = Arc::new(AtomicBool::new(false));
             let snap_clone = Arc::clone(&snapshot);
             let hwnd_clone = Arc::clone(&overlay_hwnd);
+            let shutdown_clone = Arc::clone(&shutdown_flag);
             let cb: PosChangedCallback = Arc::new(on_pos_changed);
-            std::thread::Builder::new()
+            let join_handle = std::thread::Builder::new()
                 .name("devicehub-telemetry-overlay".into())
                 .spawn(move || {
-                    win32_impl::run_telemetry_overlay_loop(snap_clone, hwnd_clone, cb);
+                    win32_impl::run_telemetry_overlay_loop(
+                        snap_clone,
+                        hwnd_clone,
+                        shutdown_clone,
+                        cb,
+                    );
                 })
                 .ok();
             Self {
                 snapshot,
                 overlay_hwnd,
+                shutdown_flag,
+                join_handle: Mutex::new(join_handle),
             }
         }
         #[cfg(not(windows))]
@@ -379,11 +418,28 @@ impl TelemetryOverlayHandle {
     pub fn shutdown(&self) {
         #[cfg(windows)]
         {
-            let raw = self.overlay_hwnd.load(Ordering::Acquire);
+            self.shutdown_flag.store(true, Ordering::SeqCst);
+            let raw = self.overlay_hwnd.load(Ordering::SeqCst);
             if raw != 0 {
                 win32_impl::post_quit(raw);
             }
+            let handle = self
+                .join_handle
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(h) = handle {
+                if h.thread().id() != std::thread::current().id() {
+                    let _ = h.join();
+                }
+            }
         }
+    }
+}
+
+impl Drop for TelemetryOverlayHandle {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 
@@ -498,6 +554,7 @@ mod win32_impl {
     };
 
     const WM_MOUSELEAVE: u32 = 0x02A3;
+    const WM_CAPTURECHANGED_MSG: u32 = 0x0215;
 
     const WM_APP_SYNC: u32 = WM_APP + 1;
     const WM_APP_QUIT: u32 = WM_APP + 2;
@@ -1810,15 +1867,19 @@ mod win32_impl {
                 let bar_w = w - pad * 2;
                 let track_br = CreateSolidBrush(track_col);
                 let track_pen = CreatePen(PS_SOLID, 1, track_col);
-                SelectObject(hdc, track_pen);
-                SelectObject(hdc, track_br);
+                let old_track_pen = SelectObject(hdc, track_pen);
+                let old_track_br = SelectObject(hdc, track_br);
                 let _ = RoundRect(hdc, pad, bar_y0, pad + bar_w, bar_y0 + bar_h, bar_h, bar_h);
+                SelectObject(hdc, old_track_br);
+                SelectObject(hdc, old_track_pen);
+                let _ = DeleteObject(track_br);
+                let _ = DeleteObject(track_pen);
                 let fill_w = ((bar_w as u32 * item.percent as u32) / 100) as i32;
                 if fill_w > 2 {
                     let acc_br = CreateSolidBrush(acc_col);
                     let acc_pen = CreatePen(PS_SOLID, 1, acc_col);
-                    SelectObject(hdc, acc_pen);
-                    SelectObject(hdc, acc_br);
+                    let old_acc_pen = SelectObject(hdc, acc_pen);
+                    let old_acc_br = SelectObject(hdc, acc_br);
                     let _ = RoundRect(
                         hdc,
                         pad,
@@ -1828,11 +1889,11 @@ mod win32_impl {
                         bar_h,
                         bar_h,
                     );
+                    SelectObject(hdc, old_acc_br);
+                    SelectObject(hdc, old_acc_pen);
                     let _ = DeleteObject(acc_br);
                     let _ = DeleteObject(acc_pen);
                 }
-                let _ = DeleteObject(track_br);
-                let _ = DeleteObject(track_pen);
 
                 // 12-hour history chart box
                 let cx0 = pad;
@@ -1841,15 +1902,17 @@ mod win32_impl {
                 let cy1 = h - pad - scale(16, dpi);
                 let c_br = CreateSolidBrush(chart_bg);
                 let c_pen = CreatePen(PS_SOLID, 1, border_col);
-                SelectObject(hdc, c_pen);
-                SelectObject(hdc, c_br);
+                let old_c_pen = SelectObject(hdc, c_pen);
+                let old_c_br = SelectObject(hdc, c_br);
                 let _ = RoundRect(hdc, cx0, cy0, cx1, cy1, scale(6, dpi), scale(6, dpi));
+                SelectObject(hdc, old_c_br);
                 let _ = DeleteObject(c_br);
 
                 // Midline 50% grid
                 let mid_y = (cy0 + cy1) / 2;
                 let _ = MoveToEx(hdc, cx0 + 2, mid_y, None);
                 let _ = LineTo(hdc, cx1 - 2, mid_y);
+                SelectObject(hdc, old_c_pen);
                 let _ = DeleteObject(c_pen);
 
                 // Plot 12h polyline
@@ -1861,7 +1924,7 @@ mod win32_impl {
                 let py_bottom = cy1 - scale(4, dpi);
 
                 let line_pen = CreatePen(PS_SOLID, scale(2, dpi).max(2), acc_col);
-                SelectObject(hdc, line_pen);
+                let old_line_pen = SelectObject(hdc, line_pen);
 
                 let span_secs = item
                     .samples
@@ -1906,6 +1969,7 @@ mod win32_impl {
                 );
                 SelectObject(hdc, old_dot_br);
                 let _ = DeleteObject(dot_br);
+                SelectObject(hdc, old_line_pen);
                 let _ = DeleteObject(line_pen);
 
                 // Chart axis footer labels (-12h .. Now)
@@ -2137,6 +2201,7 @@ mod win32_impl {
             }
             WM_LBUTTONUP => {
                 let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let mut pos_cb: Option<(PosChangedCallback, (i32, i32))> = None;
                 STATE.with(|cell| {
                     if let Some(st) = cell.borrow_mut().as_mut() {
                         if st.dragging {
@@ -2150,8 +2215,8 @@ mod win32_impl {
                             if was_drag {
                                 let final_pos = (st.last_bounds.0, st.last_bounds.1);
                                 st.user_pos_override = Some(final_pos);
-                                (st.on_pos_changed)(Some(final_pos));
                                 render_strip(st);
+                                pos_cb = Some((Arc::clone(&st.on_pos_changed), final_pos));
                             } else {
                                 let hit = hit_test(st, x);
                                 if st.pinned_idx == hit {
@@ -2170,16 +2235,36 @@ mod win32_impl {
                         }
                     }
                 });
+                if let Some((cb, final_pos)) = pos_cb {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        cb(Some(final_pos));
+                    }));
+                }
+                LRESULT(0)
+            }
+            WM_CAPTURECHANGED_MSG => {
+                STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        if st.dragging {
+                            st.dragging = false;
+                            st.drag_moved = false;
+                            render_strip(st);
+                        }
+                    }
+                });
                 LRESULT(0)
             }
             WM_LBUTTONDBLCLK | WM_RBUTTONUP => {
-                STATE.with(|cell| {
-                    if let Some(st) = cell.borrow_mut().as_mut() {
+                let open_cb = STATE.with(|cell| {
+                    cell.borrow_mut().as_mut().map(|st| {
                         st.pinned_idx = None;
                         hide_card(st);
-                        (st.on_open_main)();
-                    }
+                        Arc::clone(&st.on_open_main)
+                    })
                 });
+                if let Some(cb) = open_cb {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
+                }
                 LRESULT(0)
             }
             WM_DESTROY => {
@@ -2204,13 +2289,16 @@ mod win32_impl {
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
-                STATE.with(|cell| {
-                    if let Some(st) = cell.borrow_mut().as_mut() {
+                let open_cb = STATE.with(|cell| {
+                    cell.borrow_mut().as_mut().map(|st| {
                         st.pinned_idx = None;
                         hide_card(st);
-                        (st.on_open_main)();
-                    }
+                        Arc::clone(&st.on_open_main)
+                    })
                 });
+                if let Some(cb) = open_cb {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
+                }
                 LRESULT(0)
             }
             // SAFETY: Default handling for all other messages.
@@ -2218,16 +2306,30 @@ mod win32_impl {
         }
     }
 
+    struct ComInitGuard(bool);
+
+    impl Drop for ComInitGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: Matches a successful `CoInitializeEx` call on this thread.
+                unsafe {
+                    CoUninitialize();
+                }
+            }
+        }
+    }
+
     pub fn run_widget_loop(
         snapshot: Arc<Mutex<WidgetSnapshot>>,
         strip_hwnd_out: Arc<AtomicIsize>,
+        shutdown_flag: Arc<AtomicBool>,
         on_open_main: Arc<dyn Fn() + Send + Sync>,
         on_pos_changed: PosChangedCallback,
     ) {
         // SAFETY: Registers two private window classes and creates hidden popup windows on
         // this dedicated Win32 GUI thread.
         unsafe {
-            let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let _com_guard = ComInitGuard(CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok());
             let uia: Option<IUIAutomation> =
                 CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
 
@@ -2300,8 +2402,6 @@ mod win32_impl {
                 std::mem::size_of_val(&corner_pref) as u32,
             );
 
-            strip_hwnd_out.store(strip_hwnd.0 as isize, Ordering::Release);
-
             STATE.with(|cell| {
                 *cell.borrow_mut() = Some(StripState {
                     snapshot,
@@ -2336,24 +2436,31 @@ mod win32_impl {
                 });
             });
 
+            strip_hwnd_out.store(strip_hwnd.0 as isize, Ordering::SeqCst);
+
             // Poll taskbar geometry / fullscreen state every 1000ms
             let _ = SetTimer(strip_hwnd, TIMER_POLL_ID, 1000, None);
             // Trigger initial sync
             let _ = PostMessageW(strip_hwnd, WM_APP_SYNC, WPARAM(0), LPARAM(0));
 
+            if shutdown_flag.load(Ordering::SeqCst) {
+                let _ = PostMessageW(strip_hwnd, WM_APP_QUIT, WPARAM(0), LPARAM(0));
+            }
+
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+            loop {
+                let ret = GetMessageW(&mut msg, HWND::default(), 0, 0);
+                if ret.0 <= 0 {
+                    break;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
 
-            strip_hwnd_out.store(0, Ordering::Release);
+            strip_hwnd_out.store(0, Ordering::SeqCst);
             STATE.with(|cell| {
                 *cell.borrow_mut() = None;
             });
-            if com_ok {
-                CoUninitialize();
-            }
         }
     }
 
@@ -2779,6 +2886,7 @@ mod win32_impl {
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
+                let mut pos_cb: Option<(PosChangedCallback, (i32, i32))> = None;
                 TELEM_STATE.with(|cell| {
                     if let Some(st) = cell.borrow_mut().as_mut() {
                         if st.dragging {
@@ -2792,8 +2900,25 @@ mod win32_impl {
                             if was_drag {
                                 let final_pos = (st.last_bounds.0, st.last_bounds.1);
                                 st.user_pos_override = Some(final_pos);
-                                (st.on_pos_changed)(Some(final_pos));
+                                pos_cb = Some((Arc::clone(&st.on_pos_changed), final_pos));
                             }
+                            render_telemetry_overlay(st);
+                        }
+                    }
+                });
+                if let Some((cb, final_pos)) = pos_cb {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        cb(Some(final_pos));
+                    }));
+                }
+                LRESULT(0)
+            }
+            WM_CAPTURECHANGED_MSG => {
+                TELEM_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        if st.dragging {
+                            st.dragging = false;
+                            st.drag_moved = false;
                             render_telemetry_overlay(st);
                         }
                     }
@@ -2813,6 +2938,7 @@ mod win32_impl {
     pub fn run_telemetry_overlay_loop(
         snapshot: Arc<Mutex<TelemetryOverlaySnapshot>>,
         hwnd_out: Arc<AtomicIsize>,
+        shutdown_flag: Arc<AtomicBool>,
         on_pos_changed: PosChangedCallback,
     ) {
         // SAFETY: Registers private class and creates a layered topmost tool window on
@@ -2848,8 +2974,6 @@ mod win32_impl {
                 return;
             };
 
-            hwnd_out.store(hwnd.0 as isize, Ordering::Release);
-
             TELEM_STATE.with(|cell| {
                 *cell.borrow_mut() = Some(TelemetryState {
                     snapshot,
@@ -2873,16 +2997,26 @@ mod win32_impl {
                 });
             });
 
+            hwnd_out.store(hwnd.0 as isize, Ordering::SeqCst);
+
             let _ = SetTimer(hwnd, TIMER_TELEM_ZORDER_ID, 2000, None);
             let _ = PostMessageW(hwnd, WM_APP_SYNC, WPARAM(0), LPARAM(0));
 
+            if shutdown_flag.load(Ordering::SeqCst) {
+                let _ = PostMessageW(hwnd, WM_APP_QUIT, WPARAM(0), LPARAM(0));
+            }
+
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+            loop {
+                let ret = GetMessageW(&mut msg, HWND::default(), 0, 0);
+                if ret.0 <= 0 {
+                    break;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
 
-            hwnd_out.store(0, Ordering::Release);
+            hwnd_out.store(0, Ordering::SeqCst);
             TELEM_STATE.with(|cell| {
                 *cell.borrow_mut() = None;
             });

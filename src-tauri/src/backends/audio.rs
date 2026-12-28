@@ -46,6 +46,7 @@ const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870a_f99c_171d_4f9e_a
 #[cfg(windows)]
 const IID_IPOLICY_CONFIG: GUID = GUID::from_u128(0xf867_9f50_850a_41cf_9c72_430f_2902_90c8);
 
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 const HEADSET_KEYWORDS: &[&str] = &[
     "навушн",
     "наушн",
@@ -283,6 +284,7 @@ fn query_process_exe_name(pid: u32) -> String {
 }
 
 /// Returns `true` when `PKEY_AudioEndpoint_FormFactor` equals `Headphones` (3) or `Headset` (5).
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn is_headset_by_form_factor(form_factor: Option<u32>) -> bool {
     #[cfg(windows)]
     {
@@ -298,6 +300,7 @@ fn is_headset_by_form_factor(form_factor: Option<u32>) -> bool {
 }
 
 /// Localized fallback keyword detection when an audio driver does not report headset form factor.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn is_headset_by_name(name: &str) -> bool {
     let lower = name.to_lowercase();
     HEADSET_KEYWORDS.iter().any(|kw| lower.contains(kw))
@@ -305,6 +308,7 @@ fn is_headset_by_name(name: &str) -> bool {
 
 /// Determines whether an audio endpoint represents a headset/headphones using
 /// language-independent `EndpointFormFactor` first, with localized keyword fallback.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn detect_is_headset(form_factor: Option<u32>, name: &str) -> bool {
     is_headset_by_form_factor(form_factor) || is_headset_by_name(name)
 }
@@ -741,7 +745,8 @@ pub fn friendly_app_name_from_exe(exe_name: &str, raw_display: &str, is_system: 
         .next()
         .unwrap_or("")
         .trim();
-    let stem = if base.len() >= 4 && base[base.len() - 4..].eq_ignore_ascii_case(".exe") {
+    let stem = if base.len() >= 4 && base.as_bytes()[base.len() - 4..].eq_ignore_ascii_case(b".exe")
+    {
         &base[..base.len() - 4]
     } else {
         base
@@ -839,6 +844,9 @@ fn for_each_matching_app_session(
         let is_system = unsafe { ctrl2.IsSystemSoundsSession() } == S_OK;
         // SAFETY: `ctrl2` is a valid COM `IAudioSessionControl2`.
         let raw_pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
+        if !is_system && raw_pid == 0 {
+            continue;
+        }
         let session_pid = if is_system { 0 } else { raw_pid };
         if session_pid != pid {
             continue;
@@ -1879,6 +1887,15 @@ mod tests {
             "MyGame"
         );
         assert_eq!(friendly_app_name_from_exe("", "", false), "Unknown App");
+    }
+
+    #[test]
+    fn friendly_app_name_handles_multibyte_utf8_without_panicking() {
+        assert_eq!(friendly_app_name_from_exe("中ab", "", false), "中ab");
+        assert_eq!(friendly_app_name_from_exe("🎮ab", "", false), "🎮ab");
+        assert_eq!(friendly_app_name_from_exe("Привіт", "", false), "Привіт");
+        assert_eq!(friendly_app_name_from_exe("привіт", "", false), "Привіт");
+        assert_eq!(friendly_app_name_from_exe("中.exe", "", false), "中");
     }
 
     #[test]

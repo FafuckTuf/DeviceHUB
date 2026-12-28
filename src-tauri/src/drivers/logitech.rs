@@ -295,32 +295,30 @@ fn parse_mode(mode: &str) -> u8 {
     }
 }
 
-/// Builds a 7-byte HID++ 2.0 IRoot `GetFeature` request packet for feature discovery.
-pub fn build_get_feature_packet(dev_index: u8, feature_id: u16) -> [u8; 7] {
+/// Builds a 20-byte HID++ 2.0 LONG IRoot `GetFeature` request packet for feature discovery.
+pub fn build_get_feature_packet(dev_index: u8, feature_id: u16) -> [u8; 20] {
     let [hi, lo] = feature_id.to_be_bytes();
-    [
-        REPORT_ID_SHORT,
-        dev_index,
-        FEATURE_ROOT,
-        ROOT_GET_FEATURE_FUNC_SW,
-        hi,
-        lo,
-        0x00,
-    ]
+    let mut buf = [0u8; 20];
+    buf[0] = REPORT_ID_LONG;
+    buf[1] = dev_index;
+    buf[2] = FEATURE_ROOT;
+    buf[3] = ROOT_GET_FEATURE_FUNC_SW;
+    buf[4] = hi;
+    buf[5] = lo;
+    buf
 }
 
-/// Builds a 7-byte HID++ 2.0 `SetDirectMode` command packet (`LogitechGLightsyncController.cpp`).
-pub fn build_direct_mode_packet(dev_index: u8, feature_index: u8, direct: bool) -> [u8; 7] {
+/// Builds a 20-byte HID++ 2.0 LONG `SetDirectMode` command packet (`LogitechGLightsyncController.cpp`).
+pub fn build_direct_mode_packet(dev_index: u8, feature_index: u8, direct: bool) -> [u8; 20] {
     let flag = u8::from(direct);
-    [
-        REPORT_ID_SHORT,
-        dev_index,
-        feature_index,
-        DIRECT_MODE_FUNC_SW,
-        flag,
-        flag,
-        0x00,
-    ]
+    let mut buf = [0u8; 20];
+    buf[0] = REPORT_ID_LONG;
+    buf[1] = dev_index;
+    buf[2] = feature_index;
+    buf[3] = DIRECT_MODE_FUNC_SW;
+    buf[4] = flag;
+    buf[5] = flag;
+    buf
 }
 
 /// Builds a 20-byte HID++ 2.0 Lightsync `UpdateMouseLED` packet (`LogitechGLightsyncController.cpp`).
@@ -398,14 +396,48 @@ fn discover_rgb_feature_index(dev: &HidDevice, dev_index: u8) -> Option<u8> {
     None
 }
 
+fn is_supported_long_collection(info: &DeviceInfo) -> bool {
+    match (info.usage_page(), info.usage()) {
+        (USAGE_PAGE_HIDPP_STANDARD, USAGE_HIDPP_LONG) => true,
+        (USAGE_PAGE_HIDPP_VENDOR, USAGE_HIDPP_HEADSET_LONG) => true,
+        (USAGE_PAGE_HIDPP_VENDOR, usage) => usage != 1 && usage != 0x0201,
+        _ => false,
+    }
+}
+
 fn candidate_rank(info: &DeviceInfo) -> u8 {
     match (info.usage_page(), info.usage()) {
         (USAGE_PAGE_HIDPP_STANDARD, USAGE_HIDPP_LONG) => 0,
         (USAGE_PAGE_HIDPP_VENDOR, USAGE_HIDPP_HEADSET_LONG) => 1,
-        (USAGE_PAGE_HIDPP_STANDARD, 1) => 2,
-        (USAGE_PAGE_HIDPP_STANDARD, _) => 3,
-        (USAGE_PAGE_HIDPP_VENDOR, _) => 4,
+        (USAGE_PAGE_HIDPP_VENDOR, _) => 2,
         _ => 9,
+    }
+}
+
+/// Derives a physical-device deduplication key so multiple HID collections on one
+/// physical device collapse while distinct physical devices of the same PID stay separate.
+fn physical_device_key(pid: u16, serial_number: Option<&str>, path: &str) -> String {
+    if let Some(serial) = serial_number.map(str::trim).filter(|s| !s.is_empty()) {
+        return format!("{pid:04X}:serial:{serial}");
+    }
+    let lower = path.to_ascii_lowercase();
+    let cutoff = [lower.find("&col"), lower.find("&mi_")]
+        .into_iter()
+        .flatten()
+        .min();
+    let base = match cutoff {
+        Some(idx) if idx > 0 => &path[..idx],
+        _ => path,
+    };
+    format!("{pid:04X}:path:{base}")
+}
+
+fn effective_color(mode_byte: u8, color: RgbColor, brightness: u8) -> RgbColor {
+    match mode_byte {
+        MODE_OFF => RgbColor::new(0, 0, 0),
+        // Only static mode lacks a hardware brightness byte in `build_lightsync_packet`.
+        MODE_STATIC => color.scale(f32::from(brightness.min(100)) / 100.0),
+        _ => color,
     }
 }
 
@@ -426,10 +458,7 @@ impl RgbPeripheralDriver for LogitechLightsyncDriver {
             .filter(|d| {
                 d.vendor_id() == LOGITECH_VID
                     && lookup_spec(d.product_id()).is_some()
-                    && matches!(
-                        d.usage_page(),
-                        USAGE_PAGE_HIDPP_STANDARD | USAGE_PAGE_HIDPP_VENDOR
-                    )
+                    && is_supported_long_collection(d)
             })
             .collect();
 
@@ -442,11 +471,12 @@ impl RgbPeripheralDriver for LogitechLightsyncDriver {
             let Some(spec) = lookup_spec(pid) else {
                 continue;
             };
-            let id = format!("logitech:{LOGITECH_VID:04X}:{pid:04X}");
-            if !seen.insert(id.clone()) {
+            let hid_path = info.path().to_string_lossy().into_owned();
+            let key = physical_device_key(pid, info.serial_number(), &hid_path);
+            if !seen.insert(key) {
                 continue;
             }
-            let hid_path = info.path().to_string_lossy().into_owned();
+            let id = format!("logitech:{LOGITECH_VID:04X}:{pid:04X}:{hid_path}");
             out.push(NativeRgbDevice {
                 id,
                 driver_id: DRIVER_ID.to_string(),
@@ -488,17 +518,19 @@ impl RgbPeripheralDriver for LogitechLightsyncDriver {
             .unwrap_or(spec.default_feature_index);
         let mode_byte = parse_mode(&req.mode);
         let brightness = req.brightness.min(100);
-        let scaled_color = if mode_byte == MODE_OFF {
-            RgbColor::new(0, 0, 0)
-        } else {
-            req.color.scale(f32::from(brightness) / 100.0)
-        };
+        let effective = effective_color(mode_byte, req.color, brightness);
         let speed_raw = speed_to_raw(req.speed);
 
         let mut resp = [0u8; 20];
         let direct_pkt = build_direct_mode_packet(DEV_INDEX_DIRECT, feature_index, false);
-        let _ = dev.write(&direct_pkt);
-        let _ = dev.read_timeout(&mut resp, READ_TIMEOUT_MS);
+        if let Err(e) = dev.write(&direct_pkt) {
+            log::debug!(
+                "Logitech SetDirectMode write failed on {}: {e}",
+                device.model_name
+            );
+        } else {
+            let _ = dev.read_timeout(&mut resp, READ_TIMEOUT_MS);
+        }
 
         for zone in 0..spec.zones {
             let pkt = build_lightsync_packet(
@@ -507,7 +539,7 @@ impl RgbPeripheralDriver for LogitechLightsyncDriver {
                 spec.default_fctn_ase_id,
                 zone,
                 mode_byte,
-                scaled_color,
+                effective,
                 speed_raw,
                 brightness,
             );
@@ -537,26 +569,24 @@ mod tests {
 
     #[test]
     fn builds_hidpp20_get_feature_discovery_packets() {
-        assert_eq!(
-            build_get_feature_packet(0xFF, 0x8070),
-            [0x10, 0xFF, 0x00, 0x0A, 0x80, 0x70, 0x00]
-        );
-        assert_eq!(
-            build_get_feature_packet(0xFF, 0x8071),
-            [0x10, 0xFF, 0x00, 0x0A, 0x80, 0x71, 0x00]
-        );
+        let mut expected_8070 = [0u8; 20];
+        expected_8070[..6].copy_from_slice(&[0x11, 0xFF, 0x00, 0x0A, 0x80, 0x70]);
+        assert_eq!(build_get_feature_packet(0xFF, 0x8070), expected_8070);
+
+        let mut expected_8071 = [0u8; 20];
+        expected_8071[..6].copy_from_slice(&[0x11, 0xFF, 0x00, 0x0A, 0x80, 0x71]);
+        assert_eq!(build_get_feature_packet(0xFF, 0x8071), expected_8071);
     }
 
     #[test]
     fn builds_direct_mode_packets() {
-        assert_eq!(
-            build_direct_mode_packet(0xFF, 0x0E, false),
-            [0x10, 0xFF, 0x0E, 0x8A, 0x00, 0x00, 0x00]
-        );
-        assert_eq!(
-            build_direct_mode_packet(0xFF, 0x0E, true),
-            [0x10, 0xFF, 0x0E, 0x8A, 0x01, 0x01, 0x00]
-        );
+        let mut expected_false = [0u8; 20];
+        expected_false[..6].copy_from_slice(&[0x11, 0xFF, 0x0E, 0x8A, 0x00, 0x00]);
+        assert_eq!(build_direct_mode_packet(0xFF, 0x0E, false), expected_false);
+
+        let mut expected_true = [0u8; 20];
+        expected_true[..6].copy_from_slice(&[0x11, 0xFF, 0x0E, 0x8A, 0x01, 0x01]);
+        assert_eq!(build_direct_mode_packet(0xFF, 0x0E, true), expected_true);
     }
 
     #[test]
@@ -627,5 +657,45 @@ mod tests {
         let mut expected_off = [0u8; 20];
         expected_off[..6].copy_from_slice(&[0x11, 0xFF, 0x0E, 0x3A, 0x00, 0x00]);
         assert_eq!(off, expected_off);
+    }
+
+    #[test]
+    fn physical_device_key_deduplicates_collections_and_separates_devices() {
+        assert_eq!(
+            physical_device_key(0xC08B, Some("SER123"), "/dev/hidraw0"),
+            physical_device_key(0xC08B, Some("  SER123 "), "/dev/hidraw1")
+        );
+        assert_ne!(
+            physical_device_key(0xC08B, Some("SER123"), "/dev/hidraw0"),
+            physical_device_key(0xC08B, Some("SER456"), "/dev/hidraw0")
+        );
+        assert_eq!(
+            physical_device_key(
+                0xC08B,
+                None,
+                r"\\?\HID#VID_046D&PID_C08B&MI_01&Col01#7&1111&0&0000#{guid}"
+            ),
+            physical_device_key(
+                0xC08B,
+                Some(""),
+                r"\\?\HID#VID_046D&PID_C08B&mi_01&col02#7&1111&0&0001#{guid}"
+            )
+        );
+        assert_ne!(
+            physical_device_key(0xC08B, None, "/dev/hidraw0"),
+            physical_device_key(0xC08B, None, "/dev/hidraw1")
+        );
+    }
+
+    #[test]
+    fn effective_color_avoids_double_attenuation_in_breathing_and_cycle() {
+        let color = RgbColor::new(200, 100, 50);
+        assert_eq!(
+            effective_color(MODE_STATIC, color, 50),
+            RgbColor::new(100, 50, 25)
+        );
+        assert_eq!(effective_color(MODE_BREATHING, color, 50), color);
+        assert_eq!(effective_color(MODE_CYCLE, color, 50), color);
+        assert_eq!(effective_color(MODE_OFF, color, 50), RgbColor::new(0, 0, 0));
     }
 }

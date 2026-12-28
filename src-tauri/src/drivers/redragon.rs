@@ -169,30 +169,24 @@ fn send_report(dev: &HidDevice, report: &[u8; REDRAGON_MOUSE_REPORT_SIZE]) -> Re
 }
 
 fn open_redragon_device(api: &HidApi, device: &NativeRgbDevice) -> Result<HidDevice, String> {
-    if !device.hid_path.is_empty() {
-        if let Ok(c_path) = CString::new(device.hid_path.as_str()) {
-            if let Ok(dev) = api.open_path(&c_path) {
-                return Ok(dev);
-            }
-        }
+    if device.hid_path.is_empty() {
+        return Err(format!(
+            "Missing HID path for Redragon mouse ({})",
+            device.vid_pid
+        ));
     }
-
-    for info in api.device_list() {
-        if info.vendor_id() == device.vid
-            && info.product_id() == device.pid
-            && info.interface_number() == REDRAGON_MOUSE_INTERFACE
-            && info.usage_page() == REDRAGON_MOUSE_USAGE_PAGE
-        {
-            if let Ok(dev) = info.open_device(api) {
-                return Ok(dev);
-            }
-        }
-    }
-
-    Err(format!(
-        "Failed to open Redragon mouse HID endpoint ({})",
-        device.vid_pid
-    ))
+    let c_path = CString::new(device.hid_path.as_str()).map_err(|e| {
+        format!(
+            "Invalid HID path for Redragon mouse ({}): {e}",
+            device.vid_pid
+        )
+    })?;
+    api.open_path(&c_path).map_err(|e| {
+        format!(
+            "Failed to open Redragon mouse HID endpoint ({}): {e}",
+            device.vid_pid
+        )
+    })
 }
 
 impl RgbPeripheralDriver for RedragonMouseDriver {

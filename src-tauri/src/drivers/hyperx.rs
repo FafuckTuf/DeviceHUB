@@ -230,35 +230,25 @@ pub fn build_packets_for_variant(variant: HyperXVariant, req: &NativeRgbRequest)
     }
 }
 
-fn open_hyperx_device(
-    api: &HidApi,
-    device: &NativeRgbDevice,
-    spec: &HyperXDeviceSpec,
-) -> Result<HidDevice, String> {
-    if !device.hid_path.is_empty() {
-        if let Ok(c_path) = CString::new(device.hid_path.as_str()) {
-            if let Ok(dev) = api.open_path(&c_path) {
-                return Ok(dev);
-            }
-        }
+fn open_hyperx_device(api: &HidApi, device: &NativeRgbDevice) -> Result<HidDevice, String> {
+    if device.hid_path.is_empty() {
+        return Err(format!(
+            "Missing HID path for HyperX mouse ({})",
+            device.vid_pid
+        ));
     }
-
-    for info in api.device_list() {
-        if info.vendor_id() == spec.vid
-            && info.product_id() == spec.pid
-            && info.interface_number() == spec.interface_number
-            && info.usage_page() == spec.usage_page
-        {
-            if let Ok(dev) = info.open_device(api) {
-                return Ok(dev);
-            }
-        }
-    }
-
-    Err(format!(
-        "Failed to open HyperX mouse HID endpoint ({})",
-        device.vid_pid
-    ))
+    let c_path = CString::new(device.hid_path.as_str()).map_err(|e| {
+        format!(
+            "Invalid HID path for HyperX mouse ({}): {e}",
+            device.vid_pid
+        )
+    })?;
+    api.open_path(&c_path).map_err(|e| {
+        format!(
+            "Failed to open HyperX mouse HID endpoint ({}): {e}",
+            device.vid_pid
+        )
+    })
 }
 
 impl RgbPeripheralDriver for HyperXMouseDriver {
@@ -304,7 +294,7 @@ impl RgbPeripheralDriver for HyperXMouseDriver {
     ) -> Result<(), String> {
         let spec = find_spec(device.vid, device.pid)
             .ok_or_else(|| format!("Unsupported HyperX mouse VID:PID {}", device.vid_pid))?;
-        let dev = open_hyperx_device(api, device, spec)?;
+        let dev = open_hyperx_device(api, device)?;
         for packet in build_packets_for_variant(spec.variant, req) {
             dev.send_feature_report(&packet)
                 .map_err(|e| format!("HyperX HID send_feature_report failed: {e}"))?;

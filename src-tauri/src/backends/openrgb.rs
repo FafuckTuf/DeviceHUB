@@ -1,7 +1,7 @@
 use crate::traits::RgbColor;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 const MAGIC: &[u8; 4] = b"ORGB";
@@ -295,14 +295,36 @@ pub struct OpenRgbClient;
 impl OpenRgbClient {
     fn connect(host: &str, port: u16) -> Result<TcpStream, String> {
         let addr_str = format!("{host}:{port}");
-        let addr: SocketAddr = addr_str
+        let addrs = addr_str
             .to_socket_addrs()
-            .map_err(|e| format!("Invalid OpenRGB address: {e}"))?
-            .next()
-            .ok_or_else(|| "Could not resolve OpenRGB address".to_string())?;
+            .map_err(|e| format!("Invalid OpenRGB address: {e}"))?;
 
-        let stream = TcpStream::connect_timeout(&addr, Duration::from_millis(450))
-            .map_err(|e| format!("OpenRGB server not running on {addr_str}: {e}"))?;
+        let mut saw_addr = false;
+        let mut last_err = None;
+        let mut connected_stream = None;
+        for addr in addrs {
+            saw_addr = true;
+            match TcpStream::connect_timeout(&addr, Duration::from_millis(450)) {
+                Ok(stream) => {
+                    connected_stream = Some(stream);
+                    break;
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                }
+            }
+        }
+
+        if !saw_addr {
+            return Err("Could not resolve OpenRGB address".to_string());
+        }
+
+        let stream = connected_stream.ok_or_else(|| {
+            let err = last_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "Unknown connection error".to_string());
+            format!("OpenRGB server not running on {addr_str}: {err}")
+        })?;
         let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
         let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
         Ok(stream)
@@ -413,20 +435,33 @@ impl OpenRgbClient {
             };
         }
 
-        let raw_count = match Self::recv_packet(stream) {
-            Ok((_, _, body)) if body.len() >= 4 => {
-                u32::from_le_bytes([body[0], body[1], body[2], body[3]])
+        let mut raw_count = None;
+        for _ in 0..4 {
+            match Self::recv_packet(stream) {
+                Ok((_, pkt_id, body)) if pkt_id == PKT_REQUEST_CONTROLLER_COUNT => {
+                    if body.len() >= 4 {
+                        raw_count = Some(u32::from_le_bytes([body[0], body[1], body[2], body[3]]));
+                    }
+                    break;
+                }
+                Ok((_, pkt_id, _)) => {
+                    log::debug!(
+                        "OpenRGB skipping unexpected pkt_id={pkt_id} while waiting for controller count"
+                    );
+                }
+                Err(_) => break,
             }
-            Ok(_) | Err(_) => {
-                log::warn!("OpenRGB failed to read controller count");
-                return OpenRgbStatus {
-                    connected: false,
-                    host: host.into(),
-                    port,
-                    devices: vec![],
-                    message: "Failed to read OpenRGB controller count".into(),
-                };
-            }
+        }
+
+        let Some(raw_count) = raw_count else {
+            log::warn!("OpenRGB failed to read controller count");
+            return OpenRgbStatus {
+                connected: false,
+                host: host.into(),
+                port,
+                devices: vec![],
+                message: "Failed to read OpenRGB controller count".into(),
+            };
         };
 
         if raw_count > MAX_CONTROLLERS {

@@ -81,15 +81,23 @@ fn pick_friendly_name(display_device: &str, physical_desc: &str, device_name: &s
     device_name.trim().to_string()
 }
 
+/// Resolves the absolute path to `%SystemRoot%\System32\dxva2.dll`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn dxva2_dll_path() -> std::path::PathBuf {
+    crate::backends::system::windows_system32_dll_path("dxva2.dll")
+}
+
 #[cfg(windows)]
 mod platform {
     use super::{
-        percent_to_vcp, pick_friendly_name, utf16_zstr_to_string, vcp_to_percent, MonitorInfo,
+        dxva2_dll_path, percent_to_vcp, pick_friendly_name, utf16_zstr_to_string, vcp_to_percent,
+        MonitorInfo,
     };
     use std::mem::{size_of, transmute};
+    use std::os::windows::ffi::OsStrExt;
     use std::ptr::null_mut;
     use std::sync::OnceLock;
-    use windows::core::{w, PCSTR, PCWSTR};
+    use windows::core::{PCSTR, PCWSTR};
     use windows::Win32::Foundation::{FreeLibrary, BOOL, HMODULE, LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{
         EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, DISPLAY_DEVICEW, HDC, HMONITOR,
@@ -196,8 +204,14 @@ mod platform {
     fn dxva2_api() -> Option<&'static Dxva2Api> {
         DXVA2_API
             .get_or_init(|| {
-                // SAFETY: Loading the standard Windows system library `dxva2.dll` by literal name.
-                let module = unsafe { LoadLibraryW(w!("dxva2.dll")) }.ok()?;
+                let dll_path = dxva2_dll_path();
+                let wide: Vec<u16> = dll_path
+                    .as_os_str()
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                // SAFETY: `wide` is a NUL-terminated UTF-16 absolute path to `%SystemRoot%\System32\dxva2.dll`.
+                let module = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.ok()?;
                 let guard = ModuleGuard(module);
 
                 let api = Dxva2Api {
@@ -920,5 +934,14 @@ Display 2
         );
         assert_eq!(parse_ddcutil_getvcp_brief("VCP 10 ERR\n"), None);
         assert_eq!(parse_ddcutil_getvcp_brief("VCP 10 C 0 0\n"), None);
+    }
+
+    #[test]
+    fn dxva2_dll_path_is_under_system32() {
+        let path = dxva2_dll_path();
+        assert!(
+            path.ends_with(std::path::Path::new("System32").join("dxva2.dll")),
+            "expected System32 dxva2.dll path, got {path:?}"
+        );
     }
 }

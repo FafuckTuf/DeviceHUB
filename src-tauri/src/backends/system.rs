@@ -964,10 +964,7 @@ pub fn detect_system_model() -> DeviceModelInfo {
                 let query_val = |value_name: PCWSTR| -> Option<String> {
                     let val = reg_read_sz(HKEY_LOCAL_MACHINE, BIOS_SUBKEY, value_name)?;
                     let trimmed = val.trim();
-                    if trimmed.is_empty()
-                        || trimmed == "System Product Name"
-                        || trimmed == "To Be Filled By O.E.M."
-                    {
+                    if is_placeholder_smbios_value(trimmed) {
                         None
                     } else {
                         Some(trimmed.to_string())
@@ -1570,14 +1567,26 @@ pub fn battery_percent_to_color(percent: u8) -> RgbColor {
     }
 }
 
-/// Resolves the absolute path to Windows PowerShell under `%SystemRoot%` (default `C:\Windows`)
-/// so `CreateProcessW` never falls back to a planted `powershell.exe` next to `DeviceHUB.exe`.
-pub(crate) fn windows_powershell_path() -> PathBuf {
-    let root = std::env::var_os("SystemRoot")
+fn system_root_dir() -> PathBuf {
+    std::env::var_os("SystemRoot")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    root.join("System32")
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+}
+
+/// Resolves the absolute path to a Windows system DLL under `%SystemRoot%\System32`
+/// (default `C:\Windows\System32`) to prevent DLL planting via unqualified `LoadLibraryW` calls.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_system32_dll_path(dll_name: &str) -> PathBuf {
+    system_root_dir().join("System32").join(dll_name)
+}
+
+/// Resolves the absolute path to Windows PowerShell under `%SystemRoot%` (default `C:\Windows`)
+/// so `CreateProcessW` never falls back to a planted `powershell.exe` next to `DeviceHUB.exe`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_powershell_path() -> PathBuf {
+    system_root_dir()
+        .join("System32")
         .join("WindowsPowerShell")
         .join("v1.0")
         .join("powershell.exe")
@@ -1585,12 +1594,9 @@ pub(crate) fn windows_powershell_path() -> PathBuf {
 
 /// Resolves the absolute path to Windows Explorer under `%SystemRoot%` (default `C:\Windows`)
 /// to prevent binary planting when launching from `Downloads\` or shared folders.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn windows_explorer_path() -> PathBuf {
-    let root = std::env::var_os("SystemRoot")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    root.join("explorer.exe")
+    system_root_dir().join("explorer.exe")
 }
 
 /// Opens a strictly validated GitHub URL in the default browser without `cmd /C` shell injection.

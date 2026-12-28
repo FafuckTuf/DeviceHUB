@@ -353,6 +353,7 @@ mod win_runtime {
     pub struct RuntimeInner {
         state: Arc<Mutex<MouseTesterState>>,
         worker: Mutex<Option<WorkerHandle>>,
+        lifecycle: Mutex<()>,
     }
 
     impl RuntimeInner {
@@ -360,6 +361,7 @@ mod win_runtime {
             Self {
                 state: Arc::new(Mutex::new(MouseTesterState::new())),
                 worker: Mutex::new(None),
+                lifecycle: Mutex::new(()),
             }
         }
 
@@ -368,7 +370,8 @@ mod win_runtime {
             enabled: bool,
             on_tick: impl Fn(MouseTesterSnapshot) + Send + 'static,
         ) {
-            self.shutdown();
+            let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+            self.shutdown_locked();
             if !enabled {
                 return;
             }
@@ -421,6 +424,11 @@ mod win_runtime {
         }
 
         pub fn shutdown(&self) {
+            let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+            self.shutdown_locked();
+        }
+
+        fn shutdown_locked(&self) {
             let handle = {
                 let mut worker_guard = self.worker.lock().unwrap_or_else(|e| e.into_inner());
                 worker_guard.take()
