@@ -2,7 +2,7 @@
 
 > Полный технический справочник для AI-агентов, coding-харнесов и разработчиков.
 > Точки автоподхвата харнесами: [AGENTS.md](./AGENTS.md) и [CLAUDE.md](./CLAUDE.md) (оба автоматически подключают этот файл).
-> Актуально для **DeviceHUB v1.0.0+** (после полного аудита OCR и серии исправлений над `v1.0.0`, ранее **ASUSlightHub**).
+> Актуально для **DeviceHUB v1.1.0** (Windows + Full Linux + macOS Stage 1 + аудит OCR, ранее **ASUSlightHub**).
 
 ---
 
@@ -11,7 +11,7 @@
 | Параметр | Значение |
 |---|---|
 | Название / crate | `DeviceHUB` (`device-hub`, bin `DeviceHUB`, lib `device_hub_lib`) |
-| Версия | `1.0.0` (единственный источник: `src-tauri/Cargo.toml`) |
+| Версия | `1.1.0` (единственный источник: `src-tauri/Cargo.toml`) |
 | Платформа | **Windows** (полная Win32/COM/ACPI/ViGEmBus), **Linux** (sysfs/PipeWire/PulseAudio/ddcutil/`/dev/uinput`/AppImage/deb + `docs/99-devicehub.rules`), **macOS** (Apple Silicon Stage 1 preview: USB HID, OpenRGB, Core/osascript audio, LaunchAgent) |
 | Стек | Rust (`edition = "2021"`, `rust-version = "1.88"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера для десктоп-UI) |
 | Лицензия | `GPL-3.0-only` |
@@ -19,7 +19,7 @@
 | Репозиторий | `https://github.com/FafuckTuf/DeviceHUB` (OTA-валидатор также принимает legacy `FafuckTuf/ASUSlightHub`) |
 | Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — ~**4.5 MB** |
 | Release profile | `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` |
-| IPC-команды | **73** `#[tauri::command]` эндпоинта (48 + 25 новых в v1.0.0) |
+| IPC-команды | **73** `#[tauri::command]` эндпоинта |
 | Покрытие тестами | **247** Rust unit-тестов (`cargo test --locked`: **245** lib + **2** bin в `src/main.rs`), 0 failures |
 | Static analysis | 0 предупреждений Clippy под `-D warnings -W clippy::undocumented_unsafe_blocks` (Windows, Linux, macOS) |
 | Локализация | 3 языка (`uk`, `ru`, `en`), по **756** ключей в `ui/i18n/{uk,ru,en}.json` (0 diff, 0 Cyrillic в `en.json` и `app.js`, 0 неиспользуемых ключей) |
@@ -124,8 +124,8 @@
 | `ui/styles.css` | 3542 | 4 темы (`fusion`, `cyber`, `crimson`, `violet`) с полностью темизированными акцентами (`var(--fusion)` / `color-mix`), корректный каскад `@media (max-width: 1020px)` для геймпада, `.device-strip` с `justify-content: safe center`, `content-visibility: auto`, `tabular-nums`, 0 `transition: all`, `:focus-visible`, `prefers-reduced-motion`. |
 | `ui/i18n/{en,ru,uk}.json` | 758×3 | Словари локализации — ровно **756** ключей в каждом файле, 0 diff между языками, 0 неиспользуемых ключей. |
 | `landing/src/*`, `landing/index.html`, `landing/INFO.md` | 2986 + 33 | Веб-лендинг на Vite + React + plain CSS (`src/App.jsx` 933 — `inert` на `#mobile-menu`, строгий regex `safeReleaseUrl`, карточка macOS с бейджем, `src/data.js` 879, `src/styles.css` 1015, `index.html` 148), 7 скриншотов в `landing/public/shots/*.png` и `landing/public/og.png`. |
-| `.github/workflows/ci.yml` | 71 | CI на `windows-latest`: `permissions: contents: read`, `concurrency`, `timeout-minutes` (25 / 10), SHA-pinned `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `rustsec/audit-check`; `cargo fmt`, `cargo test --locked`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks`, `cargo build --release --locked`. |
-| `.github/workflows/release.yml` | 55 | Релиз по тегам `v*`: `concurrency`, `timeout-minutes: 30`, SHA-pinned `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `softprops/action-gh-release`, генерация `DeviceHUB.exe.sha256`. |
+| `.github/workflows/ci.yml` | 152 | Мульти-ОС CI (`windows-latest`, `ubuntu-22.04`, `macos-latest`): `permissions: contents: read`, `concurrency`, `timeout-minutes` (25 / 10), SHA-pinned `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `rustsec/audit-check`; `cargo fmt`, `cargo test --locked`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks`, `node --check ui/app.js`. |
+| `.github/workflows/release.yml` | 175 | Мульти-ОС релизы по тегам `v*`: `concurrency`, `timeout-minutes: 30`, SHA-pinned `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `softprops/action-gh-release`; Windows `.exe`, Linux `.AppImage`/`.deb`, macOS `.dmg` (Apple Silicon) + `.sha256` контрольные суммы. |
 | `.github/workflows/deploy-landing.yml` | 65 | Деплой `landing/` на GitHub Pages (`timeout-minutes` 10 / 5, `actions/upload-pages-artifact@v4`, `actions/deploy-pages@v4`). |
 | `AGENTS.md`, `CLAUDE.md`, `AGENTS-INFO.md` | — | Автоподхватываемые харнесами инструкции (`AGENTS.md`, `CLAUDE.md`) и полный техсправочник (`AGENTS-INFO.md`). |
 | `CHANGELOG.md`, `SECURITY.md`, `README.md` | — | История изменений по Keep a Changelog, политика безопасности и пользовательская документация (EN / RU). |

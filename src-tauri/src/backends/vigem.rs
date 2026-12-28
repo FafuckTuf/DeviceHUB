@@ -5,7 +5,7 @@
 //! `DeviceIoControl` with zero external C DLLs, runtime wrappers, or subprocesses.
 
 use crate::backends::gamepad::GamepadState;
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, test))]
 use std::mem::size_of;
 
 #[cfg(windows)]
@@ -1179,13 +1179,15 @@ impl VirtualGamepad {
             i32::from(uinput_proto::EV_ABS),
         )?;
 
-        let (vendor, product, name, keys, abs_axes): (
-            u16,
-            u16,
-            &str,
-            &[u16],
-            &[(u16, uinput_proto::InputAbsInfo)],
-        ) = match kind {
+        struct UinputDeviceSpec {
+            vendor: u16,
+            product: u16,
+            name: &'static str,
+            keys: &'static [u16],
+            abs_axes: [(u16, uinput_proto::InputAbsInfo); 8],
+        }
+
+        let spec = match kind {
             ViGEmTargetKind::Xbox360 => {
                 let stick = uinput_proto::InputAbsInfo {
                     value: 0,
@@ -1211,11 +1213,11 @@ impl VirtualGamepad {
                     flat: 0,
                     resolution: 0,
                 };
-                (
-                    XBOX360_VENDOR_ID,
-                    XBOX360_PRODUCT_ID,
-                    "DeviceHUB Virtual Xbox 360",
-                    &[
+                UinputDeviceSpec {
+                    vendor: XBOX360_VENDOR_ID,
+                    product: XBOX360_PRODUCT_ID,
+                    name: "DeviceHUB Virtual Xbox 360",
+                    keys: &[
                         uinput_proto::BTN_SOUTH,
                         uinput_proto::BTN_EAST,
                         uinput_proto::BTN_NORTH,
@@ -1228,7 +1230,7 @@ impl VirtualGamepad {
                         uinput_proto::BTN_THUMBL,
                         uinput_proto::BTN_THUMBR,
                     ],
-                    &[
+                    abs_axes: [
                         (uinput_proto::ABS_X, stick),
                         (uinput_proto::ABS_Y, stick),
                         (uinput_proto::ABS_RX, stick),
@@ -1238,7 +1240,7 @@ impl VirtualGamepad {
                         (uinput_proto::ABS_HAT0X, hat),
                         (uinput_proto::ABS_HAT0Y, hat),
                     ],
-                )
+                }
             }
             ViGEmTargetKind::DualShock4 => {
                 let stick = uinput_proto::InputAbsInfo {
@@ -1265,11 +1267,11 @@ impl VirtualGamepad {
                     flat: 0,
                     resolution: 0,
                 };
-                (
-                    DS4_VENDOR_ID,
-                    DS4_PRODUCT_ID,
-                    "DeviceHUB Virtual DualShock 4",
-                    &[
+                UinputDeviceSpec {
+                    vendor: DS4_VENDOR_ID,
+                    product: DS4_PRODUCT_ID,
+                    name: "DeviceHUB Virtual DualShock 4",
+                    keys: &[
                         uinput_proto::BTN_SOUTH,
                         uinput_proto::BTN_EAST,
                         uinput_proto::BTN_WEST,
@@ -1284,7 +1286,7 @@ impl VirtualGamepad {
                         uinput_proto::BTN_THUMBL,
                         uinput_proto::BTN_THUMBR,
                     ],
-                    &[
+                    abs_axes: [
                         (uinput_proto::ABS_X, stick),
                         (uinput_proto::ABS_Y, stick),
                         (uinput_proto::ABS_RX, stick),
@@ -1294,21 +1296,21 @@ impl VirtualGamepad {
                         (uinput_proto::ABS_HAT0X, hat),
                         (uinput_proto::ABS_HAT0Y, hat),
                     ],
-                )
+                }
             }
         };
 
-        for &key in keys {
+        for &key in spec.keys {
             uinput_ioctl_int(fd, uinput_proto::UI_SET_KEYBIT, i32::from(key))?;
         }
 
-        for &(code, absinfo) in abs_axes {
+        for (code, absinfo) in spec.abs_axes {
             uinput_ioctl_int(fd, uinput_proto::UI_SET_ABSBIT, i32::from(code))?;
             let abs_setup = uinput_proto::UinputAbsSetup { code, absinfo };
             uinput_ioctl_ptr(fd, uinput_proto::UI_ABS_SETUP, &abs_setup)?;
         }
 
-        let setup = uinput_proto::build_uinput_setup(vendor, product, name);
+        let setup = uinput_proto::build_uinput_setup(spec.vendor, spec.product, spec.name);
         uinput_ioctl_ptr(fd, uinput_proto::UI_DEV_SETUP, &setup)?;
         uinput_ioctl_none(fd, uinput_proto::UI_DEV_CREATE)?;
 

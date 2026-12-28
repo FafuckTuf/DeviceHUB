@@ -1,7 +1,7 @@
 // All static content and translations live at module level (no re-creation on render).
-// Facts verified against DeviceHUB v1.0.0 (4.5 MB release binary, 217 unit tests, 73 Tauri IPC commands).
+// Facts verified against DeviceHUB v1.1.0 (4.5 MB release binary, 247 unit tests, 73 Tauri IPC commands).
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 export const REPO = "https://github.com/FafuckTuf/DeviceHUB";
 export const RELEASES_ALL = `${REPO}/releases`;
 export const LATEST_RELEASE_API = "https://api.github.com/repos/FafuckTuf/DeviceHUB/releases/latest";
@@ -72,14 +72,14 @@ export const COPY = {
     hero: {
       titleLines: ["RGB, audio, monitors", "and gamepads in", "one 4.5 MB app"],
       sub: "Per-game auto-profiles, per-app audio mixer, mic mute, DDC/CI monitor brightness, 8000 Hz mouse tester, GPU temp overlay, Screen Sync RGB and Xbox 360 / DS4 emulation.",
-      proof: "v1.0.0 · GPL-3.0 · 217 tests · 73 IPC commands · 4.5 MB · Zero telemetry",
+      proof: "v1.1.0 · GPL-3.0 · 247 tests · 73 IPC commands · 4.5 MB · Zero telemetry",
     },
     brandsTitle: "Works with hardware from",
     stats: [
       { value: "4.5 MB", label: "portable Windows exe" },
       { value: "84", label: "native RGB device IDs" },
       { value: "80", label: "wireless 2.4 GHz headset IDs" },
-      { value: "217", label: "Rust unit tests" },
+      { value: "247", label: "Rust unit tests" },
       { value: "73", label: "Tauri IPC commands" },
     ],
     problem: {
@@ -117,7 +117,7 @@ export const COPY = {
         {
           icon: "GithubLogo",
           title: "Open source, GPL-3.0",
-          body: "Every HID packet is tested against golden bytes across 217 unit tests. Updates verify SHA-256 before replacing the running exe.",
+          body: "Every HID packet is tested against golden bytes across 247 unit tests. Updates verify SHA-256 before replacing the running exe.",
         },
       ],
     },
@@ -168,7 +168,7 @@ export const COPY = {
         ["Platform", "Windows 10/11, Linux x64, macOS (Stage 1)"],
         ["Stack", "Rust, Tauri v2, Vanilla JS (73 IPC)"],
         ["Binary", "4.5 MB portable exe"],
-        ["Tests", "217 Rust unit tests"],
+        ["Tests", "247 Rust unit tests"],
         ["Languages", "Ukrainian, Russian, English"],
         ["License", "GPL-3.0 only"],
       ],
@@ -176,7 +176,7 @@ export const COPY = {
         {
           icon: "CheckCircle",
           title: "Golden-byte protocol tests",
-          body: "HID reports for Attack Shark, Bloody, Motospeed, USB headsets, gamepads, DDC/CI and 84 native RGB IDs are covered by 217 Rust unit tests.",
+          body: "HID reports for Attack Shark, Bloody, Motospeed, USB headsets, gamepads, DDC/CI and 84 native RGB IDs are covered by 247 Rust unit tests.",
         },
         {
           icon: "Lightning",
@@ -212,7 +212,7 @@ export const COPY = {
         },
         {
           q: "Is it safe to run?",
-          a: "The source is public under GPL-3.0. CI checks formatting, runs 217 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. The input tester uses zero keyboard hooks, and every release ships with a SHA-256 checksum.",
+          a: "The source is public under GPL-3.0. CI checks formatting, runs 247 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. The input tester uses zero keyboard hooks, and every release ships with a SHA-256 checksum.",
         },
         {
           q: "How do updates work?",
@@ -277,7 +277,7 @@ export const COPY = {
     backHome: "Back to home",
     privacy: {
       title: "Privacy policy",
-      updated: "Last updated: DeviceHUB v1.0.0",
+      updated: "Last updated: DeviceHUB v1.1.0",
       intro: "DeviceHUB runs locally on your PC and never phones home.",
       sections: [
         {
@@ -300,7 +300,7 @@ export const COPY = {
     },
     terms: {
       title: "Terms of use",
-      updated: "Last updated: DeviceHUB v1.0.0",
+      updated: "Last updated: DeviceHUB v1.1.0",
       intro: "DeviceHUB is free and open source software licensed under GPL 3.0 only.",
       sections: [
         {
@@ -347,14 +347,14 @@ export const COPY = {
     hero: {
       titleLines: ["RGB, аудіо, монітори", "та геймпади в одному", "файлі 4.5 МБ"],
       sub: "Автопрофілі для ігор, мікшер по додатках, Mute мікрофона, яскравість DDC/CI, тестер 8000 Гц, окремий оверлей GPU, Screen Sync та емуляція Xbox 360 / DS4.",
-      proof: "v1.0.0 · GPL-3.0 · 217 тестів · 73 IPC-команди · 4.5 МБ · Нуль телеметрії",
+      proof: "v1.1.0 · GPL-3.0 · 247 тестів · 73 IPC-команди · 4.5 МБ · Нуль телеметрії",
     },
     brandsTitle: "Працює з обладнанням від",
     stats: [
       { value: "4.5 МБ", label: "портативний exe для Windows" },
       { value: "84", label: "нативних RGB ID пристроїв" },
       { value: "80", label: "ID гарнітур 2.4 ГГц" },
-      { value: "217", label: "unit-тестів на Rust" },
+      { value: "247", label: "unit-тестів на Rust" },
       { value: "73", label: "команди Tauri IPC" },
     ],
     problem: {
@@ -392,7 +392,7 @@ export const COPY = {
         {
           icon: "GithubLogo",
           title: "Відкритий код, GPL-3.0",
-          body: "Кожен HID-пакет перевірений golden-byte тестами у 217 unit-тестах. Оновлення звіряють SHA-256 перед заміною exe.",
+          body: "Кожен HID-пакет перевірений golden-byte тестами у 247 unit-тестах. Оновлення звіряють SHA-256 перед заміною exe.",
         },
       ],
     },
@@ -443,7 +443,7 @@ export const COPY = {
         ["Платформа", "Windows 10/11, Linux x64, macOS (Stage 1)"],
         ["Стек", "Rust, Tauri v2, Vanilla JS (73 IPC)"],
         ["Бінарник", "4.5 МБ портативний exe"],
-        ["Тести", "217 unit-тестів на Rust"],
+        ["Тести", "247 unit-тестів на Rust"],
         ["Мови", "Українська, російська, англійська"],
         ["Ліцензія", "Тільки GPL-3.0"],
       ],
@@ -451,7 +451,7 @@ export const COPY = {
         {
           icon: "CheckCircle",
           title: "Golden-byte тести протоколів",
-          body: "HID-пакети для Attack Shark, Bloody, Motospeed, USB-гарнітур, геймпадів, DDC/CI і 84 нативних RGB ID покриті 217 unit-тестами на Rust.",
+          body: "HID-пакети для Attack Shark, Bloody, Motospeed, USB-гарнітур, геймпадів, DDC/CI і 84 нативних RGB ID покриті 247 unit-тестами на Rust.",
         },
         {
           icon: "Lightning",
@@ -487,7 +487,7 @@ export const COPY = {
         },
         {
           q: "Чи безпечно запускати програму?",
-          a: "Код відкритий під GPL-3.0. CI перевіряє форматування, 217 тестів на Rust, Clippy із забороною попереджень і недокументованого unsafe, а також RustSec-аудит. Тестер вводу не ставить клавіатурних хуків, а кожен реліз має SHA-256 суму.",
+          a: "Код відкритий під GPL-3.0. CI перевіряє форматування, 247 тестів на Rust, Clippy із забороною попереджень і недокументованого unsafe, а також RustSec-аудит. Тестер вводу не ставить клавіатурних хуків, а кожен реліз має SHA-256 суму.",
         },
         {
           q: "Як працюють оновлення?",
@@ -552,7 +552,7 @@ export const COPY = {
     backHome: "На головну",
     privacy: {
       title: "Політика приватності",
-      updated: "Оновлено: DeviceHUB v1.0.0",
+      updated: "Оновлено: DeviceHUB v1.1.0",
       intro: "DeviceHUB працює локально на вашому ПК і нікуди не надсилає дані.",
       sections: [
         {
@@ -575,7 +575,7 @@ export const COPY = {
     },
     terms: {
       title: "Умови використання",
-      updated: "Оновлено: DeviceHUB v1.0.0",
+      updated: "Оновлено: DeviceHUB v1.1.0",
       intro: "DeviceHUB є вільним програмним забезпеченням з відкритим кодом під ліцензією тільки GPL 3.0.",
       sections: [
         {
@@ -622,14 +622,14 @@ export const COPY = {
     hero: {
       titleLines: ["RGB, аудио, мониторы", "и геймпады в одном", "файле 4.5 МБ"],
       sub: "Автопрофили для игр, микшер по приложениям, Mute микрофона, яркость DDC/CI, тестер 8000 Гц, отдельный оверлей GPU, Screen Sync и эмуляция Xbox 360 / DS4.",
-      proof: "v1.0.0 · GPL-3.0 · 217 тестов · 73 IPC-команды · 4.5 МБ · Ноль телеметрии",
+      proof: "v1.1.0 · GPL-3.0 · 247 тестов · 73 IPC-команды · 4.5 МБ · Ноль телеметрии",
     },
     brandsTitle: "Работает с оборудованием от",
     stats: [
       { value: "4.5 МБ", label: "портативный exe для Windows" },
       { value: "84", label: "нативных RGB ID устройств" },
       { value: "80", label: "ID гарнитур 2.4 ГГц" },
-      { value: "217", label: "unit-тестов на Rust" },
+      { value: "247", label: "unit-тестов на Rust" },
       { value: "73", label: "команды Tauri IPC" },
     ],
     problem: {
@@ -667,7 +667,7 @@ export const COPY = {
         {
           icon: "GithubLogo",
           title: "Открытый код, GPL-3.0",
-          body: "Каждый HID-пакет проверен golden-byte тестами в 217 unit-тестах. Обновления сверяют SHA-256 перед заменой exe.",
+          body: "Каждый HID-пакет проверен golden-byte тестами в 247 unit-тестах. Обновления сверяют SHA-256 перед заменой exe.",
         },
       ],
     },
@@ -718,7 +718,7 @@ export const COPY = {
         ["Платформа", "Windows 10/11, Linux x64, macOS (Stage 1)"],
         ["Стек", "Rust, Tauri v2, Vanilla JS (73 IPC)"],
         ["Бинарник", "4.5 МБ портативный exe"],
-        ["Тесты", "217 unit-тестов на Rust"],
+        ["Тесты", "247 unit-тестов на Rust"],
         ["Языки", "Украинский, русский, английский"],
         ["Лицензия", "Только GPL-3.0"],
       ],
@@ -726,7 +726,7 @@ export const COPY = {
         {
           icon: "CheckCircle",
           title: "Golden-byte тесты протоколов",
-          body: "HID-пакеты для Attack Shark, Bloody, Motospeed, USB-гарнитур, геймпадов, DDC/CI и 84 нативных RGB ID покрыты 217 unit-тестами на Rust.",
+          body: "HID-пакеты для Attack Shark, Bloody, Motospeed, USB-гарнитур, геймпадов, DDC/CI и 84 нативных RGB ID покрыты 247 unit-тестами на Rust.",
         },
         {
           icon: "Lightning",
@@ -762,7 +762,7 @@ export const COPY = {
         },
         {
           q: "Безопасно ли запускать программу?",
-          a: "Код открыт под GPL-3.0. CI проверяет форматирование, 217 тестов на Rust, Clippy с запретом предупреждений и недокументированного unsafe, а также RustSec-аудит. Тестер ввода не ставит клавиатурных хуков, а каждый релиз идет с SHA-256 суммой.",
+          a: "Код открыт под GPL-3.0. CI проверяет форматирование, 247 тестов на Rust, Clippy с запретом предупреждений и недокументированного unsafe, а также RustSec-аудит. Тестер ввода не ставит клавиатурных хуков, а каждый релиз идет с SHA-256 суммой.",
         },
         {
           q: "Как работают обновления?",
@@ -827,7 +827,7 @@ export const COPY = {
     backHome: "На главную",
     privacy: {
       title: "Политика конфиденциальности",
-      updated: "Обновлено: DeviceHUB v1.0.0",
+      updated: "Обновлено: DeviceHUB v1.1.0",
       intro: "DeviceHUB работает локально на вашем ПК и никуда не отправляет данные.",
       sections: [
         {
@@ -850,7 +850,7 @@ export const COPY = {
     },
     terms: {
       title: "Условия использования",
-      updated: "Обновлено: DeviceHUB v1.0.0",
+      updated: "Обновлено: DeviceHUB v1.1.0",
       intro: "DeviceHUB является свободным программным обеспечением с открытым кодом под лицензией только GPL-3.0.",
       sections: [
         {

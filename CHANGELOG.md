@@ -5,9 +5,20 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-28
 
 ### Added
+- **Full Linux Support (`x64`)**:
+  - `asus-nb-wmi` sysfs keyboard RGB and battery charge limit (`asus_tuf.rs`).
+  - PipeWire / PulseAudio (`pactl`) Per-App audio mixer, output switcher, and global mic mute (`audio.rs`).
+  - `/dev/input/js*` gamepad reader and native Linux `/dev/uinput` virtual **Xbox 360 / DualShock 4** emulation (`gamepad.rs`, `vigem.rs`).
+  - `ddcutil` + `/sys/class/backlight` monitor brightness and contrast control (`monitor.rs`).
+  - `/proc` + `hwmon` + `nvidia-smi` telemetry (`telemetry.rs`), `powerprofilesctl` power profile switching (`game_mode.rs`), X11 / `/proc` game profiles (`game_profiles.rs`), XDG autostart (`system.rs`), and non-root HID / `/dev/uinput` udev rules (`docs/99-devicehub.rules`).
+- **macOS Apple Silicon Stage 1 Preview**:
+  - `hw.model` system detection, LaunchAgent autostart, `pmset` / `ioreg` battery reporting, `osascript` audio & mic mute control, plus full USB HID peripheral drivers and OpenRGB SDK support.
+- **Multi-OS GitHub Actions CI & Release Matrix** (`.github/workflows/ci.yml`, `.github/workflows/release.yml`):
+  - Automated `cargo test --locked` and `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks` across **Windows (`windows-latest`)**, **Linux (`ubuntu-22.04`)**, and **macOS (`macos-latest`)**, plus RustSec dependency audit and Node JS syntax check.
+  - Tag-triggered release matrix publishing **Windows `.exe`**, **Linux `.AppImage` / `.deb`**, and **macOS `.dmg` (Apple Silicon)** bundles with `.sha256` checksums.
 - **AI Harness Auto-Discovery (`AGENTS.md`, `CLAUDE.md`)**: added root `AGENTS.md` and `CLAUDE.md` entry points referencing `AGENTS-INFO.md` so AI coding harnesses automatically load project rules, build/test gates, lock invariants, and full technical documentation; synchronized `AGENTS-INFO.md` and `README.md` with current metrics (**247** unit tests, **756** i18n keys, **73** IPC commands).
 - **Unit Test Coverage (+6 OCR tests, 247 total)**: added tests for multi-byte UTF-8 app names in `audio.rs`, trusted `System32\dxva2.dll` and `nvml.dll` path resolution in `monitor.rs` / `telemetry.rs`, and Logitech/Razer `physical_device_key` + non-double-attenuated breathing brightness in `drivers/`.
 

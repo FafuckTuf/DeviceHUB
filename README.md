@@ -16,7 +16,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ---
 
-### What it can do right now (v1.0.0)
+### What it can do right now (v1.1.0)
 
 #### 1. Motherboard RGB View, ASUS TUF (`\\.\ATKACPI`), Motospeed / EVision & Screen Sync
 - **Native Motherboard Detection & Interactive ATX SVG**: reads `BaseBoardManufacturer` & `BaseBoardProduct` natively from `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (filtering OEM placeholders and normalizing vendors like ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). The main stage displays a portrait ATX (`380×440`, 244×305 mm proportions) interactive RGB Motherboard SVG (`#mbSvg` — Rear I/O shroud, VRM heatsinks, CPU socket, 4 vertical DDR5 RGB RAM slots, M.2 NVMe shield with live detected model silkscreen, reinforced PCIe x16, audio isolation trace, chipset RGB emblem, and 5V ARGB header) by default whenever recognized. On ASUS TUF laptops with `\\.\ATKACPI`, a compact `Motherboard | Keyboard` toggle lets you flip between both views; on desktop PCs without TUF ACPI, the laptop keyboard is never shown.
@@ -99,7 +99,10 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 - **SHA-256 OTA verification:** Releases include `DeviceHUB.exe.sha256` (legacy `ASUSlightHub.exe.sha256` fallback supported); the in-app updater validates official GitHub HTTPS URLs and verifies SHA-256 checksums with atomic `.exe.old` swap and rollback on failure. See [SECURITY.md](SECURITY.md) for details.
 
 ### Download & Build
-- **Ready-to-run binary:** grab `DeviceHUB.exe` from [Releases](https://github.com/FafuckTuf/DeviceHUB/releases).
+- **Ready-to-run releases (Windows + Linux + macOS CI & Releases):** download from [Releases](https://github.com/FafuckTuf/DeviceHUB/releases) (every artifact ships with a `.sha256` checksum):
+  - **Windows 10/11:** portable `DeviceHUB.exe` (~4.5 MB).
+  - **Linux x64 (Full Support):** `.AppImage` and `.deb`. For non-root USB HID and `/dev/uinput` access, install [`docs/99-devicehub.rules`](docs/99-devicehub.rules) into `/etc/udev/rules.d/` and reload udev (`sudo udevadm control --reload-rules && sudo udevadm trigger`).
+  - **macOS Apple Silicon (Stage 1 Preview):** `.dmg` (USB HID peripherals, OpenRGB, `osascript` audio/mic, `pmset`/`ioreg` batteries, LaunchAgent autostart).
 - **Build from source (Windows 10/11 + Rust MSVC >= 1.88 + VS Build Tools):**
   ```powershell
   cd src-tauri
@@ -127,7 +130,7 @@ The project is actively evolving! Planned future updates include:
 
 ---
 
-### Что уже умеет программа (v1.0.0)
+### Что уже умеет программа (v1.1.0)
 
 #### 1. Материнская плата (ATX SVG), ASUS TUF (`\\.\ATKACPI`), Motospeed / EVision и Screen Sync
 - **Нативное определение материнской платы и интерактивная ATX-схема**: программа читает `BaseBoardManufacturer` и `BaseBoardProduct` напрямую из `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (фильтруя заглушки OEM и нормализуя бренды вроде ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). На главном экране по умолчанию отображается портретная ATX (`380×440`, пропорции 244×305 мм) интерактивная RGB-схема платы (`#mbSvg` — кожух Rear I/O, радиаторы VRM, сокет CPU, 4 вертикальных слота DDR5 RGB RAM, радиатор M.2 NVMe с названием обнаруженной модели, усиленный PCIe x16, аудиотракт, RGB-эмблема чипсета и коннектор 5V ARGB). На ноутбуках ASUS TUF с `\\.\ATKACPI` доступен компактный переключатель `Motherboard | Keyboard`; на настольных ПК без TUF ACPI клавиатура ноутбука не показывается.
@@ -210,7 +213,10 @@ The project is actively evolving! Planned future updates include:
 - **Проверка SHA-256 в OTA:** релизы публикуются с `DeviceHUB.exe.sha256` (с обратной совместимостью для `ASUSlightHub.exe.sha256`); встроенный апдейтер проверяет официальные HTTPS-ссылки GitHub и контрольную сумму SHA-256 с атомарной заменой и откатом `.exe.old` при ошибке. Подробности в [SECURITY.md](SECURITY.md).
 
 ### Как скачать или собрать самому
-- **Готовый `.exe` (без установки):** просто скачай `DeviceHUB.exe` в разделе [Releases](https://github.com/FafuckTuf/DeviceHUB/releases) и запусти.
+- **Готовые сборки (CI и релизы для Windows + Linux + macOS):** скачай в разделе [Releases](https://github.com/FafuckTuf/DeviceHUB/releases) (все файлы публикуются с `.sha256`):
+  - **Windows 10/11:** портативный `DeviceHUB.exe` (~4.5 МБ).
+  - **Linux x64 (полная поддержка):** `.AppImage` и `.deb`. Для доступа к USB HID и `/dev/uinput` без root установите [`docs/99-devicehub.rules`](docs/99-devicehub.rules) в `/etc/udev/rules.d/` и перезагрузите udev (`sudo udevadm control --reload-rules && sudo udevadm trigger`).
+  - **macOS Apple Silicon (Stage 1 превью):** `.dmg` (USB HID периферия, OpenRGB, аудио/микрофон через `osascript`, батареи `pmset`/`ioreg`, автозапуск LaunchAgent).
 - **Если хочешь собрать из исходников (Windows 10/11 + Rust MSVC >= 1.88 + VS Build Tools):**
   ```powershell
   cd src-tauri

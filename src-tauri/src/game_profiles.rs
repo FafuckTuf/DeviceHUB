@@ -551,9 +551,11 @@ mod linux_impl {
         apps.into_values().collect()
     }
 
+    pub type StopSignal = Arc<(Mutex<bool>, Condvar)>;
+
     pub fn start_watcher(
         on_change: Arc<dyn Fn(String) + Send + Sync>,
-    ) -> Result<(Arc<(Mutex<bool>, Condvar)>, JoinHandle<()>), String> {
+    ) -> Result<(StopSignal, JoinHandle<()>), String> {
         let stop = Arc::new((Mutex::new(false), Condvar::new()));
         let stop_thread = Arc::clone(&stop);
 
