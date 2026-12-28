@@ -483,6 +483,10 @@ impl AudioPeakMeter {
     }
 }
 
+fn is_valid_audio_device_id(device_id: &str) -> bool {
+    !device_id.is_empty() && !device_id.starts_with('-') && !device_id.chars().any(char::is_control)
+}
+
 pub struct AudioController;
 
 impl Default for AudioController {
@@ -654,7 +658,7 @@ impl AudioController {
     }
 
     pub fn set_volume(&self, device_id: &str, volume_percent: u8) -> Result<(), String> {
-        if device_id.contains('\0') {
+        if !is_valid_audio_device_id(device_id) {
             return Err("Invalid audio device ID".into());
         }
         #[cfg(windows)]
@@ -689,7 +693,7 @@ impl AudioController {
     }
 
     pub fn set_mute(&self, device_id: &str, muted: bool) -> Result<(), String> {
-        if device_id.contains('\0') {
+        if !is_valid_audio_device_id(device_id) {
             return Err("Invalid audio device ID".into());
         }
         #[cfg(windows)]
@@ -1039,7 +1043,7 @@ pub fn set_audio_app_mute(pid: u32, muted: bool) -> Result<(), String> {
 
 /// Sets the system default audio output endpoint for `eConsole`, `eMultimedia`, and `eCommunications`.
 pub fn set_default_audio_output(device_id: &str) -> Result<(), String> {
-    if device_id.is_empty() || device_id.contains('\0') {
+    if !is_valid_audio_device_id(device_id) {
         return Err("Invalid audio device ID".into());
     }
     #[cfg(windows)]
@@ -2070,5 +2074,39 @@ Sink Input #12
             Some((0, true, 0))
         );
         assert_eq!(parse_macos_volume_settings("invalid output"), None);
+    }
+
+    #[test]
+    fn validates_audio_device_ids_against_flags_and_control_chars() {
+        for invalid in [
+            "",
+            "-s",
+            "--server=evil",
+            "sink\nname",
+            "sink\rname",
+            "sink\0name",
+            "sink\tname",
+        ] {
+            assert!(
+                !is_valid_audio_device_id(invalid),
+                "expected {invalid:?} to be rejected"
+            );
+            assert!(AudioController::new().set_volume(invalid, 50).is_err());
+            assert!(AudioController::new().set_mute(invalid, true).is_err());
+            assert!(set_default_audio_output(invalid).is_err());
+        }
+
+        for valid in [
+            "{0.0.0.00000000}.{12345678-1234-1234-1234-1234567890ab}",
+            "alsa_output.pci-0000_00_1f.3.analog-stereo",
+            "bluez_output.AA_BB_CC.a2dp-sink",
+            "@DEFAULT_SINK@",
+            "macos-default-output",
+        ] {
+            assert!(
+                is_valid_audio_device_id(valid),
+                "expected {valid:?} to be accepted"
+            );
+        }
     }
 }

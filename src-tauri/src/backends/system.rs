@@ -774,8 +774,10 @@ fn linux_autostart_path() -> Option<PathBuf> {
 fn format_linux_desktop_entry(exe_path: &Path) -> String {
     let escaped = exe_path
         .to_string_lossy()
+        .replace(['\r', '\n'], "")
         .replace('\\', "\\\\")
-        .replace('"', "\\\"");
+        .replace('"', "\\\"")
+        .replace('%', "%%");
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
@@ -2049,6 +2051,14 @@ mod tests {
         assert!(desktop.contains("Name=DeviceHUB"));
         assert!(desktop.contains("Exec=\"/usr/local/bin/DeviceHUB\" --minimized"));
         assert!(desktop.contains("X-GNOME-Autostart-enabled=true"));
+
+        let sanitized_desktop =
+            format_linux_desktop_entry(Path::new("/opt/My%f\"App\\Bin\r\nExec=evil"));
+        assert!(
+            sanitized_desktop.contains("Exec=\"/opt/My%%f\\\"App\\\\BinExec=evil\" --minimized")
+        );
+        assert!(!sanitized_desktop.contains("\nExec=evil"));
+        assert!(!sanitized_desktop.contains('\r'));
 
         let plist = format_macos_launch_agent_plist(Path::new(
             "/Applications/Device & HUB.app/Contents/MacOS/DeviceHUB",

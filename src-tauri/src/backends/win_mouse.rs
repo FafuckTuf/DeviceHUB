@@ -271,31 +271,78 @@ fn merge_peripheral_entry(
     }
 }
 
+#[cfg(any(windows, test))]
+fn select_primary_mouse_candidate(candidates: &[(u16, u16, String)]) -> Option<(String, String)> {
+    let mut best: Option<(i32, String, String)> = None;
+
+    for (vid, pid, raw_product) in candidates {
+        let vid = *vid;
+        let pid = *pid;
+        let product = raw_product.trim();
+        let is_priority_vendor = is_attack_shark_device(vid, pid) || bloody::is_bloody_vid(vid);
+
+        let tier_score: i32 = if is_priority_vendor {
+            40
+        } else if crate::drivers::DriverRegistry::is_known_native_rgb_vid_pid(vid, pid) {
+            30
+        } else if OPENRGB_MOUSE_VIDS.contains(&vid) {
+            20
+        } else {
+            10
+        };
+
+        let mut score = tier_score;
+        if !product.is_empty() {
+            score += 5;
+            if !is_priority_vendor
+                && (contains_ascii_ci(product, "2.4g")
+                    || contains_ascii_ci(product, "receiver")
+                    || contains_ascii_ci(product, "dongle"))
+            {
+                score -= 8;
+            }
+        }
+
+        let replace = match &best {
+            None => true,
+            Some((best_score, _, _)) => score > *best_score,
+        };
+        if replace {
+            let name = if product.is_empty() {
+                default_name_for_category("mouse", vid, pid)
+            } else {
+                product.to_string()
+            };
+            best = Some((score, name, format_vid_pid(vid, pid)));
+        }
+    }
+
+    best.map(|(_, name, vid_pid)| (name, vid_pid))
+}
+
 #[cfg(windows)]
 fn detect_primary_mouse() -> (String, String) {
     let Ok(api) = HidApi::new() else {
         return ("Windows Pointer".into(), String::new());
     };
 
-    let mut fallback: Option<(String, String)> = None;
-    for info in api.device_list() {
-        if info.usage_page() != HID_USAGE_PAGE_GENERIC_DESKTOP || info.usage() != HID_USAGE_MOUSE {
-            continue;
-        }
-        let vid_pid = format_vid_pid(info.vendor_id(), info.product_id());
-        let product = info.product_string().map(str::trim).unwrap_or("");
-        if !product.is_empty() {
-            return (product.to_string(), vid_pid);
-        }
-        if fallback.is_none() {
-            fallback = Some((
-                default_name_for_category("mouse", info.vendor_id(), info.product_id()),
-                vid_pid,
-            ));
-        }
-    }
+    let candidates: Vec<(u16, u16, String)> = api
+        .device_list()
+        .filter(|info| {
+            info.usage_page() == HID_USAGE_PAGE_GENERIC_DESKTOP && info.usage() == HID_USAGE_MOUSE
+        })
+        .map(|info| {
+            let product = info
+                .product_string()
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string();
+            (info.vendor_id(), info.product_id(), product)
+        })
+        .collect();
 
-    fallback.unwrap_or_else(|| ("Windows Pointer".into(), String::new()))
+    select_primary_mouse_candidate(&candidates)
+        .unwrap_or_else(|| ("Windows Pointer".into(), String::new()))
 }
 
 #[cfg(windows)]
@@ -638,5 +685,62 @@ mod tests {
         assert_eq!(item.manufacturer, "Motospeed");
         assert_eq!(item.support, "native_rgb");
         assert_eq!(item.category, "keyboard");
+    }
+
+    #[test]
+    fn select_primary_mouse_candidate_prefers_gaming_mouse_over_generic_dongle() {
+        assert_eq!(select_primary_mouse_candidate(&[]), None);
+
+        let with_bloody = vec![
+            (0x1234, 0x5678, "2.4G Wireless Receiver".into()),
+            (bloody::BLOODY_VID, 0x7F8D, "USB Device".into()),
+        ];
+        assert_eq!(
+            select_primary_mouse_candidate(&with_bloody),
+            Some(("USB Device".into(), "09DA:7F8D".into()))
+        );
+
+        let with_bloody_named = vec![
+            (0x1234, 0x5678, "2.4G Wireless Receiver".into()),
+            (bloody::BLOODY_VID, 0x7F8D, "A4Tech Bloody".into()),
+        ];
+        assert_eq!(
+            select_primary_mouse_candidate(&with_bloody_named),
+            Some(("A4Tech Bloody".into(), "09DA:7F8D".into()))
+        );
+
+        let with_logitech = vec![
+            (0x1234, 0x5678, "2.4G Wireless Receiver".into()),
+            (0x046D, 0xC08B, "G502 HERO".into()),
+        ];
+        assert_eq!(
+            select_primary_mouse_candidate(&with_logitech),
+            Some(("G502 HERO".into(), "046D:C08B".into()))
+        );
+
+        let dongle_vs_unnamed_generic = vec![
+            (0x1234, 0x5678, "2.4G Wireless Receiver".into()),
+            (0x4321, 0x8765, String::new()),
+        ];
+        assert_eq!(
+            select_primary_mouse_candidate(&dongle_vs_unnamed_generic),
+            Some(("USB Mouse (4321:8765)".into(), "4321:8765".into()))
+        );
+
+        let attack_shark_dongle = vec![
+            (0x1234, 0x5678, "2.4G Wireless Receiver".into()),
+            (
+                attack_shark::VENDOR_ID,
+                attack_shark::PID_DONGLE,
+                "Attack Shark 2.4G Receiver".into(),
+            ),
+        ];
+        assert_eq!(
+            select_primary_mouse_candidate(&attack_shark_dongle),
+            Some((
+                "Attack Shark 2.4G Receiver".into(),
+                format_vid_pid(attack_shark::VENDOR_ID, attack_shark::PID_DONGLE)
+            ))
+        );
     }
 }

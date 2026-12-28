@@ -895,10 +895,6 @@ function setActiveTab(target, options = {}) {
     return;
   }
 
-  if (nextSub !== "tester") {
-    clearKbTesterPressed();
-  }
-
   syncGamepadStream();
   syncInputTesterStream();
 
@@ -915,7 +911,9 @@ function setActiveTab(target, options = {}) {
     }
     if (tasks.length) Promise.allSettled(tasks);
   } else if (target === "bloody") {
-    loadBloodyStatus();
+    const tasks = [loadBloodyStatus()];
+    if (!state.winMouseLoadedOnce) tasks.push(loadWindowsMouseSettings());
+    Promise.allSettled(tasks);
   } else if (target === "audio") {
     Promise.allSettled([
       loadAudioDevices(),
@@ -1348,15 +1346,39 @@ $("btnWinMouseApply").addEventListener("click", async () => {
   }
 });
 
-// --- Mouse Tile Sync (Always available for ANY mouse brand) ---
+// --- Mouse Tile Sync (Hides duplicate generic tile when only A4Tech Bloody is connected) ---
 function syncMouseTileUI() {
   const tile = $("tileMouse");
   const nameEl = $("lblMouseTileName");
   const subEl = $("lblMouseTileSub");
   const dot = $("dotMouse");
   const asConnected = Boolean(state.presence.mouse_connected);
+  const bloodyConnected = Boolean(state.presence.bloody_connected);
+  const bloodyOnly = bloodyConnected && !asConnected;
+
+  const winMouseCard = $("cardWinMouse");
+  const mouseMount = $("mouseWinMouseMount");
+  const bloodyMount = $("bloodyWinMouseMount");
+
+  if (bloodyOnly) {
+    if (tile) tile.classList.add("hidden");
+    if (winMouseCard && bloodyMount && winMouseCard.parentElement !== bloodyMount) {
+      bloodyMount.appendChild(winMouseCard);
+    }
+    if (bloodyMount) bloodyMount.classList.remove("hidden");
+    if (mouseMount) mouseMount.classList.add("hidden");
+    if (state.activeTab === "mouse") {
+      setActiveTab("bloody");
+    }
+    return;
+  }
 
   if (tile) tile.classList.remove("hidden");
+  if (winMouseCard && mouseMount && winMouseCard.parentElement !== mouseMount) {
+    mouseMount.appendChild(winMouseCard);
+  }
+  if (mouseMount) mouseMount.classList.remove("hidden");
+  if (bloodyMount) bloodyMount.classList.add("hidden");
 
   $("mouseHeaderAttackShark").classList.toggle("hidden", !asConnected);
   $("mouseHeaderUniversal").classList.toggle("hidden", asConnected);
@@ -4218,7 +4240,7 @@ function syncPresenceUI(presence) {
   syncGamepadVisibility();
   syncGamepadTileUI();
 
-  // Mouse tile stays ALWAYS visible (Attack Shark or Universal Windows Native)
+  // Hide duplicate generic mouse tile when only A4Tech Bloody is connected
   syncMouseTileUI();
 
   $("dotMotospeed").classList.toggle("online", motoOn);
@@ -5615,7 +5637,7 @@ function handleVisibilityChange(visible) {
   } else {
     stopPresencePolling();
   }
-  if (nextSub !== "tester") {
+  if (!visible || state.activeTab !== "hub" || state.activeHubSub !== "tester") {
     clearKbTesterPressed();
   }
 

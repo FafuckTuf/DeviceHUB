@@ -940,7 +940,8 @@
           </div>
         </div>
 
-        <!-- UNIVERSAL WINDOWS POINTER CARD (ALWAYS VISIBLE FOR ANY MOUSE) -->
+        <!-- UNIVERSAL WINDOWS POINTER CARD (MOVED TO #bloodyWinMouseMount WHEN BLOODY-ONLY) -->
+        <div id="mouseWinMouseMount">
         <div class="fusion-panel win-mouse-card" id="cardWinMouse">
           <div class="mini-head wrap-head">
             <span class="panel-title no-margin" data-i18n="win_mouse_title">WINDOWS POINTER &amp; ACCELERATION (UNIVERSAL — ANY MOUSE)</span>
@@ -1005,6 +1006,7 @@
           </div>
 
           <button type="button" class="f-btn primary full" id="btnWinMouseApply" data-i18n="win_mouse_apply_btn">APPLY POINTER SETTINGS</button>
+        </div>
         </div>
 
         <!-- ATTACK SHARK X11 ONLY CARDS (COLLAPSED WHEN NOT CONNECTED) -->
@@ -1136,6 +1138,8 @@
           </div>
           <p class="muted-text" data-i18n="bloody_note">Supports all wired and wireless A4Tech Bloody mice (VID 0x09DA: A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S, etc.) natively over USB HID without Bloody 7 software.</p>
         </div>
+
+        <div id="bloodyWinMouseMount" class="hidden"></div>
       </section>
 
       <!-- TAB 3: HEADSET & AUDIO -->

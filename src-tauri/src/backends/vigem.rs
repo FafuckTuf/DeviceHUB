@@ -1100,8 +1100,15 @@ extern "C" {
 #[cfg(target_os = "linux")]
 fn uinput_ioctl_int(fd: i32, request: u32, val: i32) -> Result<(), String> {
     // SAFETY: `fd` is an open `/dev/uinput` file descriptor and `UI_SET_*BIT` ioctls
-    // accept an integer event/key/axis code by value.
-    let rc = unsafe { ioctl(fd, std::ffi::c_ulong::from(request), val) };
+    // accept an integer event/key/axis code by value. Widening to `c_ulong` matches
+    // glibc/musl's variadic `va_arg(ap, unsigned long)` extraction width on LP64.
+    let rc = unsafe {
+        ioctl(
+            fd,
+            std::ffi::c_ulong::from(request),
+            std::ffi::c_ulong::from(val as u32),
+        )
+    };
     if rc < 0 {
         return Err(format!(
             "uinput ioctl 0x{request:08x}({val}) failed: {}",
@@ -1128,8 +1135,9 @@ fn uinput_ioctl_ptr<T>(fd: i32, request: u32, payload: &T) -> Result<(), String>
 #[cfg(target_os = "linux")]
 fn uinput_ioctl_none(fd: i32, request: u32) -> Result<(), String> {
     // SAFETY: `fd` is an open `/dev/uinput` file descriptor and `UI_DEV_CREATE` /
-    // `UI_DEV_DESTROY` take no additional arguments.
-    let rc = unsafe { ioctl(fd, std::ffi::c_ulong::from(request)) };
+    // `UI_DEV_DESTROY` ignore the third argument. Passing `0 as c_ulong` prevents
+    // `va_arg(ap, void *)` UB in glibc/musl when the variadic wrapper reads a 3rd arg.
+    let rc = unsafe { ioctl(fd, std::ffi::c_ulong::from(request), 0 as std::ffi::c_ulong) };
     if rc < 0 {
         return Err(format!(
             "uinput ioctl 0x{request:08x} failed: {}",
