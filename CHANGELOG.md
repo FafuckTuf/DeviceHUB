@@ -5,6 +5,16 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-28
+
+### Fixed
+- Eliminated `ReferenceError: nextSub is not defined` in `ui/app.js` (`setActiveTab` / `handleVisibilityChange`) that interrupted tab switching and kept background Raw Input capture active on hide.
+- Fixed duplicate/phantom `2.4G` mouse tile alongside `A4Tech Bloody`: ranked real gaming mice above generic `2.4G` wireless receivers in `win_mouse::select_primary_mouse_candidate` and automatically consolidated Universal Windows Pointer controls inside the Bloody tab when Bloody is connected without Attack Shark.
+- Fixed Linux `/dev/uinput` variadic `ioctl` 3rd-argument width (`c_ulong`) in `vigem.rs`.
+
+### Security
+- Added defense-in-depth `device_id` validation against leading `-` and ASCII control characters in `audio.rs` and XDG `%`/newline escaping in `system::format_linux_desktop_entry` (**249** unit tests total).
+
 ## [1.1.0] - 2026-12-28
 
 ### Added

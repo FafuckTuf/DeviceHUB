@@ -2,7 +2,7 @@
 
 > Полный технический справочник для AI-агентов, coding-харнесов и разработчиков.
 > Точки автоподхвата харнесами: [AGENTS.md](./AGENTS.md) и [CLAUDE.md](./CLAUDE.md) (оба автоматически подключают этот файл).
-> Актуально для **DeviceHUB v1.1.0** (Windows + Full Linux + macOS Stage 1 + аудит OCR, ранее **ASUSlightHub**).
+> Актуально для **DeviceHUB v1.1.1** (Windows + Full Linux + macOS Stage 1 + аудит OCR, ранее **ASUSlightHub**).
 
 ---
 
@@ -11,7 +11,7 @@
 | Параметр | Значение |
 |---|---|
 | Название / crate | `DeviceHUB` (`device-hub`, bin `DeviceHUB`, lib `device_hub_lib`) |
-| Версия | `1.1.0` (единственный источник: `src-tauri/Cargo.toml`) |
+| Версия | `1.1.1` (единственный источник: `src-tauri/Cargo.toml`) |
 | Платформа | **Windows** (полная Win32/COM/ACPI/ViGEmBus), **Linux** (sysfs/PipeWire/PulseAudio/ddcutil/`/dev/uinput`/AppImage/deb + `docs/99-devicehub.rules`), **macOS** (Apple Silicon Stage 1 preview: USB HID, OpenRGB, Core/osascript audio, LaunchAgent) |
 | Стек | Rust (`edition = "2021"`, `rust-version = "1.88"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера для десктоп-UI) |
 | Лицензия | `GPL-3.0-only` |
@@ -20,7 +20,7 @@
 | Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — ~**4.5 MB** |
 | Release profile | `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` |
 | IPC-команды | **73** `#[tauri::command]` эндпоинта |
-| Покрытие тестами | **247** Rust unit-тестов (`cargo test --locked`: **245** lib + **2** bin в `src/main.rs`), 0 failures |
+| Покрытие тестами | **249** Rust unit-тестов (`cargo test --locked`: **247** lib + **2** bin в `src/main.rs`), 0 failures |
 | Static analysis | 0 предупреждений Clippy под `-D warnings -W clippy::undocumented_unsafe_blocks` (Windows, Linux, macOS) |
 | Локализация | 3 языка (`uk`, `ru`, `en`), по **756** ключей в `ui/i18n/{uk,ru,en}.json` (0 diff, 0 Cyrillic в `en.json` и `app.js`, 0 неиспользуемых ключей) |
 | Гигиена UI | **0** `innerHTML` в `ui/app.js`, **0** `var`, **0** `transition: all` в `ui/styles.css` |
@@ -265,7 +265,7 @@ cargo build --release --locked
 node --check ui/app.js
 ```
 
-### Точное распределение 247 unit-тестов (245 lib + 2 bin, вкл. 24 кросс-платформенных Linux/macOS теста)
+### Точное распределение 249 unit-тестов (247 lib + 2 bin, вкл. 24 кросс-платформенных Linux/macOS теста)
 
 | Модуль | Кол-во | Что проверяют |
 |---|---:|---|
@@ -287,9 +287,9 @@ node --check ui/app.js
 | `backends/telemetry.rs` | 6 | `compute_cpu_percent`, `bytes_to_gb_tenths`, `TelemetryReader`, доверенные пути `nvml_candidate_paths`. |
 | `drivers/hyperx.rs` | 6 | 7 PID, guard IF/UsagePage, golden Haste/FPS Pro/Surge. |
 | `drivers/redragon.rs` | 6 | 12 PID, guard `(IF 2, 0xFFA0)`, golden profile/apply/color/mode. |
-| `backends/audio.rs` | 5 | Детект гарнитуры, приоритет, `friendly_app_name_from_exe` (вкл. multi-byte UTF-8), `pick_next_output_device`. |
+| `backends/audio.rs` | 6 | Детект гарнитуры, приоритет, `friendly_app_name_from_exe` (вкл. multi-byte UTF-8), `pick_next_output_device`, валидация `device_id` (`-`/control chars). |
 | `backends/bloody.rs` | 5 | Golden read/write `0x07`, clamp, модели, строгий `parse_brightness_response`. |
-| `backends/win_mouse.rs` | 5 | Clamp Win32 настроек, `updated_mouse_params`, классификация уровней, дедупликация `(vid, pid)`. |
+| `backends/win_mouse.rs` | 6 | Clamp Win32 настроек, `updated_mouse_params`, классификация уровней, дедупликация `(vid, pid)`, `select_primary_mouse_candidate`. |
 | `game_profiles.rs` | 5 | `normalize_exe_name`, `sanitize_game_profile_rule`, `match_game_profile`, serde defaults. |
 | `backends/battery.rs` | 4 | Очистка `Hands-Free*`, скоринг, `select_best_headset_battery`, `should_accept_bt_battery_device`. |
 | `drivers/steelseries.rs` | 4 | Rival 3 `0x1824`/`0x184C` на `IF 3`, golden color/effect, speed mapping. |
@@ -299,9 +299,9 @@ node --check ui/app.js
 | `battery_history.rs` | 2 | Кольцевой буфер 12h истории и ETA. |
 | `logging.rs` | 2 | Ротация > 1 MB при старте и в рантайме. |
 | `taskbar_widget.rs` | 2 | Форматирование ETA (EN/RU/UA), `build_extra_chips` (MIC OFF, CPU/RAM, GPU Temp). |
-| **Lib итого (вкл. Linux/macOS тесты)** | **245** | |
+| **Lib итого (вкл. Linux/macOS тесты)** | **247** | |
 | `src/main.rs` (bin) | **2** | `parse_wait_pid_extracts_valid_other_pid`, `parse_wait_pid_ignores_zero_self_and_invalid_values`. |
-| **Всего** | **247** | **0 failures** |
+| **Всего** | **249** | **0 failures** |
 
 ---
 

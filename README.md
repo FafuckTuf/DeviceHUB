@@ -12,11 +12,11 @@
 ### Why I built this
 If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is huge, eats RAM, and runs a dozen background services just to change your keyboard color. Lightweight alternatives like G-Helper are great for performance, but their RGB controls are super basic and inconvenient if you like tweaking your setup.
 
-**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem. It is a fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2** that compiles into a single **~4.5 MB `.exe`** (with **247 Rust unit tests**, **73 Tauri IPC commands**, and **756 localization keys** across EN / UA / RU), sits at **0% CPU when idle in the tray**, and replaces the day-to-day bloat of Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray, and MyASUS charge limits.
+**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem. It is a fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2** that compiles into a single **~4.5 MB `.exe`** (with **249 Rust unit tests**, **73 Tauri IPC commands**, and **756 localization keys** across EN / UA / RU), sits at **0% CPU when idle in the tray**, and replaces the day-to-day bloat of Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray, and MyASUS charge limits.
 
 ---
 
-### What it can do right now (v1.1.0)
+### What it can do right now (v1.1.1)
 
 #### 1. Motherboard RGB View, ASUS TUF (`\\.\ATKACPI`), Motospeed / EVision & Screen Sync
 - **Native Motherboard Detection & Interactive ATX SVG**: reads `BaseBoardManufacturer` & `BaseBoardProduct` natively from `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (filtering OEM placeholders and normalizing vendors like ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). The main stage displays a portrait ATX (`380×440`, 244×305 mm proportions) interactive RGB Motherboard SVG (`#mbSvg` — Rear I/O shroud, VRM heatsinks, CPU socket, 4 vertical DDR5 RGB RAM slots, M.2 NVMe shield with live detected model silkscreen, reinforced PCIe x16, audio isolation trace, chipset RGB emblem, and 5V ARGB header) by default whenever recognized. On ASUS TUF laptops with `\\.\ATKACPI`, a compact `Motherboard | Keyboard` toggle lets you flip between both views; on desktop PCs without TUF ACPI, the laptop keyboard is never shown.
@@ -75,7 +75,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 | Device / Subsystem | Status | Notes |
 | --- | --- | --- |
-| Per-Game Auto-Profiles & Honest Game Mode (`game_profiles.rs`, `game_mode.rs`) | Verified by unit tests; Win32 native | Event-driven `SetWinEventHook` watcher, `powrprof.dll` power plans, Sticky/Filter Keys toggle (**73** Tauri IPC commands total, **247** unit tests) |
+| Per-Game Auto-Profiles & Honest Game Mode (`game_profiles.rs`, `game_mode.rs`) | Verified by unit tests; Win32 native | Event-driven `SetWinEventHook` watcher, `powrprof.dll` power plans, Sticky/Filter Keys toggle (**73** Tauri IPC commands total, **249** unit tests) |
 | External Monitor DDC/CI (`monitor.rs`) | Verified by unit tests; Win32 native | `dxva2.dll` brightness (`VCP 0x10`) & contrast (`VCP 0x12`), zero extra crates |
 | Raw Input Tester (`input_tester.rs`) | Verified by unit tests; Win32 native | `WM_INPUT` 8000 Hz mouse polling, double-click (<80 ms), ANSI NKRO & chatter (<35 ms); zero keyboard hooks |
 | Telemetry Overlay (`telemetry.rs`, `taskbar_widget.rs`) | Verified by unit tests; Win32 native | Dynamic `nvml.dll` GPU °C (opt-in, zero kernel drivers) + CPU/RAM % standalone draggable overlay |
@@ -126,11 +126,11 @@ The project is actively evolving! Planned future updates include:
 ### Зачем вообще была сделана эта программа
 Если у тебя ноутбук **ASUS TUF**, ты наверняка знаешь эту боль: родной Armoury Crate весит гигабайты, отжирает оперативку и держит в фоне кучу служб просто ради того, чтобы поменять цвет клавиатуры. Лёгкие утилиты вроде G-Helper отличные, но настраивать там подсветку неудобно — маленькие списки, мало гибкости, а периферию (мышку, наушники) приходится крутить вообще в отдельных программах.
 
-**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая и удобная замена всему этому зоопарку, в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.5 МБ** (**247 unit-тестов**, **73 IPC-команды**, **756 ключей локализации** на EN / UA / RU), в трее держит **0% CPU в простое** и заменяет повседневные функции Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray и лимит заряда из MyASUS.
+**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая и удобная замена всему этому зоопарку, в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.5 МБ** (**249 unit-тестов**, **73 IPC-команды**, **756 ключей локализации** на EN / UA / RU), в трее держит **0% CPU в простое** и заменяет повседневные функции Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray и лимит заряда из MyASUS.
 
 ---
 
-### Что уже умеет программа (v1.1.0)
+### Что уже умеет программа (v1.1.1)
 
 #### 1. Материнская плата (ATX SVG), ASUS TUF (`\\.\ATKACPI`), Motospeed / EVision и Screen Sync
 - **Нативное определение материнской платы и интерактивная ATX-схема**: программа читает `BaseBoardManufacturer` и `BaseBoardProduct` напрямую из `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (фильтруя заглушки OEM и нормализуя бренды вроде ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). На главном экране по умолчанию отображается портретная ATX (`380×440`, пропорции 244×305 мм) интерактивная RGB-схема платы (`#mbSvg` — кожух Rear I/O, радиаторы VRM, сокет CPU, 4 вертикальных слота DDR5 RGB RAM, радиатор M.2 NVMe с названием обнаруженной модели, усиленный PCIe x16, аудиотракт, RGB-эмблема чипсета и коннектор 5V ARGB). На ноутбуках ASUS TUF с `\\.\ATKACPI` доступен компактный переключатель `Motherboard | Keyboard`; на настольных ПК без TUF ACPI клавиатура ноутбука не показывается.
@@ -189,7 +189,7 @@ The project is actively evolving! Planned future updates include:
 
 | Устройство / подсистема | Статус | Примечание |
 | --- | --- | --- |
-| Автопрофили для игр и Game Mode (`game_profiles.rs`, `game_mode.rs`) | Проверено тестами; нативный Win32 | Событийный `SetWinEventHook`, схемы питания `powrprof.dll`, Sticky/Filter Keys (всего **73** команды Tauri IPC, **247** unit-тестов) |
+| Автопрофили для игр и Game Mode (`game_profiles.rs`, `game_mode.rs`) | Проверено тестами; нативный Win32 | Событийный `SetWinEventHook`, схемы питания `powrprof.dll`, Sticky/Filter Keys (всего **73** команды Tauri IPC, **249** unit-тестов) |
 | Внешние мониторы DDC/CI (`monitor.rs`) | Проверено тестами; нативный Win32 | `dxva2.dll` яркость (`VCP 0x10`) и контрастность (`VCP 0x12`), без лишних зависимостей |
 | Raw Input тестер (`input_tester.rs`) | Проверено тестами; нативный Win32 | `WM_INPUT` 8000 Гц, дабл-клик (<80 мс), ANSI NKRO и дребезг (<35 мс); ноль клавиатурных хуков |
 | Оверлей телеметрии (`telemetry.rs`, `taskbar_widget.rs`) | Проверено тестами; нативный Win32 | Динамическая `nvml.dll` (GPU °C без драйверов ядра) + CPU/RAM %, независимая позиция |
