@@ -1920,8 +1920,22 @@ mod tests {
     fn system_binary_paths_are_absolute_and_under_system_root() {
         let ps = windows_powershell_path();
         let ex = windows_explorer_path();
-        assert!(ps.is_absolute(), "powershell path must be absolute: {ps:?}");
-        assert!(ex.is_absolute(), "explorer path must be absolute: {ex:?}");
+        #[cfg(windows)]
+        {
+            assert!(ps.is_absolute(), "powershell path must be absolute: {ps:?}");
+            assert!(ex.is_absolute(), "explorer path must be absolute: {ex:?}");
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(
+                ps.to_string_lossy().starts_with("C:\\"),
+                "fallback Windows powershell path must be rooted: {ps:?}"
+            );
+            assert!(
+                ex.to_string_lossy().starts_with("C:\\"),
+                "fallback Windows explorer path must be rooted: {ex:?}"
+            );
+        }
         assert!(ps.ends_with(
             Path::new("System32")
                 .join("WindowsPowerShell")

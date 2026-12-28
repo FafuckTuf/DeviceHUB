@@ -119,7 +119,7 @@ jobs:
 
   build-macos:
     name: Release macOS (dmg, Apple Silicon)
-    runs-on: macos-14
+    runs-on: macos-latest
     permissions:
       contents: write
 
