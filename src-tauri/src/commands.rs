@@ -1073,9 +1073,29 @@ pub struct BatterySummary {
     pub mouse: MouseBatteryInfo,
 }
 
+fn current_platform() -> &'static str {
+    #[cfg(windows)]
+    {
+        "windows"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "linux"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macos"
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        "other"
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct HardwareOverview {
     pub app_version: String,
+    pub platform: String,
     pub system_model: DeviceModelInfo,
     pub motherboard: MotherboardInfo,
     pub autostart_enabled: bool,
@@ -1309,6 +1329,7 @@ pub async fn get_overview(state: State<'_, AppState>) -> Result<HardwareOverview
     let mouse_connected = batt.mouse.connected;
     Ok(HardwareOverview {
         app_version: APP_VERSION.into(),
+        platform: current_platform().into(),
         system_model,
         motherboard,
         autostart_enabled,
@@ -1361,7 +1382,7 @@ pub async fn get_presence(state: State<'_, AppState>) -> Result<DevicePresence, 
     .map_err(|e| e.to_string())
 }
 
-/// Opens the application logs folder in Windows Explorer.
+/// Opens the application logs folder in the system file manager.
 #[tauri::command]
 pub async fn open_logs_folder() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1375,7 +1396,21 @@ pub async fn open_logs_folder() -> Result<(), String> {
                 .spawn()
                 .map_err(|e| format!("Failed to open logs folder: {e}"))?;
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(&dir)
+                .spawn()
+                .map_err(|e| format!("Failed to open logs folder: {e}"))?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(&dir)
+                .spawn()
+                .map_err(|e| format!("Failed to open logs folder: {e}"))?;
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         {
             let _ = dir;
         }

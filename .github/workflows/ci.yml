@@ -6,8 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  windows-build-and-test:
+  windows:
+    name: Windows (fmt, test, clippy, JS)
     runs-on: windows-latest
     defaults:
       run:
@@ -24,6 +28,11 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -38,10 +47,83 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks
 
-      - name: Build release binary
-        run: cargo build --release --locked
+      - name: Check UI JavaScript syntax
+        working-directory: .
+        run: node --check ui/app.js
+
+  linux:
+    name: Linux (test, clippy)
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: src-tauri
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Tauri v2 and hidapi system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libudev-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libxdo-dev
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks
+
+  macos:
+    name: macOS (test, clippy)
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: src-tauri
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks
 
   security-audit:
+    name: Security audit (RustSec)
     runs-on: ubuntu-latest
     continue-on-error: false
     permissions:

@@ -277,6 +277,37 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     populateGameRuleAudioOutputs();
     updateSidebarHotkeysUI();
   }
+  applyPlatformUI();
+}
+
+function applyPlatformUI() {
+  const platform = state.platform || "windows";
+  document.body.dataset.platform = platform;
+
+  const isMac = platform === "macos";
+  const isLinux = platform === "linux";
+  const isNonWin = isMac || isLinux;
+
+  const toggleHidden = (id, hide) => {
+    const el = $(id);
+    if (el) el.classList.toggle("hidden", Boolean(hide));
+  };
+
+  toggleHidden("powerStatesCard", isMac && !state.presence?.tuf_connected);
+  renderAsusChargeLimitUI();
+
+  toggleHidden("prefTaskbarStripRow", isNonWin);
+  toggleHidden("prefTaskbarStripBgRow", isNonWin);
+  toggleHidden("prefTaskbarStripBtRow", isNonWin);
+  toggleHidden("prefTaskbarStripLaptopRow", isNonWin);
+  toggleHidden("prefTaskbarStripMicMuteRow", isNonWin);
+  toggleHidden("telemetryOverlaySection", isNonWin);
+  toggleHidden("prefShowWidgetRow", isMac);
+  toggleHidden("stickyKeysRow", isNonWin);
+
+  toggleHidden("gpEmulationCard", isMac);
+  toggleHidden("gpEmulationGroup", isMac);
+  renderGamepadEmulationUI();
 }
 
 function applyTheme(theme) {
@@ -284,6 +315,7 @@ function applyTheme(theme) {
 }
 
 const state = {
+  platform: "windows",
   kb: {
     color: { r: 255, g: 100, b: 0 },
     color2: { r: 0, g: 229, b: 255 },
@@ -2008,11 +2040,40 @@ function renderGamepadEmulationUI() {
   const target = state.gamepad.emulation_target || state.gamepad.config.emulation_target || "off";
   setActiveInGroup("gpEmulationGroup", target);
 
+  const platform = state.platform || "windows";
   const vigemInstalled = Boolean(state.gamepad.vigem_installed);
   const banner = $("gpVigemBanner");
   const readyPill = $("gpVigemReadyPill");
-  if (banner) banner.classList.toggle("hidden", vigemInstalled);
-  if (readyPill) readyPill.classList.toggle("hidden", !vigemInstalled);
+  const bannerPill = $("gpVigemBannerPill");
+  const bannerTitle = $("gpVigemBannerTitle");
+  const bannerDesc = $("gpVigemBannerDesc");
+  const downloadBtn = $("btnGpDownloadVigem");
+
+  if (platform === "macos") {
+    if (banner) banner.classList.add("hidden");
+    if (readyPill) readyPill.classList.add("hidden");
+    if (downloadBtn) downloadBtn.classList.add("hidden");
+  } else if (platform === "linux") {
+    if (readyPill) {
+      readyPill.textContent = t("gp_uinput_ready");
+      readyPill.classList.toggle("hidden", !vigemInstalled);
+    }
+    if (bannerPill) bannerPill.textContent = t("gp_uinput_pill");
+    if (bannerTitle) bannerTitle.textContent = t("gp_uinput_title");
+    if (bannerDesc) bannerDesc.textContent = t("gp_uinput_hint");
+    if (downloadBtn) downloadBtn.classList.add("hidden");
+    if (banner) banner.classList.toggle("hidden", vigemInstalled);
+  } else {
+    if (readyPill) {
+      readyPill.textContent = t("gp_vigem_ready");
+      readyPill.classList.toggle("hidden", !vigemInstalled);
+    }
+    if (bannerPill) bannerPill.textContent = "ViGEmBus";
+    if (bannerTitle) bannerTitle.textContent = t("gp_vigem_title");
+    if (bannerDesc) bannerDesc.textContent = t("gp_vigem_desc");
+    if (downloadBtn) downloadBtn.classList.remove("hidden");
+    if (banner) banner.classList.toggle("hidden", vigemInstalled);
+  }
 
   const pill = $("gpEmuStatusPill");
   const errEl = $("gpEmuError");
@@ -4103,6 +4164,10 @@ function syncPresenceUI(presence) {
 
   renderMainStageVisual();
   renderAsusChargeLimitUI();
+  if (state.platform === "macos") {
+    const pwrCard = $("powerStatesCard");
+    if (pwrCard) pwrCard.classList.toggle("hidden", !tufOn);
+  }
   syncGamepadVisibility();
   syncGamepadTileUI();
 
@@ -4394,7 +4459,9 @@ $("settingPreferredHeadset").addEventListener("change", () => savePrefs({ headse
 function renderAsusChargeLimitUI() {
   const card = $("asusChargeLimitCard");
   if (!card) return;
-  const show = Boolean(state.presence?.tuf_connected && state.motherboard?.is_laptop);
+  const show =
+    state.platform !== "macos" &&
+    Boolean(state.presence?.tuf_connected && state.motherboard?.is_laptop);
   card.classList.toggle("hidden", !show);
   if (!show) return;
 
@@ -5480,6 +5547,8 @@ async function init() {
     }
     const overview = overviewRes.value;
 
+    state.platform = overview.platform || "windows";
+    document.body.dataset.platform = state.platform;
     state.config = overview.config;
     state.hideDisconnected = overview.config.hide_disconnected ?? true;
     state.preferredHeadsetId =
@@ -5593,6 +5662,7 @@ async function init() {
 
     renderSystemModel(state.systemModel);
     syncPresenceUI(state.presence);
+    applyPlatformUI();
     updateAccentUI();
     updateMotospeedLabels();
     renderPresets();
@@ -5698,8 +5768,13 @@ async function init() {
     listen("preferences-updated", async () => {
       try {
         const freshOverview = await invoke("get_overview");
+        if (freshOverview?.platform) {
+          state.platform = freshOverview.platform;
+          document.body.dataset.platform = state.platform;
+        }
         if (freshOverview?.hotkey_status) state.hotkeyStatus = freshOverview.hotkey_status;
         if (freshOverview?.config) await applyLoadedConfigToUI(freshOverview.config);
+        applyPlatformUI();
       } catch (_) {}
     });
 

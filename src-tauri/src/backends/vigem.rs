@@ -83,9 +83,13 @@ pub const VIGEM_TARGET_XBOX360_WIRED: u32 = 0;
 /// Value `1` is intentionally skipped in the ViGEmBus ABI.
 pub const VIGEM_TARGET_DUALSHOCK4_WIRED: u32 = 2;
 
+#[cfg(any(windows, target_os = "linux"))]
 const XBOX360_VENDOR_ID: u16 = 0x045E;
+#[cfg(any(windows, target_os = "linux"))]
 const XBOX360_PRODUCT_ID: u16 = 0x028E;
+#[cfg(any(windows, target_os = "linux"))]
 const DS4_VENDOR_ID: u16 = 0x054C;
+#[cfg(any(windows, target_os = "linux"))]
 const DS4_PRODUCT_ID: u16 = 0x05C4;
 
 // XUSB button bitmasks.
@@ -650,7 +654,16 @@ pub fn is_vigem_installed() -> bool {
 }
 
 /// Returns `true` if a present Nefarius ViGEmBus device interface is detected.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn is_vigem_installed() -> bool {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/uinput")
+        .is_ok()
+}
+
+/// Returns `true` if a present Nefarius ViGEmBus device interface is detected.
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn is_vigem_installed() -> bool {
     false
 }
@@ -842,16 +855,509 @@ impl Drop for VirtualGamepad {
     }
 }
 
-/// Non-Windows stub for [`VirtualGamepad`].
-#[cfg(not(windows))]
+#[cfg(any(target_os = "linux", test))]
+mod uinput_proto {
+    use super::{axis_to_ds4_u8, unit_to_i16, unit_to_u8, ViGEmTargetKind};
+    use crate::backends::gamepad::GamepadState;
+    use std::mem::size_of;
+
+    pub const UINPUT_MAX_NAME_SIZE: usize = 80;
+    pub const BUS_USB: u16 = 0x03;
+
+    pub const EV_SYN: u16 = 0x00;
+    pub const EV_KEY: u16 = 0x01;
+    pub const EV_ABS: u16 = 0x03;
+    pub const SYN_REPORT: u16 = 0;
+
+    pub const BTN_SOUTH: u16 = 0x130;
+    pub const BTN_EAST: u16 = 0x131;
+    pub const BTN_NORTH: u16 = 0x133;
+    pub const BTN_WEST: u16 = 0x134;
+    pub const BTN_TL: u16 = 0x136;
+    pub const BTN_TR: u16 = 0x137;
+    pub const BTN_TL2: u16 = 0x138;
+    pub const BTN_TR2: u16 = 0x139;
+    pub const BTN_SELECT: u16 = 0x13A;
+    pub const BTN_START: u16 = 0x13B;
+    pub const BTN_MODE: u16 = 0x13C;
+    pub const BTN_THUMBL: u16 = 0x13D;
+    pub const BTN_THUMBR: u16 = 0x13E;
+
+    pub const ABS_X: u16 = 0x00;
+    pub const ABS_Y: u16 = 0x01;
+    pub const ABS_Z: u16 = 0x02;
+    pub const ABS_RX: u16 = 0x03;
+    pub const ABS_RY: u16 = 0x04;
+    pub const ABS_RZ: u16 = 0x05;
+    pub const ABS_HAT0X: u16 = 0x10;
+    pub const ABS_HAT0Y: u16 = 0x11;
+
+    const IOC_NRSHIFT: u32 = 0;
+    const IOC_TYPESHIFT: u32 = 8;
+    const IOC_SIZESHIFT: u32 = 16;
+    const IOC_DIRSHIFT: u32 = 30;
+    const IOC_NONE: u32 = 0;
+    const IOC_WRITE: u32 = 1;
+
+    const fn ioc(dir: u32, ty: u8, nr: u8, size: usize) -> u32 {
+        (dir << IOC_DIRSHIFT)
+            | ((ty as u32) << IOC_TYPESHIFT)
+            | ((nr as u32) << IOC_NRSHIFT)
+            | ((size as u32) << IOC_SIZESHIFT)
+    }
+
+    const fn io(ty: u8, nr: u8) -> u32 {
+        ioc(IOC_NONE, ty, nr, 0)
+    }
+
+    const fn iow<T>(ty: u8, nr: u8) -> u32 {
+        ioc(IOC_WRITE, ty, nr, size_of::<T>())
+    }
+
+    pub const UI_DEV_CREATE: u32 = io(b'U', 1);
+    pub const UI_DEV_DESTROY: u32 = io(b'U', 2);
+    pub const UI_DEV_SETUP: u32 = iow::<UinputSetup>(b'U', 3);
+    pub const UI_ABS_SETUP: u32 = iow::<UinputAbsSetup>(b'U', 4);
+    pub const UI_SET_EVBIT: u32 = iow::<i32>(b'U', 100);
+    pub const UI_SET_KEYBIT: u32 = iow::<i32>(b'U', 101);
+    pub const UI_SET_ABSBIT: u32 = iow::<i32>(b'U', 103);
+
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct InputId {
+        pub bustype: u16,
+        pub vendor: u16,
+        pub product: u16,
+        pub version: u16,
+    }
+
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    pub struct UinputSetup {
+        pub id: InputId,
+        pub name: [u8; UINPUT_MAX_NAME_SIZE],
+        pub ff_effects_max: u32,
+    }
+
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct InputAbsInfo {
+        pub value: i32,
+        pub minimum: i32,
+        pub maximum: i32,
+        pub fuzz: i32,
+        pub flat: i32,
+        pub resolution: i32,
+    }
+
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct UinputAbsSetup {
+        pub code: u16,
+        pub absinfo: InputAbsInfo,
+    }
+
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    pub struct InputEvent {
+        pub tv_sec: isize,
+        pub tv_usec: isize,
+        pub event_type: u16,
+        pub code: u16,
+        pub value: i32,
+    }
+
+    impl InputEvent {
+        pub fn key(code: u16, pressed: bool) -> Self {
+            Self {
+                tv_sec: 0,
+                tv_usec: 0,
+                event_type: EV_KEY,
+                code,
+                value: i32::from(pressed),
+            }
+        }
+
+        pub fn abs(code: u16, value: i32) -> Self {
+            Self {
+                tv_sec: 0,
+                tv_usec: 0,
+                event_type: EV_ABS,
+                code,
+                value,
+            }
+        }
+
+        pub fn syn_report() -> Self {
+            Self {
+                tv_sec: 0,
+                tv_usec: 0,
+                event_type: EV_SYN,
+                code: SYN_REPORT,
+                value: 0,
+            }
+        }
+    }
+
+    pub fn build_uinput_setup(vendor: u16, product: u16, label: &str) -> UinputSetup {
+        let mut name = [0u8; UINPUT_MAX_NAME_SIZE];
+        let src = label.as_bytes();
+        let copy_len = src.len().min(UINPUT_MAX_NAME_SIZE - 1);
+        name[..copy_len].copy_from_slice(&src[..copy_len]);
+        UinputSetup {
+            id: InputId {
+                bustype: BUS_USB,
+                vendor,
+                product,
+                version: 0x0110,
+            },
+            name,
+            ff_effects_max: 0,
+        }
+    }
+
+    pub fn build_uinput_events(kind: ViGEmTargetKind, state: &GamepadState) -> Vec<InputEvent> {
+        let b = &state.buttons;
+        let a = &state.axes;
+        let hat_x = i32::from(b.dpad_right) - i32::from(b.dpad_left);
+        let hat_y = i32::from(b.dpad_down) - i32::from(b.dpad_up);
+
+        match kind {
+            ViGEmTargetKind::Xbox360 => vec![
+                InputEvent::key(BTN_SOUTH, b.a),
+                InputEvent::key(BTN_EAST, b.b),
+                InputEvent::key(BTN_NORTH, b.x),
+                InputEvent::key(BTN_WEST, b.y),
+                InputEvent::key(BTN_TL, b.lb),
+                InputEvent::key(BTN_TR, b.rb),
+                InputEvent::key(BTN_SELECT, b.back),
+                InputEvent::key(BTN_START, b.start),
+                InputEvent::key(BTN_MODE, b.guide),
+                InputEvent::key(BTN_THUMBL, b.l3),
+                InputEvent::key(BTN_THUMBR, b.r3),
+                InputEvent::abs(ABS_X, i32::from(unit_to_i16(a.lx))),
+                InputEvent::abs(ABS_Y, i32::from(unit_to_i16(-a.ly))),
+                InputEvent::abs(ABS_RX, i32::from(unit_to_i16(a.rx))),
+                InputEvent::abs(ABS_RY, i32::from(unit_to_i16(-a.ry))),
+                InputEvent::abs(ABS_Z, i32::from(unit_to_u8(a.lt))),
+                InputEvent::abs(ABS_RZ, i32::from(unit_to_u8(a.rt))),
+                InputEvent::abs(ABS_HAT0X, hat_x),
+                InputEvent::abs(ABS_HAT0Y, hat_y),
+                InputEvent::syn_report(),
+            ],
+            ViGEmTargetKind::DualShock4 => {
+                let lt = unit_to_u8(a.lt);
+                let rt = unit_to_u8(a.rt);
+                vec![
+                    InputEvent::key(BTN_SOUTH, b.a),
+                    InputEvent::key(BTN_EAST, b.b),
+                    InputEvent::key(BTN_WEST, b.x),
+                    InputEvent::key(BTN_NORTH, b.y),
+                    InputEvent::key(BTN_TL, b.lb),
+                    InputEvent::key(BTN_TR, b.rb),
+                    InputEvent::key(BTN_TL2, lt > 0),
+                    InputEvent::key(BTN_TR2, rt > 0),
+                    InputEvent::key(BTN_SELECT, b.back),
+                    InputEvent::key(BTN_START, b.start),
+                    InputEvent::key(BTN_MODE, b.guide),
+                    InputEvent::key(BTN_THUMBL, b.l3),
+                    InputEvent::key(BTN_THUMBR, b.r3),
+                    InputEvent::abs(ABS_X, i32::from(axis_to_ds4_u8(a.lx))),
+                    InputEvent::abs(ABS_Y, i32::from(axis_to_ds4_u8(-a.ly))),
+                    InputEvent::abs(ABS_RX, i32::from(axis_to_ds4_u8(a.rx))),
+                    InputEvent::abs(ABS_RY, i32::from(axis_to_ds4_u8(-a.ry))),
+                    InputEvent::abs(ABS_Z, i32::from(lt)),
+                    InputEvent::abs(ABS_RZ, i32::from(rt)),
+                    InputEvent::abs(ABS_HAT0X, hat_x),
+                    InputEvent::abs(ABS_HAT0Y, hat_y),
+                    InputEvent::syn_report(),
+                ]
+            }
+        }
+    }
+
+    pub fn encode_input_events(events: &[InputEvent]) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(std::mem::size_of_val(events));
+        for ev in events {
+            bytes.extend_from_slice(&ev.tv_sec.to_ne_bytes());
+            bytes.extend_from_slice(&ev.tv_usec.to_ne_bytes());
+            bytes.extend_from_slice(&ev.event_type.to_ne_bytes());
+            bytes.extend_from_slice(&ev.code.to_ne_bytes());
+            bytes.extend_from_slice(&ev.value.to_ne_bytes());
+        }
+        bytes
+    }
+}
+
+#[cfg(target_os = "linux")]
+extern "C" {
+    fn ioctl(fd: i32, request: std::ffi::c_ulong, ...) -> i32;
+}
+
+#[cfg(target_os = "linux")]
+fn uinput_ioctl_int(fd: i32, request: u32, val: i32) -> Result<(), String> {
+    // SAFETY: `fd` is an open `/dev/uinput` file descriptor and `UI_SET_*BIT` ioctls
+    // accept an integer event/key/axis code by value.
+    let rc = unsafe { ioctl(fd, std::ffi::c_ulong::from(request), val) };
+    if rc < 0 {
+        return Err(format!(
+            "uinput ioctl 0x{request:08x}({val}) failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn uinput_ioctl_ptr<T>(fd: i32, request: u32, payload: &T) -> Result<(), String> {
+    // SAFETY: `fd` is an open `/dev/uinput` file descriptor and `payload` is a valid,
+    // initialized `#[repr(C)]` kernel setup struct alive for the duration of the ioctl.
+    let rc = unsafe { ioctl(fd, std::ffi::c_ulong::from(request), payload as *const T) };
+    if rc < 0 {
+        return Err(format!(
+            "uinput ioctl 0x{request:08x} failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn uinput_ioctl_none(fd: i32, request: u32) -> Result<(), String> {
+    // SAFETY: `fd` is an open `/dev/uinput` file descriptor and `UI_DEV_CREATE` /
+    // `UI_DEV_DESTROY` take no additional arguments.
+    let rc = unsafe { ioctl(fd, std::ffi::c_ulong::from(request)) };
+    if rc < 0 {
+        return Err(format!(
+            "uinput ioctl 0x{request:08x} failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+/// Active virtual gamepad target backed by Linux `/dev/uinput`.
+///
+/// Destroys the virtual device and closes `/dev/uinput` automatically on [`Drop`].
+#[cfg(target_os = "linux")]
+pub struct VirtualGamepad {
+    file: std::fs::File,
+    kind: ViGEmTargetKind,
+}
+
+#[cfg(target_os = "linux")]
+impl VirtualGamepad {
+    /// Opens `/dev/uinput` and registers a virtual Xbox 360 or DualShock 4 controller.
+    pub fn connect(kind: ViGEmTargetKind) -> Result<Self, String> {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::io::AsRawFd;
+
+        const O_NONBLOCK_LINUX: i32 = 0o4000;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(O_NONBLOCK_LINUX)
+            .open("/dev/uinput")
+            .map_err(|e| format!("Failed to open /dev/uinput: {e}"))?;
+        let fd = file.as_raw_fd();
+
+        uinput_ioctl_int(
+            fd,
+            uinput_proto::UI_SET_EVBIT,
+            i32::from(uinput_proto::EV_SYN),
+        )?;
+        uinput_ioctl_int(
+            fd,
+            uinput_proto::UI_SET_EVBIT,
+            i32::from(uinput_proto::EV_KEY),
+        )?;
+        uinput_ioctl_int(
+            fd,
+            uinput_proto::UI_SET_EVBIT,
+            i32::from(uinput_proto::EV_ABS),
+        )?;
+
+        let (vendor, product, name, keys, abs_axes): (
+            u16,
+            u16,
+            &str,
+            &[u16],
+            &[(u16, uinput_proto::InputAbsInfo)],
+        ) = match kind {
+            ViGEmTargetKind::Xbox360 => {
+                let stick = uinput_proto::InputAbsInfo {
+                    value: 0,
+                    minimum: -32768,
+                    maximum: 32767,
+                    fuzz: 16,
+                    flat: 128,
+                    resolution: 0,
+                };
+                let trig = uinput_proto::InputAbsInfo {
+                    value: 0,
+                    minimum: 0,
+                    maximum: 255,
+                    fuzz: 0,
+                    flat: 0,
+                    resolution: 0,
+                };
+                let hat = uinput_proto::InputAbsInfo {
+                    value: 0,
+                    minimum: -1,
+                    maximum: 1,
+                    fuzz: 0,
+                    flat: 0,
+                    resolution: 0,
+                };
+                (
+                    XBOX360_VENDOR_ID,
+                    XBOX360_PRODUCT_ID,
+                    "DeviceHUB Virtual Xbox 360",
+                    &[
+                        uinput_proto::BTN_SOUTH,
+                        uinput_proto::BTN_EAST,
+                        uinput_proto::BTN_NORTH,
+                        uinput_proto::BTN_WEST,
+                        uinput_proto::BTN_TL,
+                        uinput_proto::BTN_TR,
+                        uinput_proto::BTN_SELECT,
+                        uinput_proto::BTN_START,
+                        uinput_proto::BTN_MODE,
+                        uinput_proto::BTN_THUMBL,
+                        uinput_proto::BTN_THUMBR,
+                    ],
+                    &[
+                        (uinput_proto::ABS_X, stick),
+                        (uinput_proto::ABS_Y, stick),
+                        (uinput_proto::ABS_RX, stick),
+                        (uinput_proto::ABS_RY, stick),
+                        (uinput_proto::ABS_Z, trig),
+                        (uinput_proto::ABS_RZ, trig),
+                        (uinput_proto::ABS_HAT0X, hat),
+                        (uinput_proto::ABS_HAT0Y, hat),
+                    ],
+                )
+            }
+            ViGEmTargetKind::DualShock4 => {
+                let stick = uinput_proto::InputAbsInfo {
+                    value: 128,
+                    minimum: 0,
+                    maximum: 255,
+                    fuzz: 0,
+                    flat: 0,
+                    resolution: 0,
+                };
+                let trig = uinput_proto::InputAbsInfo {
+                    value: 0,
+                    minimum: 0,
+                    maximum: 255,
+                    fuzz: 0,
+                    flat: 0,
+                    resolution: 0,
+                };
+                let hat = uinput_proto::InputAbsInfo {
+                    value: 0,
+                    minimum: -1,
+                    maximum: 1,
+                    fuzz: 0,
+                    flat: 0,
+                    resolution: 0,
+                };
+                (
+                    DS4_VENDOR_ID,
+                    DS4_PRODUCT_ID,
+                    "DeviceHUB Virtual DualShock 4",
+                    &[
+                        uinput_proto::BTN_SOUTH,
+                        uinput_proto::BTN_EAST,
+                        uinput_proto::BTN_WEST,
+                        uinput_proto::BTN_NORTH,
+                        uinput_proto::BTN_TL,
+                        uinput_proto::BTN_TR,
+                        uinput_proto::BTN_TL2,
+                        uinput_proto::BTN_TR2,
+                        uinput_proto::BTN_SELECT,
+                        uinput_proto::BTN_START,
+                        uinput_proto::BTN_MODE,
+                        uinput_proto::BTN_THUMBL,
+                        uinput_proto::BTN_THUMBR,
+                    ],
+                    &[
+                        (uinput_proto::ABS_X, stick),
+                        (uinput_proto::ABS_Y, stick),
+                        (uinput_proto::ABS_RX, stick),
+                        (uinput_proto::ABS_RY, stick),
+                        (uinput_proto::ABS_Z, trig),
+                        (uinput_proto::ABS_RZ, trig),
+                        (uinput_proto::ABS_HAT0X, hat),
+                        (uinput_proto::ABS_HAT0Y, hat),
+                    ],
+                )
+            }
+        };
+
+        for &key in keys {
+            uinput_ioctl_int(fd, uinput_proto::UI_SET_KEYBIT, i32::from(key))?;
+        }
+
+        for &(code, absinfo) in abs_axes {
+            uinput_ioctl_int(fd, uinput_proto::UI_SET_ABSBIT, i32::from(code))?;
+            let abs_setup = uinput_proto::UinputAbsSetup { code, absinfo };
+            uinput_ioctl_ptr(fd, uinput_proto::UI_ABS_SETUP, &abs_setup)?;
+        }
+
+        let setup = uinput_proto::build_uinput_setup(vendor, product, name);
+        uinput_ioctl_ptr(fd, uinput_proto::UI_DEV_SETUP, &setup)?;
+        uinput_ioctl_none(fd, uinput_proto::UI_DEV_CREATE)?;
+
+        Ok(Self { file, kind })
+    }
+
+    /// Returns the emulated controller type.
+    pub fn kind(&self) -> ViGEmTargetKind {
+        self.kind
+    }
+
+    /// Returns `None` on Linux (XInput user slots are Windows-specific).
+    pub fn xinput_user_index(&self) -> Option<u32> {
+        None
+    }
+
+    /// Submits a normalized [`GamepadState`] report via batched `/dev/uinput` events.
+    pub fn submit_state(&self, state: &GamepadState) -> Result<(), String> {
+        use std::io::Write;
+        let events = uinput_proto::build_uinput_events(self.kind, state);
+        let bytes = uinput_proto::encode_input_events(&events);
+        (&self.file)
+            .write_all(&bytes)
+            .map_err(|e| format!("Failed to write uinput events: {e}"))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for VirtualGamepad {
+    fn drop(&mut self) {
+        use std::os::unix::io::AsRawFd;
+        if let Err(e) = uinput_ioctl_none(self.file.as_raw_fd(), uinput_proto::UI_DEV_DESTROY) {
+            log::debug!("UI_DEV_DESTROY failed: {e}");
+        }
+    }
+}
+
+/// Non-Windows, non-Linux stub for [`VirtualGamepad`].
+#[cfg(not(any(windows, target_os = "linux")))]
 pub struct VirtualGamepad {
     kind: ViGEmTargetKind,
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl VirtualGamepad {
     pub fn connect(_kind: ViGEmTargetKind) -> Result<Self, String> {
-        Err("ViGEmBus virtual controllers are only supported on Windows".into())
+        Err(
+            "Virtual gamepad emulation is supported on Windows (ViGEmBus) and Linux (/dev/uinput)"
+                .into(),
+        )
     }
 
     pub fn kind(&self) -> ViGEmTargetKind {
@@ -863,7 +1369,10 @@ impl VirtualGamepad {
     }
 
     pub fn submit_state(&self, _state: &GamepadState) -> Result<(), String> {
-        Err("ViGEmBus virtual controllers are only supported on Windows".into())
+        Err(
+            "Virtual gamepad emulation is supported on Windows (ViGEmBus) and Linux (/dev/uinput)"
+                .into(),
+        )
     }
 }
 
@@ -1145,5 +1654,80 @@ mod tests {
         state.buttons.touchpad_click = true;
         let report = build_ds4_report(&state);
         assert_eq!(report.b_special, DS4_SPECIAL_BUTTON_TOUCHPAD);
+    }
+
+    #[test]
+    fn linux_uinput_ioctl_codes_and_struct_sizes_match_kernel_abi() {
+        assert_eq!(uinput_proto::UI_DEV_CREATE, 0x0000_5501);
+        assert_eq!(uinput_proto::UI_DEV_DESTROY, 0x0000_5502);
+        assert_eq!(uinput_proto::UI_DEV_SETUP, 0x405C_5503);
+        assert_eq!(uinput_proto::UI_ABS_SETUP, 0x401C_5504);
+        assert_eq!(uinput_proto::UI_SET_EVBIT, 0x4004_5564);
+        assert_eq!(uinput_proto::UI_SET_KEYBIT, 0x4004_5565);
+        assert_eq!(uinput_proto::UI_SET_ABSBIT, 0x4004_5567);
+
+        assert_eq!(size_of::<uinput_proto::InputId>(), 8);
+        assert_eq!(size_of::<uinput_proto::UinputSetup>(), 92);
+        assert_eq!(size_of::<uinput_proto::InputAbsInfo>(), 24);
+        assert_eq!(size_of::<uinput_proto::UinputAbsSetup>(), 28);
+        if size_of::<usize>() == 8 {
+            assert_eq!(size_of::<uinput_proto::InputEvent>(), 24);
+        } else {
+            assert_eq!(size_of::<uinput_proto::InputEvent>(), 16);
+        }
+    }
+
+    #[test]
+    fn linux_uinput_setup_and_event_batches_for_x360_and_ds4() {
+        let setup = uinput_proto::build_uinput_setup(0x045E, 0x028E, "DeviceHUB Virtual Xbox 360");
+        assert_eq!(setup.id.bustype, uinput_proto::BUS_USB);
+        assert_eq!(setup.id.vendor, 0x045E);
+        assert_eq!(setup.id.product, 0x028E);
+        assert!(setup.name.starts_with(b"DeviceHUB Virtual Xbox 360\0"));
+
+        let mut state = neutral_state();
+        state.axes = GamepadAxes {
+            lx: -1.0,
+            ly: 1.0,
+            rx: 1.0,
+            ry: -1.0,
+            lt: 0.5,
+            rt: 1.0,
+        };
+        state.buttons.a = true;
+        state.buttons.x = true;
+        state.buttons.y = true;
+        state.buttons.dpad_up = true;
+        state.buttons.dpad_right = true;
+
+        let x360_events = uinput_proto::build_uinput_events(ViGEmTargetKind::Xbox360, &state);
+        assert_eq!(
+            x360_events.last(),
+            Some(&uinput_proto::InputEvent::syn_report())
+        );
+        assert!(x360_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_X, -32768)));
+        assert!(x360_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_Y, -32768)));
+        assert!(x360_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_HAT0X, 1)));
+        assert!(x360_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_HAT0Y, -1)));
+        assert!(x360_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_Z, 128)));
+        assert!(x360_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_RZ, 255)));
+
+        let ds4_events = uinput_proto::build_uinput_events(ViGEmTargetKind::DualShock4, &state);
+        assert_eq!(
+            ds4_events.last(),
+            Some(&uinput_proto::InputEvent::syn_report())
+        );
+        assert!(ds4_events.contains(&uinput_proto::InputEvent::key(uinput_proto::BTN_TL2, true)));
+        assert!(ds4_events.contains(&uinput_proto::InputEvent::key(uinput_proto::BTN_TR2, true)));
+        assert!(ds4_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_X, 0)));
+        assert!(ds4_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_Y, 0)));
+        assert!(ds4_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_RX, 255)));
+        assert!(ds4_events.contains(&uinput_proto::InputEvent::abs(uinput_proto::ABS_RY, 255)));
+
+        let encoded = uinput_proto::encode_input_events(&ds4_events);
+        assert_eq!(
+            encoded.len(),
+            ds4_events.len() * size_of::<uinput_proto::InputEvent>()
+        );
     }
 }

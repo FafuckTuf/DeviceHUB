@@ -80,6 +80,7 @@ fn clamp_mouse_settings(
     )
 }
 
+#[cfg(any(windows, test))]
 fn updated_mouse_params(current: [i32; 3], enhance_pointer_precision: bool) -> [i32; 3] {
     if enhance_pointer_precision {
         if current[0] == 0 && current[1] == 0 {
@@ -270,6 +271,7 @@ fn merge_peripheral_entry(
     }
 }
 
+#[cfg(windows)]
 fn detect_primary_mouse() -> (String, String) {
     let Ok(api) = HidApi::new() else {
         return ("Windows Pointer".into(), String::new());

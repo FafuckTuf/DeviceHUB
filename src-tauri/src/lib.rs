@@ -638,7 +638,7 @@ fn handle_foreground_change(
     raw_exe: String,
 ) {
     let exe = raw_exe.trim().to_ascii_lowercase();
-    if exe.is_empty() || exe == "devicehub.exe" {
+    if exe.is_empty() || exe == "devicehub.exe" || exe == "devicehub" {
         return;
     }
 

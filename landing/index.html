@@ -51,7 +51,7 @@
         "@type": "SoftwareApplication",
         "name": "DeviceHUB",
         "softwareVersion": "1.0.0",
-        "operatingSystem": "Windows 10, Windows 11",
+        "operatingSystem": "Windows 10, Windows 11, Linux x64, macOS (Apple Silicon, Stage 1)",
         "applicationCategory": "UtilitiesApplication",
         "fileSize": "4.5 MB",
         "license": "https://www.gnu.org/licenses/gpl-3.0.html",
@@ -78,7 +78,7 @@
             "name": "Which operating systems does DeviceHUB support?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Windows only. DeviceHUB talks directly to Win32 ACPI, SetupAPI, WASAPI, DDC/CI, Raw Input, the Windows Registry and USB HID."
+              "text": "Windows 10 and 11 (full portable .exe), Linux x64 (AppImage and .deb with ASUS sysfs RGB and charge limit, PipeWire/PulseAudio per-app mixer, ddcutil monitors, and native /dev/uinput gamepad emulation), and macOS Apple Silicon Stage 1 preview (.dmg with USB HID peripherals, OpenRGB, Core/osascript audio, and LaunchAgent autostart)."
             }
           },
           {

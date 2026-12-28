@@ -722,6 +722,12 @@ a.dl-row:hover .dl-row-icon {
   transform: translateY(1px);
 }
 
+.dl-note {
+  margin-top: auto;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .dl-footer {
   display: flex;
   flex-direction: column;

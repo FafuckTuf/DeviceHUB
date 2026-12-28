@@ -654,7 +654,333 @@ pub fn enumerate_gamepads(exclude_xinput_slot: Option<u32>) -> Vec<GamepadDevice
     devices
 }
 
-#[cfg(not(windows))]
+#[cfg(any(target_os = "linux", test))]
+const JS_EVENT_BUTTON: u8 = 0x01;
+#[cfg(any(target_os = "linux", test))]
+const JS_EVENT_AXIS: u8 = 0x02;
+#[cfg(any(target_os = "linux", test))]
+const JS_EVENT_INIT: u8 = 0x80;
+#[cfg(any(target_os = "linux", test))]
+const MAX_LINUX_JS_AXES: usize = 16;
+#[cfg(any(target_os = "linux", test))]
+const MAX_LINUX_JS_BUTTONS: usize = 32;
+#[cfg(any(target_os = "linux", test))]
+const LINUX_JS_HAT_THRESHOLD: i16 = 16_000;
+#[cfg(any(target_os = "linux", test))]
+const VIRTUAL_X360_NAME: &str = "DeviceHUB Virtual Xbox 360";
+#[cfg(any(target_os = "linux", test))]
+const VIRTUAL_DS4_NAME: &str = "DeviceHUB Virtual DualShock 4";
+#[cfg(target_os = "linux")]
+const MAX_LINUX_JS_DEVICES: u32 = 16;
+#[cfg(target_os = "linux")]
+const O_NONBLOCK_LINUX: i32 = 0o4000;
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LinuxJsEvent {
+    _time: u32,
+    value: i16,
+    kind: u8,
+    number: u8,
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LinuxJsDeviceState {
+    axes: [i16; MAX_LINUX_JS_AXES],
+    axis_seen: [bool; MAX_LINUX_JS_AXES],
+    axis_count: usize,
+    buttons: [bool; MAX_LINUX_JS_BUTTONS],
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl Default for LinuxJsDeviceState {
+    fn default() -> Self {
+        Self {
+            axes: [0; MAX_LINUX_JS_AXES],
+            axis_seen: [false; MAX_LINUX_JS_AXES],
+            axis_count: 0,
+            buttons: [false; MAX_LINUX_JS_BUTTONS],
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_js_event(packet: &[u8]) -> Option<LinuxJsEvent> {
+    if packet.len() < 8 {
+        return None;
+    }
+    Some(LinuxJsEvent {
+        _time: u32::from_ne_bytes([packet[0], packet[1], packet[2], packet[3]]),
+        value: i16::from_ne_bytes([packet[4], packet[5]]),
+        kind: packet[6],
+        number: packet[7],
+    })
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn apply_linux_js_event(state: &mut LinuxJsDeviceState, event: LinuxJsEvent) {
+    let idx = usize::from(event.number);
+    match event.kind & !JS_EVENT_INIT {
+        JS_EVENT_BUTTON => {
+            if let Some(slot) = state.buttons.get_mut(idx) {
+                *slot = event.value != 0;
+            }
+        }
+        JS_EVENT_AXIS => {
+            if let Some(slot) = state.axes.get_mut(idx) {
+                *slot = event.value;
+                state.axis_seen[idx] = true;
+                if idx + 1 > state.axis_count {
+                    state.axis_count = idx + 1;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn normalize_linux_axis(value: i16, invert: bool) -> f32 {
+    let norm = if value < 0 {
+        (f32::from(value) / 32768.0).clamp(-1.0, 1.0)
+    } else {
+        (f32::from(value) / 32767.0).clamp(-1.0, 1.0)
+    };
+    if invert {
+        -norm
+    } else {
+        norm
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn normalize_linux_trigger(state: &LinuxJsDeviceState, axis_idx: usize) -> f32 {
+    if !state.axis_seen.get(axis_idx).copied().unwrap_or(false) {
+        return 0.0;
+    }
+    let val = normalize_linux_axis(state.axes[axis_idx], false);
+    ((val + 1.0) * 0.5).clamp(0.0, 1.0)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_virtual_gamepad_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed == VIRTUAL_X360_NAME
+        || trimmed == VIRTUAL_DS4_NAME
+        || trimmed.starts_with("DeviceHUB Virtual ")
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_sysfs_hex_u16(text: &str) -> Option<u16> {
+    let trimmed = text
+        .trim()
+        .trim_start_matches("0x")
+        .trim_start_matches("0X");
+    if trimmed.is_empty() {
+        return None;
+    }
+    u16::from_str_radix(trimmed, 16).ok()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_js_to_gamepad_state(raw: &LinuxJsDeviceState, preset: &str) -> GamepadState {
+    let btn = |idx: usize| raw.buttons.get(idx).copied().unwrap_or(false);
+    let axis = |idx: usize, invert: bool| {
+        normalize_linux_axis(raw.axes.get(idx).copied().unwrap_or(0), invert)
+    };
+
+    let lx = axis(0, false);
+    // Linux joystick Y axes report negative upward and positive downward.
+    let ly = axis(1, true);
+
+    let has_modern_axes = raw.axis_count >= 8;
+    let swapped = matches!(preset, "swapped_zr" | "swapped_z");
+    let is_ps = matches!(preset, "ps_dinput" | "playstation");
+
+    let (rx, ry, lt, rt, dpad_up, dpad_down, dpad_left, dpad_right) = if has_modern_axes {
+        let (rx, ry) = if swapped {
+            (axis(4, false), axis(3, true))
+        } else {
+            (axis(3, false), axis(4, true))
+        };
+        let hat_x = raw.axes[6];
+        let hat_y = raw.axes[7];
+        (
+            rx,
+            ry,
+            normalize_linux_trigger(raw, 2),
+            normalize_linux_trigger(raw, 5),
+            hat_y <= -LINUX_JS_HAT_THRESHOLD,
+            hat_y >= LINUX_JS_HAT_THRESHOLD,
+            hat_x <= -LINUX_JS_HAT_THRESHOLD,
+            hat_x >= LINUX_JS_HAT_THRESHOLD,
+        )
+    } else {
+        let (rx, ry) = if swapped {
+            (axis(3, false), axis(2, true))
+        } else {
+            (axis(2, false), axis(3, true))
+        };
+        let (hat_x, hat_y) = if raw.axis_count >= 6 {
+            (raw.axes[4], raw.axes[5])
+        } else {
+            (0, 0)
+        };
+        (
+            rx,
+            ry,
+            if btn(6) { 1.0 } else { 0.0 },
+            if btn(7) { 1.0 } else { 0.0 },
+            hat_y <= -LINUX_JS_HAT_THRESHOLD,
+            hat_y >= LINUX_JS_HAT_THRESHOLD,
+            hat_x <= -LINUX_JS_HAT_THRESHOLD,
+            hat_x >= LINUX_JS_HAT_THRESHOLD,
+        )
+    };
+
+    let (a, b, x, y, back, start, guide, l3, r3, touchpad_click) = if is_ps {
+        (
+            btn(1),
+            btn(2),
+            btn(0),
+            btn(3),
+            btn(8),
+            btn(9),
+            btn(12),
+            btn(10),
+            btn(11),
+            btn(13),
+        )
+    } else if has_modern_axes {
+        (
+            btn(0),
+            btn(1),
+            btn(2),
+            btn(3),
+            btn(6),
+            btn(7),
+            btn(8),
+            btn(9),
+            btn(10),
+            btn(11),
+        )
+    } else {
+        (
+            btn(0),
+            btn(1),
+            btn(2),
+            btn(3),
+            btn(8),
+            btn(9),
+            btn(12),
+            btn(10),
+            btn(11),
+            false,
+        )
+    };
+
+    GamepadState {
+        axes: GamepadAxes {
+            lx,
+            ly,
+            rx,
+            ry,
+            lt,
+            rt,
+        },
+        buttons: GamepadButtons {
+            a,
+            b,
+            x,
+            y,
+            lb: btn(4),
+            rb: btn(5),
+            back,
+            start,
+            guide,
+            l3,
+            r3,
+            dpad_up,
+            dpad_down,
+            dpad_left,
+            dpad_right,
+            touchpad_click,
+        },
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct LinuxJsHandle {
+    file: std::fs::File,
+    state: LinuxJsDeviceState,
+}
+
+#[cfg(target_os = "linux")]
+fn linux_js_cache() -> &'static std::sync::Mutex<std::collections::HashMap<u32, LinuxJsHandle>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<u32, LinuxJsHandle>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(target_os = "linux")]
+fn open_linux_js(slot: u32) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = format!("/dev/input/js{slot}");
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK_LINUX)
+        .open(path)
+        .ok()
+}
+
+#[cfg(target_os = "linux")]
+pub fn enumerate_gamepads(_exclude_xinput_slot: Option<u32>) -> Vec<GamepadDeviceInfo> {
+    let mut devices = Vec::new();
+    for slot in 0..MAX_LINUX_JS_DEVICES {
+        let dev_path = format!("/dev/input/js{slot}");
+        if !std::path::Path::new(&dev_path).exists() {
+            continue;
+        }
+
+        let sys_base = format!("/sys/class/input/js{slot}/device");
+        let name = std::fs::read_to_string(format!("{sys_base}/name"))
+            .map(|s| s.trim().to_string())
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("Linux Gamepad ({slot})"));
+
+        if is_virtual_gamepad_name(&name) {
+            continue;
+        }
+
+        let vid = std::fs::read_to_string(format!("{sys_base}/id/vendor"))
+            .ok()
+            .and_then(|s| parse_sysfs_hex_u16(&s));
+        let pid = std::fs::read_to_string(format!("{sys_base}/id/product"))
+            .ok()
+            .and_then(|s| parse_sysfs_hex_u16(&s));
+
+        devices.push(GamepadDeviceInfo {
+            id: format!("linux_js:{slot}"),
+            name,
+            backend: "evdev".into(),
+            slot,
+            vid,
+            pid,
+            supports_rumble: false,
+        });
+    }
+    devices
+}
+
+#[cfg(target_os = "macos")]
+pub fn enumerate_gamepads(_exclude_xinput_slot: Option<u32>) -> Vec<GamepadDeviceInfo> {
+    Vec::new()
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn enumerate_gamepads(_exclude_xinput_slot: Option<u32>) -> Vec<GamepadDeviceInfo> {
     Vec::new()
 }
@@ -766,7 +1092,63 @@ pub fn read_gamepad_raw(device: &GamepadDeviceInfo, dinput_preset: &str) -> Opti
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn read_gamepad_raw(device: &GamepadDeviceInfo, dinput_preset: &str) -> Option<GamepadState> {
+    use std::io::{ErrorKind, Read};
+
+    if device.backend != "evdev" || device.slot >= MAX_LINUX_JS_DEVICES {
+        return None;
+    }
+
+    let mut cache = linux_js_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = match cache.entry(device.slot) {
+        std::collections::hash_map::Entry::Occupied(occ) => occ.into_mut(),
+        std::collections::hash_map::Entry::Vacant(vac) => {
+            let file = open_linux_js(device.slot)?;
+            vac.insert(LinuxJsHandle {
+                file,
+                state: LinuxJsDeviceState::default(),
+            })
+        }
+    };
+
+    let mut buf = [0u8; 8];
+    let mut disconnected = false;
+    for _ in 0..128 {
+        match entry.file.read(&mut buf) {
+            Ok(8) => {
+                if let Some(ev) = parse_linux_js_event(&buf) {
+                    apply_linux_js_event(&mut entry.state, ev);
+                }
+            }
+            Ok(0) => {
+                disconnected = true;
+                break;
+            }
+            Ok(_) => break,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => {
+                disconnected = true;
+                break;
+            }
+        }
+    }
+
+    if disconnected {
+        cache.remove(&device.slot);
+        return None;
+    }
+
+    Some(linux_js_to_gamepad_state(&entry.state, dinput_preset))
+}
+
+#[cfg(target_os = "macos")]
+pub fn read_gamepad_raw(_device: &GamepadDeviceInfo, _dinput_preset: &str) -> Option<GamepadState> {
+    None
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn read_gamepad_raw(_device: &GamepadDeviceInfo, _dinput_preset: &str) -> Option<GamepadState> {
     None
 }
@@ -790,7 +1172,17 @@ pub fn set_xinput_rumble(slot: u32, left: u8, right: u8) -> Result<(), String> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn set_xinput_rumble(_slot: u32, _left: u8, _right: u8) -> Result<(), String> {
+    Err("Gamepad rumble is not yet supported on Linux joystick devices".into())
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_xinput_rumble(_slot: u32, _left: u8, _right: u8) -> Result<(), String> {
+    Err("Gamepad rumble is not yet supported on macOS".into())
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn set_xinput_rumble(_slot: u32, _left: u8, _right: u8) -> Result<(), String> {
     Err("XInput rumble is only supported on Windows".into())
 }
@@ -1707,5 +2099,143 @@ mod tests {
                 .buttons
                 .touchpad_click
         );
+    }
+
+    fn encode_linux_js_event(time: u32, value: i16, kind: u8, number: u8) -> [u8; 8] {
+        let mut out = [0u8; 8];
+        out[0..4].copy_from_slice(&time.to_ne_bytes());
+        out[4..6].copy_from_slice(&value.to_ne_bytes());
+        out[6] = kind;
+        out[7] = number;
+        out
+    }
+
+    #[test]
+    fn linux_js_event_parsing_and_state_updates() {
+        assert!(parse_linux_js_event(&[0u8; 7]).is_none());
+
+        let mut state = LinuxJsDeviceState::default();
+        // Initial axis events with JS_EVENT_INIT must still populate state and axis_count.
+        let init_lt = parse_linux_js_event(&encode_linux_js_event(
+            10,
+            -32767,
+            JS_EVENT_AXIS | JS_EVENT_INIT,
+            2,
+        ))
+        .unwrap();
+        let init_hat_y = parse_linux_js_event(&encode_linux_js_event(
+            11,
+            -32767,
+            JS_EVENT_AXIS | JS_EVENT_INIT,
+            7,
+        ))
+        .unwrap();
+        let btn_a =
+            parse_linux_js_event(&encode_linux_js_event(12, 1, JS_EVENT_BUTTON, 0)).unwrap();
+        let btn_oob =
+            parse_linux_js_event(&encode_linux_js_event(13, 1, JS_EVENT_BUTTON, 99)).unwrap();
+
+        apply_linux_js_event(&mut state, init_lt);
+        apply_linux_js_event(&mut state, init_hat_y);
+        apply_linux_js_event(&mut state, btn_a);
+        apply_linux_js_event(&mut state, btn_oob);
+
+        assert_eq!(state.axis_count, 8);
+        assert!(state.axis_seen[2]);
+        assert!(!state.axis_seen[5]);
+        assert_eq!(state.axes[2], -32767);
+        assert_eq!(state.axes[7], -32767);
+        assert!(state.buttons[0]);
+    }
+
+    #[test]
+    fn linux_js_modern_8_axis_maps_sticks_triggers_hat_and_buttons() {
+        let mut raw = LinuxJsDeviceState::default();
+        let events = [
+            (0, -32768i16, JS_EVENT_AXIS), // LX = -1.0
+            (1, -32768, JS_EVENT_AXIS),    // LY = +1.0 (inverted)
+            (2, 0, JS_EVENT_AXIS),         // LT = 0.5
+            (3, 32767, JS_EVENT_AXIS),     // RX = +1.0
+            (4, 32767, JS_EVENT_AXIS),     // RY = -1.0 (inverted)
+            // axis 5 unseen -> RT stays 0.0
+            (6, 32767, JS_EVENT_AXIS),  // Hat right
+            (7, -32767, JS_EVENT_AXIS), // Hat up
+            (0, 1, JS_EVENT_BUTTON),    // A
+            (6, 1, JS_EVENT_BUTTON),    // Back
+            (7, 1, JS_EVENT_BUTTON),    // Start
+            (8, 1, JS_EVENT_BUTTON),    // Guide
+            (9, 1, JS_EVENT_BUTTON),    // L3
+            (10, 1, JS_EVENT_BUTTON),   // R3
+        ];
+        for (idx, val, kind) in events {
+            apply_linux_js_event(
+                &mut raw,
+                LinuxJsEvent {
+                    _time: 0,
+                    value: val,
+                    kind,
+                    number: idx,
+                },
+            );
+        }
+
+        let gp = linux_js_to_gamepad_state(&raw, "generic");
+        assert!(approx_eq(gp.axes.lx, -1.0, 1e-4));
+        assert!(approx_eq(gp.axes.ly, 1.0, 1e-4));
+        assert!(approx_eq(gp.axes.lt, 0.5, 1e-3));
+        assert!(approx_eq(gp.axes.rx, 1.0, 1e-4));
+        assert!(approx_eq(gp.axes.ry, -1.0, 1e-4));
+        assert_eq!(gp.axes.rt, 0.0);
+        assert!(gp.buttons.dpad_right);
+        assert!(gp.buttons.dpad_up);
+        assert!(!gp.buttons.dpad_left);
+        assert!(!gp.buttons.dpad_down);
+        assert!(gp.buttons.a && gp.buttons.back && gp.buttons.start && gp.buttons.guide);
+        assert!(gp.buttons.l3 && gp.buttons.r3);
+    }
+
+    #[test]
+    fn linux_js_legacy_6_axis_and_ps_preset_and_virtual_skip() {
+        let mut raw = LinuxJsDeviceState::default();
+        for (idx, val, kind) in [
+            (2u8, 32767i16, JS_EVENT_AXIS),
+            (3, -32768, JS_EVENT_AXIS),
+            (5, 32767, JS_EVENT_AXIS),
+            (0, 1, JS_EVENT_BUTTON),
+            (6, 1, JS_EVENT_BUTTON),
+            (13, 1, JS_EVENT_BUTTON),
+        ] {
+            apply_linux_js_event(
+                &mut raw,
+                LinuxJsEvent {
+                    _time: 0,
+                    value: val,
+                    kind,
+                    number: idx,
+                },
+            );
+        }
+
+        let ps = linux_js_to_gamepad_state(&raw, "ps_dinput");
+        assert!(ps.buttons.x && !ps.buttons.a);
+        assert!(ps.buttons.touchpad_click);
+        assert_eq!(ps.axes.lt, 1.0);
+        assert_eq!(ps.axes.rt, 0.0);
+        assert!(ps.buttons.dpad_down);
+        assert!(approx_eq(ps.axes.rx, 1.0, 1e-4));
+        assert!(approx_eq(ps.axes.ry, 1.0, 1e-4));
+
+        let swapped = linux_js_to_gamepad_state(&raw, "swapped_zr");
+        assert!(approx_eq(swapped.axes.rx, -1.0, 1e-4));
+        assert!(approx_eq(swapped.axes.ry, -1.0, 1e-4));
+
+        assert!(is_virtual_gamepad_name("DeviceHUB Virtual Xbox 360"));
+        assert!(is_virtual_gamepad_name("DeviceHUB Virtual DualShock 4 "));
+        assert!(!is_virtual_gamepad_name(
+            "Sony Interactive Entertainment DualSense"
+        ));
+        assert_eq!(parse_sysfs_hex_u16("054c\n"), Some(0x054C));
+        assert_eq!(parse_sysfs_hex_u16("0x045e"), Some(0x045E));
+        assert_eq!(parse_sysfs_hex_u16(""), None);
     }
 }

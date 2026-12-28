@@ -89,13 +89,47 @@ pub fn apply_filter_hotkey_flags(current_flags: u32, disable: bool) -> u32 {
     }
 }
 
-/// Reads the current Windows power plan and Sticky Keys / Filter Keys hotkey states.
+#[cfg(any(target_os = "linux", test))]
+fn power_plan_id_from_linux_profile(profile: &str) -> &'static str {
+    match profile.trim().to_ascii_lowercase().as_str() {
+        "performance" => "high_performance",
+        "balanced" | "balanced-performance" => "balanced",
+        "power-saver" | "low-power" | "quiet" => "power_saver",
+        _ => "custom",
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_profile_from_power_plan_id(plan: &str) -> Option<&'static str> {
+    match plan.trim().to_ascii_lowercase().as_str() {
+        "high_performance" | "ultimate" => Some("performance"),
+        "balanced" => Some("balanced"),
+        "power_saver" => Some("power-saver"),
+        _ => None,
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn acpi_platform_profile_from_power_plan_id(plan: &str) -> Option<&'static str> {
+    match plan.trim().to_ascii_lowercase().as_str() {
+        "high_performance" | "ultimate" => Some("performance"),
+        "balanced" => Some("balanced"),
+        "power_saver" => Some("low-power"),
+        _ => None,
+    }
+}
+
+/// Reads the current power plan and Sticky Keys / Filter Keys hotkey states.
 pub fn get_game_mode_status() -> GameModeStatus {
     #[cfg(windows)]
     {
         win32_impl::get_game_mode_status()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_impl::get_game_mode_status()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         GameModeStatus {
             power_plan: "balanced".to_string(),
@@ -105,7 +139,7 @@ pub fn get_game_mode_status() -> GameModeStatus {
     }
 }
 
-/// Switches the active Windows power plan.
+/// Switches the active power plan.
 /// Accepts `"balanced"`, `"high_performance"`, `"power_saver"`, or `"ultimate"`.
 /// Returns the normalized plan ID on success.
 pub fn set_power_plan(plan: &str) -> Result<String, String> {
@@ -120,9 +154,18 @@ pub fn set_power_plan(plan: &str) -> Result<String, String> {
         win32_impl::set_power_plan(&normalized)?;
         Ok(normalized)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        Err("Power plan switching is only supported on Windows".to_string())
+        linux_impl::set_power_plan(&normalized)?;
+        Ok(normalized)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Err("Power plan switching is not yet supported on macOS (Stage 1)".to_string())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        Err("Power plan switching is not supported on this platform".to_string())
     }
 }
 
@@ -133,10 +176,79 @@ pub fn set_sticky_filter_hotkeys_disabled(disable: bool) -> Result<GameModeStatu
     {
         win32_impl::set_sticky_filter_hotkeys_disabled(disable)
     }
-    #[cfg(not(windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let _ = disable;
+        Ok(get_game_mode_status())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = disable;
         Err("Sticky/Filter Keys control is only supported on Windows".to_string())
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux_impl {
+    use super::{
+        acpi_platform_profile_from_power_plan_id, linux_profile_from_power_plan_id,
+        power_plan_id_from_linux_profile, GameModeStatus,
+    };
+    use std::fs;
+    use std::process::Command;
+
+    const ACPI_PLATFORM_PROFILE_PATH: &str = "/sys/firmware/acpi/platform_profile";
+
+    pub fn get_game_mode_status() -> GameModeStatus {
+        let power_plan = if let Ok(output) = Command::new("powerprofilesctl").arg("get").output() {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                power_plan_id_from_linux_profile(&text).to_string()
+            } else {
+                read_acpi_platform_profile()
+            }
+        } else {
+            read_acpi_platform_profile()
+        };
+
+        GameModeStatus {
+            power_plan,
+            sticky_keys_hotkey: false,
+            filter_keys_hotkey: false,
+        }
+    }
+
+    fn read_acpi_platform_profile() -> String {
+        fs::read_to_string(ACPI_PLATFORM_PROFILE_PATH)
+            .map(|s| power_plan_id_from_linux_profile(&s).to_string())
+            .unwrap_or_else(|_| "balanced".to_string())
+    }
+
+    pub fn set_power_plan(plan: &str) -> Result<(), String> {
+        let profile = linux_profile_from_power_plan_id(plan)
+            .ok_or_else(|| format!("Unsupported power plan '{plan}'"))?;
+
+        let ppc_err = match Command::new("powerprofilesctl")
+            .args(["set", profile])
+            .output()
+        {
+            Ok(out) if out.status.success() => return Ok(()),
+            Ok(out) => format!(
+                "powerprofilesctl failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+            Err(e) => format!("powerprofilesctl unavailable: {e}"),
+        };
+
+        if let Some(acpi_profile) = acpi_platform_profile_from_power_plan_id(plan) {
+            if fs::write(ACPI_PLATFORM_PROFILE_PATH, format!("{acpi_profile}\n")).is_ok() {
+                return Ok(());
+            }
+        }
+
+        Err(format!(
+            "Failed to set Linux power plan '{plan}' ({ppc_err}; ACPI fallback failed)"
+        ))
     }
 }
 
@@ -413,5 +525,43 @@ mod tests {
     fn set_power_plan_rejects_unknown_id() {
         let err = set_power_plan("turbo_max_overdrive").unwrap_err();
         assert!(err.contains("Unsupported power plan"));
+    }
+
+    #[test]
+    fn linux_power_profile_mapping() {
+        assert_eq!(
+            power_plan_id_from_linux_profile("performance\n"),
+            "high_performance"
+        );
+        assert_eq!(power_plan_id_from_linux_profile("balanced"), "balanced");
+        assert_eq!(
+            power_plan_id_from_linux_profile("power-saver"),
+            "power_saver"
+        );
+        assert_eq!(power_plan_id_from_linux_profile("low-power"), "power_saver");
+        assert_eq!(power_plan_id_from_linux_profile("mystery"), "custom");
+
+        assert_eq!(
+            linux_profile_from_power_plan_id("high_performance"),
+            Some("performance")
+        );
+        assert_eq!(
+            linux_profile_from_power_plan_id("ultimate"),
+            Some("performance")
+        );
+        assert_eq!(
+            linux_profile_from_power_plan_id("balanced"),
+            Some("balanced")
+        );
+        assert_eq!(
+            linux_profile_from_power_plan_id("power_saver"),
+            Some("power-saver")
+        );
+        assert_eq!(linux_profile_from_power_plan_id("custom"), None);
+
+        assert_eq!(
+            acpi_platform_profile_from_power_plan_id("power_saver"),
+            Some("low-power")
+        );
     }
 }

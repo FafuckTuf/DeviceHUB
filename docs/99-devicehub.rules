@@ -1,0 +1,63 @@
+# DeviceHUB Linux udev rules
+#
+# Grants the active local desktop session read/write access (via systemd-logind
+# TAG+="uaccess", without unsafe MODE="0666") to supported USB HID peripherals
+# and /dev/uinput for rootless virtual controller emulation.
+#
+# Install:
+#   sudo cp 99-devicehub.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger
+#
+# Note: Unplug and replug already-connected USB devices after reloading rules.
+# If /dev/uinput is not present yet, load the kernel module with:
+#   sudo modprobe uinput
+
+# Virtual controller emulation (Xbox 360 / DualShock 4 via uinput)
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+
+# Attack Shark (1d57)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1d57", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1d57", TAG+="uaccess"
+
+# Bloody / A4Tech (09da)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="09da", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="09da", TAG+="uaccess"
+
+# Motospeed / EVision (0c45, 320f)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0c45", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="320f", TAG+="uaccess"
+
+# Logitech (046d)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="046d", TAG+="uaccess"
+
+# Razer (1532)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1532", TAG+="uaccess"
+
+# Redragon / Holtek (04d9)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="04d9", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="04d9", TAG+="uaccess"
+
+# HyperX / Kingston (0951) and HyperX / HP (03f0)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0951", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0951", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="03f0", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="03f0", TAG+="uaccess"
+
+# SteelSeries (1038)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1038", TAG+="uaccess"
+
+# Sony DualShock 4 / DualSense (054c)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="054c", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="054c", TAG+="uaccess"
+
+# Nintendo Switch Pro Controller (057e)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="057e", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="057e", TAG+="uaccess"
+
+# Corsair (1b1c)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1b1c", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1b1c", TAG+="uaccess"

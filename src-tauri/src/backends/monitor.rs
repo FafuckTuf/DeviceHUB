@@ -484,13 +484,247 @@ mod platform {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn parse_ddcutil_detect_brief(output: &str) -> Vec<(u32, String)> {
+    let mut monitors = Vec::new();
+    let mut current_display: Option<u32> = None;
+    let mut current_model: Option<String> = None;
+
+    let flush =
+        |display: &mut Option<u32>, model: &mut Option<String>, out: &mut Vec<(u32, String)>| {
+            if let Some(num) = display.take() {
+                let raw = model.take().unwrap_or_default();
+                let clean = raw
+                    .split(':')
+                    .filter(|part| !part.trim().is_empty())
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let name = if clean.is_empty() {
+                    format!("Display {num}")
+                } else {
+                    clean
+                };
+                out.push((num, name));
+            } else {
+                *model = None;
+            }
+        };
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Display ") {
+            flush(&mut current_display, &mut current_model, &mut monitors);
+            if let Ok(num) = rest.trim().parse::<u32>() {
+                current_display = Some(num);
+            }
+        } else if trimmed.starts_with("Invalid display") {
+            flush(&mut current_display, &mut current_model, &mut monitors);
+        } else if let Some(rest) = trimmed.strip_prefix("Monitor:") {
+            if current_display.is_some() {
+                current_model = Some(rest.trim().to_string());
+            }
+        }
+    }
+    flush(&mut current_display, &mut current_model, &mut monitors);
+    monitors
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_ddcutil_getvcp_brief(output: &str) -> Option<(u32, u32)> {
+    for line in output.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        // Expected format: VCP <code_hex> C <current> <max>
+        if parts.len() >= 5 && parts[0] == "VCP" && parts[2] == "C" {
+            let cur = parts[3].parse::<u32>().ok()?;
+            let max = parts[4].parse::<u32>().ok()?;
+            if max > 0 {
+                return Some((cur, max));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+mod linux_platform {
+    use super::{
+        parse_ddcutil_detect_brief, parse_ddcutil_getvcp_brief, percent_to_vcp, vcp_to_percent,
+        MonitorInfo,
+    };
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    const BACKLIGHT_DIR: &str = "/sys/class/backlight";
+
+    fn backlight_dir_path(name: &str) -> Option<PathBuf> {
+        if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
+            return None;
+        }
+        Some(Path::new(BACKLIGHT_DIR).join(name))
+    }
+
+    fn read_u32_file(path: &Path) -> Option<u32> {
+        std::fs::read_to_string(path)
+            .ok()?
+            .trim()
+            .parse::<u32>()
+            .ok()
+    }
+
+    fn ddcutil_getvcp(display_num: u32, feature_hex: &str) -> Option<(u32, u32)> {
+        let out = Command::new("ddcutil")
+            .args([
+                "-d",
+                &display_num.to_string(),
+                "getvcp",
+                feature_hex,
+                "--brief",
+            ])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        parse_ddcutil_getvcp_brief(&String::from_utf8_lossy(&out.stdout))
+    }
+
+    fn ddcutil_setvcp(display_num: u32, feature_hex: &str, value: u8) -> Result<u8, String> {
+        let clamped = value.min(100);
+        let out = Command::new("ddcutil")
+            .args([
+                "-d",
+                &display_num.to_string(),
+                "setvcp",
+                feature_hex,
+                &clamped.to_string(),
+            ])
+            .output()
+            .map_err(|e| format!("Failed to execute ddcutil: {e}"))?;
+        if out.status.success() {
+            Ok(clamped)
+        } else {
+            Err(format!(
+                "ddcutil setvcp {feature_hex} failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    }
+
+    pub fn list_monitors() -> Vec<MonitorInfo> {
+        let mut result = Vec::new();
+
+        // 1. Internal laptop panel via /sys/class/backlight/*
+        if let Ok(entries) = std::fs::read_dir(BACKLIGHT_DIR) {
+            let mut dirs: Vec<_> = entries.flatten().collect();
+            dirs.sort_by_key(|e| e.file_name());
+            for entry in dirs {
+                let dir_name = entry.file_name().to_string_lossy().to_string();
+                let path = entry.path();
+                if let (Some(cur), Some(max)) = (
+                    read_u32_file(&path.join("brightness")),
+                    read_u32_file(&path.join("max_brightness")),
+                ) {
+                    if max > 0 {
+                        result.push(MonitorInfo {
+                            id: format!("backlight:{dir_name}"),
+                            name: format!("Internal Display ({dir_name})"),
+                            brightness: vcp_to_percent(cur, max),
+                            contrast: None,
+                            is_primary: true,
+                            supports_ddc: true,
+                        });
+                    }
+                }
+            }
+        }
+
+        // 2. External DDC/CI monitors via ddcutil
+        if let Ok(out) = Command::new("ddcutil").args(["detect", "--brief"]).output() {
+            if out.status.success() {
+                for (num, name) in parse_ddcutil_detect_brief(&String::from_utf8_lossy(&out.stdout))
+                {
+                    let (supports_ddc, brightness, contrast) = match ddcutil_getvcp(num, "10") {
+                        Some((cur, max)) => {
+                            let contrast =
+                                ddcutil_getvcp(num, "12").map(|(c, m)| vcp_to_percent(c, m));
+                            (true, vcp_to_percent(cur, max), contrast)
+                        }
+                        None => (false, 0, None),
+                    };
+                    result.push(MonitorInfo {
+                        id: format!("ddc:{num}"),
+                        name,
+                        brightness,
+                        contrast,
+                        is_primary: result.is_empty(),
+                        supports_ddc,
+                    });
+                }
+            }
+        }
+
+        result
+    }
+
+    pub fn set_monitor_brightness(monitor_id: &str, brightness: u8) -> Result<u8, String> {
+        let clamped = brightness.min(100);
+        if let Some(dir_name) = monitor_id.strip_prefix("backlight:") {
+            let dir = backlight_dir_path(dir_name)
+                .ok_or_else(|| format!("Invalid backlight id '{monitor_id}'"))?;
+            let max = read_u32_file(&dir.join("max_brightness"))
+                .filter(|&m| m > 0)
+                .ok_or_else(|| format!("Monitor '{monitor_id}' max_brightness unavailable"))?;
+            let raw = percent_to_vcp(clamped, max);
+            std::fs::write(dir.join("brightness"), raw.to_string())
+                .map_err(|e| format!("Failed to write brightness for '{monitor_id}': {e}"))?;
+            return Ok(clamped);
+        }
+        if let Some(num_str) = monitor_id.strip_prefix("ddc:") {
+            let num = num_str
+                .parse::<u32>()
+                .map_err(|_| format!("Invalid DDC display id '{monitor_id}'"))?;
+            return ddcutil_setvcp(num, "10", clamped);
+        }
+        Err(format!("Monitor '{monitor_id}' not found"))
+    }
+
+    pub fn set_monitor_contrast(monitor_id: &str, contrast: u8) -> Result<u8, String> {
+        let clamped = contrast.min(100);
+        if monitor_id.starts_with("backlight:") {
+            return Err("Internal backlight does not support contrast control".into());
+        }
+        if let Some(num_str) = monitor_id.strip_prefix("ddc:") {
+            let num = num_str
+                .parse::<u32>()
+                .map_err(|_| format!("Invalid DDC display id '{monitor_id}'"))?;
+            return ddcutil_setvcp(num, "12", clamped);
+        }
+        Err(format!("Monitor '{monitor_id}' not found"))
+    }
+
+    pub fn set_all_monitors_brightness(brightness: u8) -> usize {
+        let mut updated = 0usize;
+        for mon in list_monitors() {
+            if set_monitor_brightness(&mon.id, brightness).is_ok() {
+                updated += 1;
+            }
+        }
+        updated
+    }
+}
+
 /// Lists connected display monitors along with their DDC/CI brightness and contrast.
 pub fn list_monitors() -> Vec<MonitorInfo> {
     #[cfg(windows)]
     {
         platform::list_monitors()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_platform::list_monitors()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Vec::new()
     }
@@ -502,10 +736,19 @@ pub fn set_monitor_brightness(monitor_id: &str, brightness: u8) -> Result<u8, St
     {
         platform::set_monitor_brightness(monitor_id, brightness)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_platform::set_monitor_brightness(monitor_id, brightness)
+    }
+    #[cfg(target_os = "macos")]
     {
         let _ = (monitor_id, brightness);
-        Err("Monitors DDC/CI is Windows-only".into())
+        Err("macOS DDC/CI monitor control is planned for macOS Stage 2".into())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (monitor_id, brightness);
+        Err("Monitors DDC/CI is not supported on this platform".into())
     }
 }
 
@@ -515,10 +758,19 @@ pub fn set_monitor_contrast(monitor_id: &str, contrast: u8) -> Result<u8, String
     {
         platform::set_monitor_contrast(monitor_id, contrast)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_platform::set_monitor_contrast(monitor_id, contrast)
+    }
+    #[cfg(target_os = "macos")]
     {
         let _ = (monitor_id, contrast);
-        Err("Monitors DDC/CI is Windows-only".into())
+        Err("macOS DDC/CI monitor control is planned for macOS Stage 2".into())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (monitor_id, contrast);
+        Err("Monitors DDC/CI is not supported on this platform".into())
     }
 }
 
@@ -530,7 +782,11 @@ pub fn set_all_monitors_brightness(brightness: u8) -> usize {
     {
         platform::set_all_monitors_brightness(brightness)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_platform::set_all_monitors_brightness(brightness)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = brightness;
         0
@@ -626,5 +882,43 @@ mod tests {
         let json2 = serde_json::to_string(&no_contrast).unwrap();
         let parsed2: MonitorInfo = serde_json::from_str(&json2).unwrap();
         assert_eq!(parsed2, no_contrast);
+    }
+
+    #[test]
+    fn parses_ddcutil_detect_and_getvcp_brief() {
+        let detect = r#"
+Display 1
+   I2C bus:             /dev/i2c-4
+   DRM connector:       card0-HDMI-A-1
+   Monitor:             AUS:VG249Q:123456
+
+Invalid display
+   I2C bus:             /dev/i2c-5
+   DRM connector:       card0-eDP-1
+
+Display 2
+   I2C bus:             /dev/i2c-6
+   DRM connector:       card0-DP-1
+   Monitor:             DEL:DELL U2723QE:ABC
+"#;
+        let found = parse_ddcutil_detect_brief(detect);
+        assert_eq!(
+            found,
+            vec![
+                (1, "AUS VG249Q".to_string()),
+                (2, "DEL DELL U2723QE".to_string())
+            ]
+        );
+
+        assert_eq!(
+            parse_ddcutil_getvcp_brief("VCP 10 C 75 100\n"),
+            Some((75, 100))
+        );
+        assert_eq!(
+            parse_ddcutil_getvcp_brief("VCP 12 C 32 64\n"),
+            Some((32, 64))
+        );
+        assert_eq!(parse_ddcutil_getvcp_brief("VCP 10 ERR\n"), None);
+        assert_eq!(parse_ddcutil_getvcp_brief("VCP 10 C 0 0\n"), None);
     }
 }

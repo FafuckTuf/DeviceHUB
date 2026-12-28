@@ -1,7 +1,9 @@
 use crate::backends::usb_headset;
 use crate::battery_history::BatteryDeviceKind;
 use serde::{Deserialize, Serialize};
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::collections::HashMap;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::process::Command;
 
 #[cfg(windows)]
@@ -296,6 +298,135 @@ fn should_accept_bt_battery_device(is_connected: Option<bool>) -> bool {
     matches!(is_connected, Some(true))
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn is_system_power_supply_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper.starts_with("BAT")
+        || upper == "AC"
+        || upper.starts_with("ACAD")
+        || (upper.starts_with("AC") && upper[2..].chars().all(|c| c.is_ascii_digit()))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_power_supply_battery(
+    capacity_raw: &str,
+    status_raw: Option<&str>,
+) -> Option<(u8, bool)> {
+    let pct: u8 = capacity_raw.trim().parse().ok()?;
+    if pct > 100 {
+        return None;
+    }
+    let charging = status_raw
+        .map(str::trim)
+        .is_some_and(|s| s.eq_ignore_ascii_case("charging") || s.eq_ignore_ascii_case("full"));
+    Some((pct, charging))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_pmset_batt(output: &str) -> Option<(u8, bool)> {
+    let header_is_ac = output.to_ascii_lowercase().contains("'ac power'");
+    for line in output.lines() {
+        let lower = line.to_ascii_lowercase();
+        if !lower.contains("internalbattery") && !line.contains('%') {
+            continue;
+        }
+        let Some(pct_idx) = line.find('%') else {
+            continue;
+        };
+        let digits: String = line[..pct_idx]
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let Ok(pct) = digits.parse::<u8>() else {
+            continue;
+        };
+        if pct > 100 {
+            continue;
+        }
+        let charging = if lower.contains("discharging") {
+            false
+        } else {
+            lower.contains("charging")
+                || lower.contains("charged")
+                || lower.contains("finishing charge")
+                || header_is_ac
+        };
+        return Some((pct, charging));
+    }
+    None
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn extract_ioreg_quoted_string(line: &str, key: &str) -> Option<String> {
+    let trimmed = line.trim();
+    let rest = trimmed.strip_prefix(&format!("\"{key}\""))?.trim();
+    let rest = rest.strip_prefix('=')?.trim();
+    let rest = rest.strip_prefix('"')?;
+    let end = rest.rfind('"')?;
+    let value = rest[..end].trim();
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn extract_ioreg_u8(line: &str, key: &str) -> Option<u8> {
+    let trimmed = line.trim();
+    let rest = trimmed.strip_prefix(&format!("\"{key}\""))?.trim();
+    let rest = rest.strip_prefix('=')?.trim();
+    let num_str: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let pct: u8 = num_str.parse().ok()?;
+    (pct <= 100).then_some(pct)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_ioreg_hid_batteries(output: &str) -> Vec<BluetoothBatteryDevice> {
+    let mut dedup: HashMap<String, BluetoothBatteryDevice> = HashMap::new();
+    let mut cur_product: Option<String> = None;
+    let mut cur_percent: Option<u8> = None;
+
+    let flush = |product: &mut Option<String>,
+                 percent: &mut Option<u8>,
+                 dedup: &mut HashMap<String, BluetoothBatteryDevice>| {
+        if let (Some(name), Some(pct)) = (product.take(), percent.take()) {
+            let clean = clean_bt_device_name(&name);
+            let display = if clean.is_empty() { name } else { clean };
+            let kind = classify_bt_device_kind(&display, false);
+            dedup
+                .entry(display.to_lowercase())
+                .or_insert(BluetoothBatteryDevice {
+                    name: display,
+                    percent: pct,
+                    kind,
+                    is_hfp_ag: false,
+                });
+        } else {
+            *product = None;
+            *percent = None;
+        }
+    };
+
+    for line in output.lines() {
+        if line.trim_start().starts_with("+-o ") {
+            flush(&mut cur_product, &mut cur_percent, &mut dedup);
+            continue;
+        }
+        if let Some(p) = extract_ioreg_quoted_string(line, "Product") {
+            cur_product = Some(p);
+        }
+        if let Some(pct) = extract_ioreg_u8(line, "BatteryPercent") {
+            cur_percent = Some(pct);
+        }
+    }
+    flush(&mut cur_product, &mut cur_percent, &mut dedup);
+
+    let mut list: Vec<BluetoothBatteryDevice> = dedup.into_values().collect();
+    list.sort_by_key(|a| a.name.to_lowercase());
+    list
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BluetoothBatteryDevice {
     pub name: String,
@@ -490,14 +621,69 @@ pub fn query_all_bluetooth_battery_devices() -> Vec<BluetoothBatteryDevice> {
         list.sort_by_key(|a| a.name.to_lowercase());
         list
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
+            return Vec::new();
+        };
+        let mut dedup: HashMap<String, BluetoothBatteryDevice> = HashMap::new();
+        for entry in entries.flatten() {
+            let dir_name = entry.file_name().to_string_lossy().to_string();
+            if is_system_power_supply_name(&dir_name) {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(cap_raw) = std::fs::read_to_string(path.join("capacity")) else {
+                continue;
+            };
+            let status_raw = std::fs::read_to_string(path.join("status")).ok();
+            let Some((pct, _charging)) =
+                parse_linux_power_supply_battery(&cap_raw, status_raw.as_deref())
+            else {
+                continue;
+            };
+            let raw_name = std::fs::read_to_string(path.join("model_name"))
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| dir_name.clone());
+            let clean = clean_bt_device_name(&raw_name);
+            let display = if clean.is_empty() { raw_name } else { clean };
+            let kind = classify_bt_device_kind(&display, false);
+            dedup
+                .entry(display.to_lowercase())
+                .or_insert(BluetoothBatteryDevice {
+                    name: display,
+                    percent: pct,
+                    kind,
+                    is_hfp_ag: false,
+                });
+        }
+        let mut list: Vec<BluetoothBatteryDevice> = dedup.into_values().collect();
+        list.sort_by_key(|a| a.name.to_lowercase());
+        list
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(out) = Command::new("ioreg")
+            .args(["-r", "-c", "AppleDeviceManagementHIDEventService"])
+            .output()
+        else {
+            return Vec::new();
+        };
+        if !out.status.success() {
+            return Vec::new();
+        }
+        parse_macos_ioreg_hid_batteries(&String::from_utf8_lossy(&out.stdout))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Vec::new()
     }
 }
 
-/// Queries the system laptop battery via Win32 `GetSystemPowerStatus`.
-/// Returns `None` on desktop PCs without a battery (`BatteryFlag == 128`).
+/// Queries the system laptop battery via OS power telemetry.
+/// Returns `None` on desktop PCs without a battery.
 pub fn query_laptop_battery() -> Option<(u8, bool)> {
     #[cfg(windows)]
     {
@@ -514,7 +700,35 @@ pub fn query_laptop_battery() -> Option<(u8, bool)> {
         }
         None
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let mut entries: Vec<_> = std::fs::read_dir("/sys/class/power_supply")
+            .ok()?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("BAT"))
+            .collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let Ok(cap_raw) = std::fs::read_to_string(path.join("capacity")) else {
+                continue;
+            };
+            let status_raw = std::fs::read_to_string(path.join("status")).ok();
+            if let Some(res) = parse_linux_power_supply_battery(&cap_raw, status_raw.as_deref()) {
+                return Some(res);
+            }
+        }
+        None
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("pmset").args(["-g", "batt"]).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        parse_macos_pmset_batt(&String::from_utf8_lossy(&out.stdout))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         None
     }
@@ -659,7 +873,37 @@ $notifier.Show($toast)
             })?;
         Ok(())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        if let Err(e) = Command::new("notify-send")
+            .args(["-a", "DeviceHUB", "--", title, body])
+            .spawn()
+        {
+            log::debug!("notify-send unavailable ({e})");
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Err(e) = Command::new("osascript")
+            .args([
+                "-e",
+                "on run argv",
+                "-e",
+                "display notification (item 2 of argv) with title (item 1 of argv)",
+                "-e",
+                "end run",
+                "--",
+                title,
+                body,
+            ])
+            .spawn()
+        {
+            log::debug!("osascript notification failed ({e})");
+        }
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (title, body);
         Ok(())
@@ -740,5 +984,74 @@ mod tests {
         assert!(should_accept_bt_battery_device(Some(true)));
         assert!(!should_accept_bt_battery_device(Some(false)));
         assert!(!should_accept_bt_battery_device(None));
+    }
+
+    #[test]
+    fn parses_linux_power_supply_values_and_filters_system_supplies() {
+        assert!(is_system_power_supply_name("BAT0"));
+        assert!(is_system_power_supply_name("BAT1"));
+        assert!(is_system_power_supply_name("AC"));
+        assert!(is_system_power_supply_name("AC0"));
+        assert!(is_system_power_supply_name("ACAD"));
+        assert!(!is_system_power_supply_name("hidpp_battery_0"));
+        assert!(!is_system_power_supply_name(
+            "sony_controller_battery_aa:bb"
+        ));
+        assert!(!is_system_power_supply_name("acoustic_headset"));
+
+        assert_eq!(
+            parse_linux_power_supply_battery("84\n", Some("Discharging\n")),
+            Some((84, false))
+        );
+        assert_eq!(
+            parse_linux_power_supply_battery("95", Some("Charging")),
+            Some((95, true))
+        );
+        assert_eq!(
+            parse_linux_power_supply_battery("100", Some("Full")),
+            Some((100, true))
+        );
+        assert_eq!(parse_linux_power_supply_battery("101", None), None);
+        assert_eq!(parse_linux_power_supply_battery("bad", None), None);
+    }
+
+    #[test]
+    fn parses_macos_pmset_and_ioreg_outputs() {
+        let discharging = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1234567)\t84%; discharging; 5:12 remaining present: true\n";
+        assert_eq!(parse_macos_pmset_batt(discharging), Some((84, false)));
+
+        let charging = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1234567)\t92%; charging; 0:25 remaining present: true\n";
+        assert_eq!(parse_macos_pmset_batt(charging), Some((92, true)));
+
+        let charged = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1234567)\t100%; charged; 0:00 remaining present: true\n";
+        assert_eq!(parse_macos_pmset_batt(charged), Some((100, true)));
+
+        let desktop = "Now drawing from 'AC Power'\n";
+        assert_eq!(parse_macos_pmset_batt(desktop), None);
+
+        let ioreg = r#"
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x100>
+    {
+      "Product" = "Magic Mouse"
+      "BatteryPercent" = 78
+    }
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x200>
+    {
+      "Product" = "WH-1000XM4"
+      "BatteryPercent" = 63
+    }
++-o AppleDeviceManagementHIDEventService  <class AppleDeviceManagementHIDEventService, id 0x300>
+    {
+      "Product" = "NoBattery"
+    }
+"#;
+        let devices = parse_macos_ioreg_hid_batteries(ioreg);
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].name, "Magic Mouse");
+        assert_eq!(devices[0].percent, 78);
+        assert_eq!(devices[0].kind, BatteryDeviceKind::Mouse);
+        assert_eq!(devices[1].name, "WH-1000XM4");
+        assert_eq!(devices[1].percent, 63);
+        assert_eq!(devices[1].kind, BatteryDeviceKind::Headset);
     }
 }

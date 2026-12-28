@@ -152,42 +152,66 @@ pub fn sanitize_game_profile_rule(mut rule: GameProfileRule) -> Result<GameProfi
     Ok(rule)
 }
 
-/// Returns the first enabled rule matching `exe_name` after normalization.
+/// Compares two executable/process names case-insensitively after taking the
+/// basename and stripping any trailing `.exe` extension on either side.
+/// Lets a rule written as `"cs2.exe"` or `"cs2"` match Linux `"cs2"` and Windows `"cs2.exe"`.
+pub fn exe_names_match(rule_exe: &str, running_proc: &str) -> bool {
+    let strip_exe = |raw: &str| -> String {
+        let norm = normalize_exe_name(raw);
+        norm.strip_suffix(".exe").unwrap_or(&norm).to_string()
+    };
+    let a = strip_exe(rule_exe);
+    let b = strip_exe(running_proc);
+    !a.is_empty() && a == b
+}
+
+/// Returns the first enabled rule matching `exe_name` after cross-platform normalization.
 pub fn match_game_profile<'a>(
     rules: &'a [GameProfileRule],
     exe_name: &str,
 ) -> Option<&'a GameProfileRule> {
-    let target = normalize_exe_name(exe_name);
-    if target.is_empty() {
+    if normalize_exe_name(exe_name).is_empty() {
         return None;
     }
     rules
         .iter()
-        .find(|rule| rule.enabled && normalize_exe_name(&rule.exe_name) == target)
+        .find(|rule| rule.enabled && exe_names_match(&rule.exe_name, exe_name))
 }
 
 /// Lists deduplicated visible top-level applications sorted alphabetically by `exe_name`,
-/// excluding DeviceHUB itself and common Windows shell hosts.
+/// excluding DeviceHUB itself and common desktop shell hosts.
 pub fn list_running_apps() -> Vec<RunningAppInfo> {
     #[cfg(windows)]
     {
         win32_impl::list_running_apps()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_impl::list_running_apps()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_impl::list_running_apps()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Vec::new()
     }
 }
 
-/// Zero-CPU event-driven foreground application watcher.
+/// Zero/near-zero CPU foreground application watcher.
 ///
-/// Runs a Win32 `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` inside a dedicated
-/// `GetMessageW` message loop thread and invokes the provided callback with the
-/// normalized lowercase `.exe` basename whenever the foreground app changes.
+/// On Windows, uses `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` on a dedicated
+/// `GetMessageW` message loop thread. On Linux, polls the active X11 window every
+/// 1.5s using a `Condvar` wait so shutdown is immediate and idle CPU stays ~0%.
 pub struct ForegroundWatcher {
     #[cfg(windows)]
     thread_id: u32,
     #[cfg(windows)]
+    join_handle: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+    #[cfg(target_os = "linux")]
+    stop: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    #[cfg(target_os = "linux")]
     join_handle: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -202,15 +226,27 @@ impl ForegroundWatcher {
                 join_handle: std::sync::Mutex::new(Some(handle)),
             })
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            let (stop, handle) = linux_impl::start_watcher(on_change)?;
+            Ok(Self {
+                stop,
+                join_handle: std::sync::Mutex::new(Some(handle)),
+            })
+        }
+        #[cfg(target_os = "macos")]
         {
             let _ = on_change;
-            Err("Foreground watcher is only supported on Windows".to_string())
+            Ok(Self {})
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            let _ = on_change;
+            Err("Foreground watcher is not supported on this platform".to_string())
         }
     }
 
-    /// Posts `WM_QUIT` to the watcher thread, unhooks the WinEvent hook, and joins cleanly.
-    /// Safe to call more than once.
+    /// Stops the watcher thread and joins cleanly. Safe to call more than once.
     pub fn shutdown(&self) {
         #[cfg(windows)]
         {
@@ -226,13 +262,372 @@ impl ForegroundWatcher {
                 }
             }
         }
+        #[cfg(target_os = "linux")]
+        {
+            let (lock, cvar) = &*self.stop;
+            {
+                let mut stopped = lock.lock().unwrap_or_else(|e| e.into_inner());
+                *stopped = true;
+            }
+            cvar.notify_all();
+            let handle = self
+                .join_handle
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(h) = handle {
+                if let Err(err) = h.join() {
+                    log::warn!("Foreground watcher thread panicked during shutdown: {err:?}");
+                }
+            }
+        }
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 impl Drop for ForegroundWatcher {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_linux_excluded_process(comm: &str) -> bool {
+    matches!(
+        comm.trim().to_ascii_lowercase().as_str(),
+        "" | "devicehub"
+            | "device-hub"
+            | "gnome-shell"
+            | "plasmashell"
+            | "xfce4-panel"
+            | "kwin_x11"
+            | "kwin_wayland"
+            | "xwayland"
+            | "mutter"
+            | "systemd"
+            | "dbus-daemon"
+            | "pulseaudio"
+            | "pipewire"
+            | "wireplumber"
+    )
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_wmctrl_lp(output: &str) -> Vec<(u32, String)> {
+    let mut rows = Vec::new();
+    for line in output.lines() {
+        let mut iter = line.split_whitespace();
+        let Some(_win_id) = iter.next() else {
+            continue;
+        };
+        let Some(_desktop) = iter.next() else {
+            continue;
+        };
+        let Some(pid_str) = iter.next() else {
+            continue;
+        };
+        let Ok(pid) = pid_str.parse::<u32>() else {
+            continue;
+        };
+        if pid == 0 {
+            continue;
+        }
+        let Some(_host) = iter.next() else {
+            continue;
+        };
+        // Advance past the 4th whitespace-delimited column so titles containing spaces
+        // or text matching the host/pid are preserved intact.
+        let mut pos = 0usize;
+        let mut ok = true;
+        for _ in 0..4 {
+            let Some(non_ws) = line[pos..].find(|c: char| !c.is_whitespace()) else {
+                ok = false;
+                break;
+            };
+            pos += non_ws;
+            let Some(tok_len) = line[pos..].find(char::is_whitespace) else {
+                ok = false;
+                break;
+            };
+            pos += tok_len;
+        }
+        if !ok {
+            continue;
+        }
+        let title = line[pos..].trim().to_string();
+        if !title.is_empty() {
+            rows.push((pid, title));
+        }
+    }
+    rows
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_xprop_window_id(output: &str) -> Option<String> {
+    let id = output.rsplit('#').next()?.trim();
+    if id.is_empty() || id == "0x0" || !id.starts_with("0x") {
+        None
+    } else {
+        Some(id.to_string())
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_xprop_client_list(output: &str) -> Vec<String> {
+    let Some(rest) = output.split_once('#').map(|(_, r)| r) else {
+        return Vec::new();
+    };
+    rest.split(',')
+        .map(|s| s.trim())
+        .filter(|s| s.starts_with("0x") && *s != "0x0")
+        .map(|s| s.to_string())
+        .collect()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_xprop_pid(output: &str) -> Option<u32> {
+    let val = output.split_once('=')?.1.trim();
+    let pid = val.parse::<u32>().ok()?;
+    if pid == 0 {
+        None
+    } else {
+        Some(pid)
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_xprop_wm_name(output: &str) -> Option<String> {
+    let raw = output.split_once('=')?.1.trim();
+    let unquoted = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw)
+        .trim();
+    if unquoted.is_empty() {
+        None
+    } else {
+        Some(unquoted.to_string())
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux_impl {
+    use super::{
+        is_linux_excluded_process, parse_wmctrl_lp, parse_xprop_client_list, parse_xprop_pid,
+        parse_xprop_window_id, parse_xprop_wm_name, RunningAppInfo,
+    };
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::os::unix::fs::MetadataExt;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::process::Command;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::thread::{self, JoinHandle};
+    use std::time::Duration;
+
+    const POLL_INTERVAL: Duration = Duration::from_millis(1500);
+
+    fn read_proc_comm(pid: u32) -> Option<String> {
+        let comm = fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+        let trimmed = comm.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    }
+
+    fn run_cmd(bin: &str, args: &[&str]) -> Option<String> {
+        let out = Command::new(bin).args(args).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn query_active_process_name() -> Option<String> {
+        if let Some(root_out) = run_cmd("xprop", &["-root", "_NET_ACTIVE_WINDOW"]) {
+            if let Some(win_id) = parse_xprop_window_id(&root_out) {
+                if let Some(pid_out) = run_cmd("xprop", &["-id", &win_id, "_NET_WM_PID"]) {
+                    if let Some(pid) = parse_xprop_pid(&pid_out) {
+                        if let Some(comm) = read_proc_comm(pid) {
+                            return Some(comm);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(pid_out) = run_cmd("xdotool", &["getactivewindow", "getwindowpid"]) {
+            if let Ok(pid) = pid_out.trim().parse::<u32>() {
+                if pid > 0 {
+                    return read_proc_comm(pid);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn list_running_apps() -> Vec<RunningAppInfo> {
+        let mut apps: BTreeMap<String, RunningAppInfo> = BTreeMap::new();
+
+        if let Some(wmctrl_out) = run_cmd("wmctrl", &["-lp"]) {
+            for (pid, title) in parse_wmctrl_lp(&wmctrl_out) {
+                let Some(comm) = read_proc_comm(pid) else {
+                    continue;
+                };
+                if is_linux_excluded_process(&comm) {
+                    continue;
+                }
+                let key = comm.to_lowercase();
+                apps.entry(key).or_insert(RunningAppInfo {
+                    exe_name: comm,
+                    window_title: title,
+                });
+            }
+            if !apps.is_empty() {
+                return apps.into_values().collect();
+            }
+        }
+
+        if let Some(client_out) = run_cmd("xprop", &["-root", "_NET_CLIENT_LIST"]) {
+            for win_id in parse_xprop_client_list(&client_out) {
+                let Some(pid) = run_cmd("xprop", &["-id", &win_id, "_NET_WM_PID"])
+                    .and_then(|s| parse_xprop_pid(&s))
+                else {
+                    continue;
+                };
+                let Some(comm) = read_proc_comm(pid) else {
+                    continue;
+                };
+                if is_linux_excluded_process(&comm) {
+                    continue;
+                }
+                let title = run_cmd("xprop", &["-id", &win_id, "_NET_WM_NAME"])
+                    .and_then(|s| parse_xprop_wm_name(&s))
+                    .or_else(|| {
+                        run_cmd("xprop", &["-id", &win_id, "WM_NAME"])
+                            .and_then(|s| parse_xprop_wm_name(&s))
+                    })
+                    .unwrap_or_else(|| comm.clone());
+                let key = comm.to_lowercase();
+                apps.entry(key).or_insert(RunningAppInfo {
+                    exe_name: comm,
+                    window_title: title,
+                });
+            }
+            if !apps.is_empty() {
+                return apps.into_values().collect();
+            }
+        }
+
+        // Last-resort fallback when running on pure Wayland without X11 tools.
+        let own_uid = fs::metadata("/proc/self").ok().map(|m| m.uid());
+        if let Ok(entries) = fs::read_dir("/proc") {
+            for entry in entries.flatten() {
+                let file_name = entry.file_name();
+                let Ok(pid) = file_name.to_string_lossy().parse::<u32>() else {
+                    continue;
+                };
+                if let Some(uid) = own_uid {
+                    let entry_uid = fs::metadata(entry.path()).ok().map(|m| m.uid());
+                    if entry_uid != Some(uid) {
+                        continue;
+                    }
+                }
+                let Some(comm) = read_proc_comm(pid) else {
+                    continue;
+                };
+                if is_linux_excluded_process(&comm) {
+                    continue;
+                }
+                let key = comm.to_lowercase();
+                apps.entry(key).or_insert(RunningAppInfo {
+                    window_title: comm.clone(),
+                    exe_name: comm,
+                });
+            }
+        }
+
+        apps.into_values().collect()
+    }
+
+    pub fn start_watcher(
+        on_change: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<(Arc<(Mutex<bool>, Condvar)>, JoinHandle<()>), String> {
+        let stop = Arc::new((Mutex::new(false), Condvar::new()));
+        let stop_thread = Arc::clone(&stop);
+
+        let handle = thread::Builder::new()
+            .name("devicehub-game-profile-watcher".to_string())
+            .spawn(move || {
+                let mut last_proc = String::new();
+                loop {
+                    if let Some(proc_name) = query_active_process_name() {
+                        if !proc_name.eq_ignore_ascii_case(&last_proc) {
+                            last_proc = proc_name.clone();
+                            if catch_unwind(AssertUnwindSafe(|| on_change(proc_name))).is_err() {
+                                log::warn!("Foreground watcher callback panicked");
+                            }
+                        }
+                    }
+
+                    let (lock, cvar) = &*stop_thread;
+                    let stopped = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    if *stopped {
+                        break;
+                    }
+                    let (stopped, _) = cvar
+                        .wait_timeout(stopped, POLL_INTERVAL)
+                        .unwrap_or_else(|e| e.into_inner());
+                    if *stopped {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| format!("Failed to spawn foreground watcher thread: {e}"))?;
+
+        Ok((stop, handle))
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_app_list(output: &str) -> Vec<RunningAppInfo> {
+    let mut apps: std::collections::BTreeMap<String, RunningAppInfo> =
+        std::collections::BTreeMap::new();
+    for part in output.split([',', '\n']) {
+        let name = part.trim();
+        let lower = name.to_ascii_lowercase();
+        if name.is_empty() || lower == "devicehub" || lower == "finder" {
+            continue;
+        }
+        apps.entry(lower).or_insert(RunningAppInfo {
+            exe_name: name.to_string(),
+            window_title: name.to_string(),
+        });
+    }
+    apps.into_values().collect()
+}
+
+#[cfg(target_os = "macos")]
+mod macos_impl {
+    use super::{parse_macos_app_list, RunningAppInfo};
+    use std::process::Command;
+
+    pub fn list_running_apps() -> Vec<RunningAppInfo> {
+        let Ok(output) = Command::new("osascript")
+            .args([
+                "-e",
+                "tell application \"System Events\" to get name of every application process whose background only is false",
+            ])
+            .output()
+        else {
+            return Vec::new();
+        };
+        if !output.status.success() {
+            return Vec::new();
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        parse_macos_app_list(&text)
     }
 }
 
@@ -672,5 +1067,77 @@ mod tests {
         let empty: GameProfileRule =
             serde_json::from_str("{}").expect("empty object should deserialize");
         assert_eq!(empty, GameProfileRule::default());
+    }
+
+    #[test]
+    fn exe_names_match_cross_platform() {
+        assert!(exe_names_match("cs2.exe", "cs2"));
+        assert!(exe_names_match("CS2", "cs2.exe"));
+        assert!(exe_names_match(r"C:\Steam\cs2.exe", "/opt/steam/CS2"));
+        assert!(!exe_names_match("cs2.exe", "dota2"));
+        assert!(!exe_names_match(".exe", ""));
+        assert!(!exe_names_match("   ", "cs2"));
+    }
+
+    #[test]
+    fn parses_linux_wmctrl_and_xprop_outputs() {
+        let wmctrl = "\
+0x03a00003  0 12345  myhost Mozilla Firefox
+0x04b00007  0 0      N/A Desktop
+0x05c00009  1 67890  myhost Counter-Strike 2
+";
+        let rows = parse_wmctrl_lp(wmctrl);
+        assert_eq!(
+            rows,
+            vec![
+                (12345, "Mozilla Firefox".to_string()),
+                (67890, "Counter-Strike 2".to_string()),
+            ]
+        );
+
+        assert_eq!(
+            parse_xprop_window_id("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x3a00003\n"),
+            Some("0x3a00003".to_string())
+        );
+        assert_eq!(
+            parse_xprop_window_id("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0\n"),
+            None
+        );
+        assert_eq!(
+            parse_xprop_client_list(
+                "_NET_CLIENT_LIST(WINDOW): window id # 0x0, 0x2000003, 0x3a00003\n"
+            ),
+            vec!["0x2000003".to_string(), "0x3a00003".to_string()]
+        );
+        assert_eq!(
+            parse_xprop_pid("_NET_WM_PID(CARDINAL) = 12345\n"),
+            Some(12345)
+        );
+        assert_eq!(parse_xprop_pid("_NET_WM_PID(CARDINAL) = 0\n"), None);
+        assert_eq!(
+            parse_xprop_wm_name("_NET_WM_NAME(UTF8_STRING) = \"Counter-Strike 2\"\n"),
+            Some("Counter-Strike 2".to_string())
+        );
+        assert!(is_linux_excluded_process("gnome-shell"));
+        assert!(is_linux_excluded_process("DeviceHUB"));
+        assert!(!is_linux_excluded_process("cs2"));
+    }
+
+    #[test]
+    fn parses_macos_visible_apps_list() {
+        let apps = parse_macos_app_list("Finder, Safari, DeviceHUB, Discord, safari\n");
+        assert_eq!(
+            apps,
+            vec![
+                RunningAppInfo {
+                    exe_name: "Discord".to_string(),
+                    window_title: "Discord".to_string(),
+                },
+                RunningAppInfo {
+                    exe_name: "Safari".to_string(),
+                    window_title: "Safari".to_string(),
+                },
+            ]
+        );
     }
 }

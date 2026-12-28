@@ -6,11 +6,8 @@
 
 use crate::traits::RgbColor;
 
-#[cfg_attr(not(windows), allow(dead_code))]
 const SAMPLE_WIDTH: usize = 16;
-#[cfg_attr(not(windows), allow(dead_code))]
 const SAMPLE_HEIGHT: usize = 9;
-#[cfg_attr(not(windows), allow(dead_code))]
 const SAMPLE_BYTES: usize = SAMPLE_WIDTH * SAMPLE_HEIGHT * 4;
 
 /// Temporal smoothing factor applied per frame (`0.0` = frozen, `1.0` = instant).

@@ -89,6 +89,12 @@ function safeReleaseUrl(raw, fallback) {
   }
 }
 
+function formatSizeMb(asset, fallback = "") {
+  return typeof asset?.size === "number" && asset.size > 0
+    ? `${(asset.size / (1024 * 1024)).toFixed(2)} MB`
+    : fallback;
+}
+
 function useLatestRelease() {
   const [release, setRelease] = useState(DEFAULT_RELEASE);
 
@@ -108,19 +114,32 @@ function useLatestRelease() {
         const assets = Array.isArray(data.assets) ? data.assets : [];
         const exeAsset = assets.find((asset) => asset?.name === "DeviceHUB.exe");
         const shaAsset = assets.find((asset) => asset?.name === "DeviceHUB.exe.sha256");
+        const appImageAsset = assets.find(
+          (asset) => typeof asset?.name === "string" && asset.name.toLowerCase().endsWith(".appimage"),
+        );
+        const debAsset = assets.find(
+          (asset) => typeof asset?.name === "string" && asset.name.toLowerCase().endsWith(".deb"),
+        );
+        const dmgAsset = assets.find(
+          (asset) => typeof asset?.name === "string" && asset.name.toLowerCase().endsWith(".dmg"),
+        );
 
         setRelease({
           version: typeof data.tag_name === "string" && data.tag_name.trim()
             ? data.tag_name.trim()
             : DEFAULT_RELEASE.version,
           exeUrl: safeReleaseUrl(exeAsset?.browser_download_url, DEFAULT_RELEASE.exeUrl),
-          exeSizeMb: typeof exeAsset?.size === "number" && exeAsset.size > 0
-            ? `${(exeAsset.size / (1024 * 1024)).toFixed(2)} MB`
-            : DEFAULT_RELEASE.exeSizeMb,
+          exeSizeMb: formatSizeMb(exeAsset, DEFAULT_RELEASE.exeSizeMb),
           shaUrl: safeReleaseUrl(shaAsset?.browser_download_url, DEFAULT_RELEASE.shaUrl),
           shaSizeKb: typeof shaAsset?.size === "number" && shaAsset.size > 0
             ? (shaAsset.size < 1024 ? "< 1 KB" : `${(shaAsset.size / 1024).toFixed(1)} KB`)
             : DEFAULT_RELEASE.shaSizeKb,
+          appImageUrl: safeReleaseUrl(appImageAsset?.browser_download_url, RELEASES_ALL),
+          appImageSizeMb: formatSizeMb(appImageAsset, ""),
+          debUrl: safeReleaseUrl(debAsset?.browser_download_url, RELEASES_ALL),
+          debSizeMb: formatSizeMb(debAsset, ""),
+          dmgUrl: safeReleaseUrl(dmgAsset?.browser_download_url, RELEASES_ALL),
+          dmgSizeMb: formatSizeMb(dmgAsset, ""),
         });
       } catch {
         // Keep fallback release metadata when offline, aborted, or rate-limited.
@@ -708,11 +727,33 @@ function DownloadSection({ t, release, visitorOs }) {
             <span className="dl-os-icon">
               <AppleIcon />
             </span>
-            {isMac && <span className="caption-3 dl-badge is-system">{dl.yourSystem}</span>}
+            <div className="dl-badges">
+              {isMac && <span className="caption-3 dl-badge is-system">{dl.yourSystem}</span>}
+              {dl.macos.badge && <span className="caption-3 dl-badge">{dl.macos.badge}</span>}
+            </div>
           </div>
           <div className="dl-card-head">
             <h3 className="heading-5">{dl.macos.name}</h3>
+            {dl.macos.sub && <p className="body-6 muted">{dl.macos.sub}</p>}
           </div>
+          <div className="dl-rows">
+            {(dl.macos.rows || []).map((row) => {
+              const href = release.dmgUrl || row.href || RELEASES_ALL;
+              const isDirect = href !== RELEASES_ALL;
+              return (
+                <a key={row.label} className="dl-row" href={href} download={isDirect || undefined}>
+                  <span className="dl-row-text">
+                    <span className="title-4 dl-row-label">{row.label}</span>
+                    <span className="caption-2 muted dl-row-meta">{release.dmgSizeMb || row.status}</span>
+                  </span>
+                  {isDirect
+                    ? <DownloadSimple size={18} aria-hidden="true" className="dl-row-icon" />
+                    : <ArrowUpRight size={16} aria-hidden="true" className="dl-row-icon" />}
+                </a>
+              );
+            })}
+          </div>
+          {dl.macos.note && <p className="caption-2 muted pretty dl-note">{dl.macos.note}</p>}
         </Reveal>
 
         <Reveal as="article" className={`card dl-card ${isLinux ? "is-current" : ""}`}>
@@ -722,7 +763,7 @@ function DownloadSection({ t, release, visitorOs }) {
             </span>
             <div className="dl-badges">
               {isLinux && <span className="caption-3 dl-badge is-system">{dl.yourSystem}</span>}
-              <span className="caption-3 dl-badge">{dl.comingSoon}</span>
+              {dl.linux.badge && <span className="caption-3 dl-badge">{dl.linux.badge}</span>}
             </div>
           </div>
           <div className="dl-card-head">
@@ -730,15 +771,25 @@ function DownloadSection({ t, release, visitorOs }) {
             <p className="body-6 muted">{dl.linux.sub}</p>
           </div>
           <div className="dl-rows">
-            {dl.linux.rows.map((row) => (
-              <div key={row.label} className="dl-row is-disabled" aria-disabled="true">
-                <span className="dl-row-text">
-                  <span className="title-4 dl-row-label">{row.label}</span>
-                  <span className="caption-2 muted">{row.status}</span>
-                </span>
-              </div>
-            ))}
+            {dl.linux.rows.map((row) => {
+              const isDeb = row.meta === ".deb";
+              const href = (isDeb ? release.debUrl : release.appImageUrl) || row.href || RELEASES_ALL;
+              const size = isDeb ? release.debSizeMb : release.appImageSizeMb;
+              const isDirect = href !== RELEASES_ALL;
+              return (
+                <a key={row.label} className="dl-row" href={href} download={isDirect || undefined}>
+                  <span className="dl-row-text">
+                    <span className="title-4 dl-row-label">{row.label}</span>
+                    <span className="caption-2 muted dl-row-meta">{size || row.status}</span>
+                  </span>
+                  {isDirect
+                    ? <DownloadSimple size={18} aria-hidden="true" className="dl-row-icon" />
+                    : <ArrowUpRight size={16} aria-hidden="true" className="dl-row-icon" />}
+                </a>
+              );
+            })}
           </div>
+          {dl.linux.note && <p className="caption-2 muted pretty dl-note">{dl.linux.note}</p>}
         </Reveal>
       </div>
 

@@ -253,6 +253,266 @@ mod win {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct LinuxCpuTimes {
+    total: u64,
+    idle: u64,
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_proc_stat(text: &str) -> Option<LinuxCpuTimes> {
+    let line = text.lines().find(|l| l.starts_with("cpu "))?;
+    let mut vals = line
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|t| t.parse::<u64>().ok());
+
+    let user = vals.next()?;
+    let nice = vals.next()?;
+    let system = vals.next()?;
+    let idle = vals.next()?;
+    let iowait = vals.next().unwrap_or(0);
+    let irq = vals.next().unwrap_or(0);
+    let softirq = vals.next().unwrap_or(0);
+    let steal = vals.next().unwrap_or(0);
+
+    let total = user
+        .saturating_add(nice)
+        .saturating_add(system)
+        .saturating_add(idle)
+        .saturating_add(iowait)
+        .saturating_add(irq)
+        .saturating_add(softirq)
+        .saturating_add(steal);
+    let idle_all = idle.saturating_add(iowait);
+    Some(LinuxCpuTimes {
+        total,
+        idle: idle_all,
+    })
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn compute_linux_cpu_percent(prev: LinuxCpuTimes, curr: LinuxCpuTimes) -> Option<u8> {
+    let total_delta = curr.total.checked_sub(prev.total)?;
+    let idle_delta = curr.idle.checked_sub(prev.idle)?;
+    if total_delta == 0 {
+        return None;
+    }
+    let busy_delta = total_delta.saturating_sub(idle_delta);
+    let pct = ((busy_delta as u128) * 100 + (total_delta as u128) / 2) / (total_delta as u128);
+    Some(pct.min(100) as u8)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_meminfo(text: &str) -> Option<(u8, u16, u16)> {
+    let mut total_kib: Option<u64> = None;
+    let mut avail_kib: Option<u64> = None;
+    let mut free_kib: Option<u64> = None;
+
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            total_kib = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok());
+        } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            avail_kib = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok());
+        } else if let Some(rest) = line.strip_prefix("MemFree:") {
+            free_kib = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok());
+        }
+    }
+
+    let total_kib = total_kib.filter(|&v| v > 0)?;
+    let avail_kib = avail_kib.or(free_kib)?;
+    let total_bytes = total_kib.saturating_mul(1024);
+    let avail_bytes = avail_kib.saturating_mul(1024).min(total_bytes);
+    let used_bytes = total_bytes.saturating_sub(avail_bytes);
+    let pct = ((used_bytes as u128) * 100 + (total_bytes as u128) / 2) / (total_bytes as u128);
+    Some((
+        pct.min(100) as u8,
+        bytes_to_gb_tenths(used_bytes),
+        bytes_to_gb_tenths(total_bytes),
+    ))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_millidegrees_temp_c(text: &str) -> Option<u8> {
+    let milli = text.trim().parse::<i64>().ok()?;
+    if milli < 0 {
+        return None;
+    }
+    let deg = (milli + 500) / 1000;
+    if deg > 200 {
+        return None;
+    }
+    u8::try_from(deg).ok()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_linux_gpu_hwmon_name(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "amdgpu" | "nouveau" | "radeon" | "i915" | "xe" | "nvidia"
+    )
+}
+
+#[cfg(target_os = "linux")]
+mod linux_impl {
+    use super::{
+        is_linux_gpu_hwmon_name, parse_linux_meminfo, parse_linux_proc_stat,
+        parse_millidegrees_temp_c, LinuxCpuTimes,
+    };
+    use std::fs;
+    use std::process::Command;
+
+    pub fn read_cpu_times() -> Option<LinuxCpuTimes> {
+        let text = fs::read_to_string("/proc/stat").ok()?;
+        parse_linux_proc_stat(&text)
+    }
+
+    pub fn read_ram_usage() -> Option<(u8, u16, u16)> {
+        let text = fs::read_to_string("/proc/meminfo").ok()?;
+        parse_linux_meminfo(&text)
+    }
+
+    pub fn read_hwmon_gpu_temp_c() -> Option<u8> {
+        let entries = fs::read_dir("/sys/class/hwmon").ok()?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(name) = fs::read_to_string(path.join("name")) else {
+                continue;
+            };
+            if !is_linux_gpu_hwmon_name(&name) {
+                continue;
+            }
+            if let Ok(temp_text) = fs::read_to_string(path.join("temp1_input")) {
+                if let Some(temp_c) = parse_millidegrees_temp_c(&temp_text) {
+                    return Some(temp_c);
+                }
+            }
+        }
+        None
+    }
+
+    pub enum NvidiaSmiRead {
+        Temp(u8),
+        TransientNone,
+        Unavailable,
+    }
+
+    pub fn read_nvidia_smi_temp_c() -> NvidiaSmiRead {
+        let output = match Command::new("nvidia-smi")
+            .args([
+                "--query-gpu=temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ])
+            .output()
+        {
+            Ok(out) => out,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return NvidiaSmiRead::Unavailable;
+            }
+            Err(_) => return NvidiaSmiRead::Unavailable,
+        };
+        if !output.status.success() {
+            return NvidiaSmiRead::Unavailable;
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        match text
+            .lines()
+            .next()
+            .and_then(|l| l.trim().parse::<u8>().ok())
+        {
+            Some(temp_c) => NvidiaSmiRead::Temp(temp_c),
+            None => NvidiaSmiRead::TransientNone,
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_vm_stat_ram(total_bytes: u64, vm_stat_output: &str) -> Option<(u8, u16, u16)> {
+    if total_bytes == 0 {
+        return None;
+    }
+
+    let mut page_size: u64 = 4096;
+    let mut active_pages: Option<u64> = None;
+    let mut wired_pages: Option<u64> = None;
+    let mut compressed_pages: u64 = 0;
+
+    for line in vm_stat_output.lines() {
+        let trimmed = line.trim();
+        if let Some(idx) = trimmed.find("page size of ") {
+            let rest = &trimmed[idx + "page size of ".len()..];
+            if let Some(sz) = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|&v| v > 0)
+            {
+                page_size = sz;
+            }
+            continue;
+        }
+        let parse_pages = |prefix: &str| -> Option<u64> {
+            let rest = trimmed.strip_prefix(prefix)?;
+            rest.trim().trim_end_matches('.').parse::<u64>().ok()
+        };
+        if let Some(v) = parse_pages("Pages active:") {
+            active_pages = Some(v);
+        } else if let Some(v) = parse_pages("Pages wired down:") {
+            wired_pages = Some(v);
+        } else if let Some(v) = parse_pages("Pages occupied by compressor:") {
+            compressed_pages = v;
+        }
+    }
+
+    let used_pages = active_pages?
+        .saturating_add(wired_pages.unwrap_or(0))
+        .saturating_add(compressed_pages);
+    let used_bytes = used_pages.saturating_mul(page_size).min(total_bytes);
+    let pct = ((used_bytes as u128) * 100 + (total_bytes as u128) / 2) / (total_bytes as u128);
+    Some((
+        pct.min(100) as u8,
+        bytes_to_gb_tenths(used_bytes),
+        bytes_to_gb_tenths(total_bytes),
+    ))
+}
+
+#[cfg(target_os = "macos")]
+mod macos_impl {
+    use super::parse_macos_vm_stat_ram;
+    use std::process::Command;
+
+    pub fn read_ram_usage() -> Option<(u8, u16, u16)> {
+        let memsize_out = Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()?;
+        if !memsize_out.status.success() {
+            return None;
+        }
+        let total_bytes = String::from_utf8_lossy(&memsize_out.stdout)
+            .trim()
+            .parse::<u64>()
+            .ok()?;
+
+        let vm_out = Command::new("vm_stat").output().ok()?;
+        if !vm_out.status.success() {
+            return None;
+        }
+        let vm_text = String::from_utf8_lossy(&vm_out.stdout);
+        parse_macos_vm_stat_ram(total_bytes, &vm_text)
+    }
+}
+
 #[cfg(windows)]
 enum NvmlState {
     Uninitialized,
@@ -260,13 +520,24 @@ enum NvmlState {
     Unavailable,
 }
 
-/// Stateful, opt-in reader for CPU %, RAM %, and NVIDIA GPU temperature.
+#[cfg(target_os = "linux")]
+enum NvidiaSmiState {
+    Available,
+    Unavailable,
+}
+
+/// Stateful, opt-in reader for CPU %, RAM %, and GPU temperature.
 ///
 /// Performs no system calls or library loads during construction.
 pub struct TelemetryReader {
+    #[cfg(windows)]
     prev_cpu: Option<CpuTimes>,
     #[cfg(windows)]
     nvml: NvmlState,
+    #[cfg(target_os = "linux")]
+    prev_linux_cpu: Option<LinuxCpuTimes>,
+    #[cfg(target_os = "linux")]
+    nvidia_smi: NvidiaSmiState,
 }
 
 impl Default for TelemetryReader {
@@ -279,9 +550,14 @@ impl TelemetryReader {
     /// Creates a new telemetry reader with zero upfront overhead.
     pub fn new() -> Self {
         Self {
+            #[cfg(windows)]
             prev_cpu: None,
             #[cfg(windows)]
             nvml: NvmlState::Uninitialized,
+            #[cfg(target_os = "linux")]
+            prev_linux_cpu: None,
+            #[cfg(target_os = "linux")]
+            nvidia_smi: NvidiaSmiState::Available,
         }
     }
 
@@ -305,8 +581,38 @@ impl TelemetryReader {
                     out.ram_total_gb_tenths = Some(total_tenths);
                 }
             }
+            #[cfg(target_os = "linux")]
+            {
+                if let Some(curr) = linux_impl::read_cpu_times() {
+                    if let Some(prev) = self.prev_linux_cpu {
+                        out.cpu_percent = compute_linux_cpu_percent(prev, curr);
+                    }
+                    self.prev_linux_cpu = Some(curr);
+                }
+
+                if let Some((pct, used_tenths, total_tenths)) = linux_impl::read_ram_usage() {
+                    out.ram_percent = Some(pct);
+                    out.ram_used_gb_tenths = Some(used_tenths);
+                    out.ram_total_gb_tenths = Some(total_tenths);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            {
+                if let Some((pct, used_tenths, total_tenths)) = macos_impl::read_ram_usage() {
+                    out.ram_percent = Some(pct);
+                    out.ram_used_gb_tenths = Some(used_tenths);
+                    out.ram_total_gb_tenths = Some(total_tenths);
+                }
+            }
         } else {
-            self.prev_cpu = None;
+            #[cfg(windows)]
+            {
+                self.prev_cpu = None;
+            }
+            #[cfg(target_os = "linux")]
+            {
+                self.prev_linux_cpu = None;
+            }
         }
 
         if read_gpu_temp {
@@ -331,7 +637,25 @@ impl TelemetryReader {
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    fn read_gpu_temp_c(&mut self) -> Option<u8> {
+        if let Some(temp) = linux_impl::read_hwmon_gpu_temp_c() {
+            return Some(temp);
+        }
+        if matches!(self.nvidia_smi, NvidiaSmiState::Unavailable) {
+            return None;
+        }
+        match linux_impl::read_nvidia_smi_temp_c() {
+            linux_impl::NvidiaSmiRead::Temp(temp) => Some(temp),
+            linux_impl::NvidiaSmiRead::TransientNone => None,
+            linux_impl::NvidiaSmiRead::Unavailable => {
+                self.nvidia_smi = NvidiaSmiState::Unavailable;
+                None
+            }
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
     fn read_gpu_temp_c(&mut self) -> Option<u8> {
         None
     }
@@ -439,5 +763,74 @@ mod tests {
     fn disabled_telemetry_returns_empty_snapshot() {
         let mut reader = TelemetryReader::new();
         assert_eq!(reader.sample(false, false), SystemTelemetry::default());
+    }
+
+    #[test]
+    fn linux_proc_stat_parsing_and_cpu_percent() {
+        let stat1 = "cpu  1000 0 500 8000 500 0 0 0 0 0\ncpu0 500 0 250 4000 250 0 0 0 0 0\n";
+        let stat2 = "cpu  1250 0 750 8500 500 0 0 0 0 0\n";
+        let t1 = parse_linux_proc_stat(stat1).expect("stat1 should parse");
+        let t2 = parse_linux_proc_stat(stat2).expect("stat2 should parse");
+        assert_eq!(
+            t1,
+            LinuxCpuTimes {
+                total: 10000,
+                idle: 8500
+            }
+        );
+        assert_eq!(
+            t2,
+            LinuxCpuTimes {
+                total: 11000,
+                idle: 9000
+            }
+        );
+        assert_eq!(compute_linux_cpu_percent(t1, t2), Some(50));
+        assert_eq!(compute_linux_cpu_percent(t1, t1), None);
+        assert_eq!(compute_linux_cpu_percent(t2, t1), None);
+        assert_eq!(parse_linux_proc_stat("cpu0 1 2 3 4\n"), None);
+    }
+
+    #[test]
+    fn linux_meminfo_and_hwmon_temp_parsing() {
+        let meminfo = "\
+MemTotal:       16777216 kB
+MemFree:         2097152 kB
+MemAvailable:    8388608 kB
+Buffers:          512000 kB
+";
+        assert_eq!(parse_linux_meminfo(meminfo), Some((50, 80, 160)));
+
+        let meminfo_fallback = "\
+MemTotal:       16777216 kB
+MemFree:         4194304 kB
+";
+        assert_eq!(parse_linux_meminfo(meminfo_fallback), Some((75, 120, 160)));
+        assert_eq!(parse_linux_meminfo("MemTotal: 0 kB\n"), None);
+
+        assert_eq!(parse_millidegrees_temp_c("64500\n"), Some(65));
+        assert_eq!(parse_millidegrees_temp_c("52000"), Some(52));
+        assert_eq!(parse_millidegrees_temp_c("-1000"), None);
+        assert_eq!(parse_millidegrees_temp_c("250000"), None);
+        assert!(is_linux_gpu_hwmon_name("amdgpu\n"));
+        assert!(is_linux_gpu_hwmon_name("nvidia"));
+        assert!(!is_linux_gpu_hwmon_name("coretemp"));
+    }
+
+    #[test]
+    fn macos_vm_stat_parsing() {
+        let vm_stat = "\
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               10000.
+Pages active:                            262144.
+Pages inactive:                          100000.
+Pages wired down:                        131072.
+Pages occupied by compressor:            131072.
+";
+        // (262144 + 131072 + 131072) * 16384 = 524288 * 16384 = 8 GiB out of 16 GiB
+        let total = 16u64 * 1024 * 1024 * 1024;
+        assert_eq!(parse_macos_vm_stat_ram(total, vm_stat), Some((50, 80, 160)));
+        assert_eq!(parse_macos_vm_stat_ram(0, vm_stat), None);
+        assert_eq!(parse_macos_vm_stat_ram(total, "invalid"), None);
     }
 }

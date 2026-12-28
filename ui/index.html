@@ -716,7 +716,7 @@
 
             <!-- Power states + Presets -->
             <div class="stage-bottom">
-              <div class="mini-card">
+              <div class="mini-card" id="powerStatesCard">
                 <div class="mini-title" data-i18n="power_states_title">POWER STATES</div>
                 <div class="toggle-row">
                   <label class="f-check"><input type="checkbox" id="pwrAwake" checked /> <span data-i18n="pwr_awake">Awake</span></label>
@@ -1429,7 +1429,7 @@
               </div>
             </div>
 
-            <div class="pref-row switch-row">
+            <div class="pref-row switch-row" id="stickyKeysRow">
               <div class="pref-copy">
                 <strong data-i18n="games_sticky_title">Sticky Keys &amp; Filter Keys Popups</strong>
                 <span data-i18n="games_sticky_sub">Prevents 5x Shift or 8s Right Shift dialogs from minimizing your game</span>
@@ -2205,7 +2205,7 @@
           </div>
 
           <!-- CARD 2: 1-CLICK EMULATE CHINESE GAMEPAD -->
-          <div class="fusion-panel">
+          <div class="fusion-panel" id="gpEmulationCard">
             <div class="mini-head wrap-head">
               <div class="gp-card-heading">
                 <span class="panel-title no-margin" data-i18n="gp_emu_panel_title">EMULATE FOR GAMES (1-CLICK)</span>
@@ -2263,10 +2263,10 @@
             <div class="gp-emu-error hidden" id="gpEmuError" role="alert"></div>
 
             <div class="zone-note gp-vigem-banner" id="gpVigemBanner">
-              <span class="zone-pill">ViGEmBus</span>
+              <span class="zone-pill" id="gpVigemBannerPill">ViGEmBus</span>
               <div class="gp-vigem-copy">
-                <strong data-i18n="gp_vigem_title">ViGEmBus Driver Required for Emulation</strong>
-                <span data-i18n="gp_vigem_desc">Virtual Xbox 360 / DualShock 4 emulation requires the free open-source ViGEmBus driver. Live Tester, Circularity Test, and Deadzone tuning work immediately without it.</span>
+                <strong id="gpVigemBannerTitle" data-i18n="gp_vigem_title">ViGEmBus Driver Required for Emulation</strong>
+                <span id="gpVigemBannerDesc" data-i18n="gp_vigem_desc">Virtual Xbox 360 / DualShock 4 emulation requires the free open-source ViGEmBus driver. Live Tester, Circularity Test, and Deadzone tuning work immediately without it.</span>
               </div>
               <button type="button" class="f-btn primary gp-vigem-btn" id="btnGpDownloadVigem" data-i18n="gp_vigem_download_btn">⬇ Download ViGEmBus Driver (GitHub)</button>
             </div>
@@ -2644,14 +2644,14 @@
               </div>
               <input type="checkbox" id="prefAutostart" />
             </label>
-            <label class="pref-row">
+            <label class="pref-row" id="prefTaskbarStripRow">
               <div class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip">Taskbar Battery Strip + 12h Hover Card (near clock)</strong>
                 <span data-i18n="pref_taskbar_strip_sub">Native Windows 11/10 strip next to the clock with device icons, percentages, and a 12-hour chart card on hover</span>
               </div>
               <input type="checkbox" id="prefTaskbarStrip" checked />
             </label>
-            <div class="pref-row">
+            <div class="pref-row" id="prefTaskbarStripBgRow">
               <div class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_bg">Battery overlay background &amp; position</strong>
                 <span data-i18n="pref_taskbar_strip_bg_sub">Drag the overlay anywhere with LMB; position is saved automatically</span>
@@ -2667,28 +2667,28 @@
                 <button type="button" class="f-btn ghost" id="btnResetStripPos" data-i18n="strip_reset_pos">↺ Reset</button>
               </div>
             </div>
-            <label class="pref-row">
+            <label class="pref-row" id="prefTaskbarStripBtRow">
               <div class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_bt">Show extra Bluetooth devices on strip</strong>
                 <span data-i18n="pref_taskbar_strip_bt_sub">Include gamepads, phones, speakers, and other Bluetooth devices reporting battery</span>
               </div>
               <input type="checkbox" id="prefTaskbarStripBtExtras" checked />
             </label>
-            <label class="pref-row">
+            <label class="pref-row" id="prefTaskbarStripLaptopRow">
               <div class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_laptop">Show laptop battery on strip</strong>
                 <span data-i18n="pref_taskbar_strip_laptop_sub">Display the system laptop battery alongside your wireless peripherals</span>
               </div>
               <input type="checkbox" id="prefTaskbarStripLaptop" checked />
             </label>
-            <label class="pref-row">
+            <label class="pref-row" id="prefTaskbarStripMicMuteRow">
               <div class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_mic_mute">Show MIC OFF badge when microphone is muted</strong>
                 <span data-i18n="pref_taskbar_strip_mic_mute_sub">Displays a red MIC OFF indicator on the battery strip while the default microphone is muted</span>
               </div>
               <input type="checkbox" id="prefTaskbarStripMicMute" checked />
             </label>
-            <label class="pref-row">
+            <label class="pref-row" id="prefShowWidgetRow">
               <div class="pref-copy">
                 <strong data-i18n="pref_tray_icons">Windows Taskbar Battery Icons (near clock)</strong>
                 <span data-i18n="pref_tray_icons_sub">Separate numeric battery icons for headset and mouse in the system tray</span>

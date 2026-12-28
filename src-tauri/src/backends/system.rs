@@ -9,7 +9,7 @@ use url::Url;
 use std::ffi::c_void;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::process::Command;
 #[cfg(windows)]
 use windows::core::{w, PCWSTR};
@@ -42,13 +42,18 @@ const LEGACY_REPO_PATH: &str = "/FafuckTuf/ASUSlightHub";
 const LEGACY_REPO_PATH_PREFIX: &str = "/FafuckTuf/ASUSlightHub/";
 const LEGACY_RELEASE_DOWNLOAD_PREFIX: &str = "/FafuckTuf/ASUSlightHub/releases/download/";
 const EXPECTED_EXE_ASSET: &str = "DeviceHUB.exe";
+#[cfg(windows)]
 const EXPECTED_SHA256_ASSET: &str = "DeviceHUB.exe.sha256";
 const LEGACY_EXE_ASSET: &str = "ASUSlightHub.exe";
+#[cfg(windows)]
 const LEGACY_SHA256_ASSET: &str = "ASUSlightHub.exe.sha256";
 const FALLBACK_SHA256_ASSET: &str = "sha256sums.txt";
 
+#[cfg(windows)]
 const MIN_OTA_EXE_BYTES: u64 = 1_000_000;
+#[cfg(windows)]
 const MAX_OTA_EXE_BYTES: u64 = 200_000_000;
+#[cfg(windows)]
 const MAX_SHA256_FILE_BYTES: u64 = 64 * 1024;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -412,6 +417,7 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<(), String> {
 }
 
 /// Streams `path` through SHA-256 in 64 KiB chunks while validating the PE `MZ` header.
+#[cfg(any(windows, test))]
 fn verify_exe_file_sha256(path: &std::path::Path, expected_hex: &str) -> Result<(), String> {
     use std::io::Read;
 
@@ -670,7 +676,251 @@ pub fn build_motherboard_info(
     }
 }
 
-/// Reads motherboard SMBIOS identity once from the Windows BIOS registry and caches it via `OnceLock`.
+/// Formats a raw system product name into a sanitized [`DeviceModelInfo`].
+pub fn build_device_model_info(raw_product: &str) -> DeviceModelInfo {
+    let parts: Vec<&str> = raw_product.split_whitespace().collect();
+    let (display_name, model_code) = if let Some(last) = parts.last() {
+        if last.contains('_') && parts.len() > 1 {
+            let code = last.split('_').next().unwrap_or(last).to_string();
+            let name = parts[..parts.len() - 1].join(" ");
+            (name, code)
+        } else {
+            (raw_product.to_string(), String::new())
+        }
+    } else {
+        (raw_product.to_string(), String::new())
+    };
+
+    let short_name = if display_name.chars().count() > 18 {
+        display_name
+            .chars()
+            .take(18)
+            .collect::<String>()
+            .trim()
+            .to_string()
+    } else {
+        display_name.clone()
+    };
+
+    DeviceModelInfo {
+        display_name,
+        short_name,
+        model_code,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_dmi_field(path: &str) -> Option<String> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let trimmed = raw.trim();
+    if is_placeholder_smbios_value(trimmed) {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn detect_linux_is_laptop() -> bool {
+    if let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") {
+        if entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("BAT"))
+        {
+            return true;
+        }
+    }
+    if let Ok(chassis) = std::fs::read_to_string("/sys/class/dmi/id/chassis_type") {
+        return is_laptop_chassis_type(&chassis);
+    }
+    false
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_laptop_chassis_type(raw: &str) -> bool {
+    matches!(
+        raw.trim(),
+        "8" | "9" | "10" | "11" | "14" | "30" | "31" | "32"
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn read_macos_hw_model() -> Option<String> {
+    let out = Command::new("sysctl")
+        .args(["-n", "hw.model"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let model = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if model.is_empty() {
+        None
+    } else {
+        Some(model)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_autostart_path() -> Option<PathBuf> {
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".config")))?;
+    Some(config_home.join("autostart").join("devicehub.desktop"))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn format_linux_desktop_entry(exe_path: &Path) -> String {
+    let escaped = exe_path
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=DeviceHUB\n\
+         Exec=\"{escaped}\" --minimized\n\
+         X-GNOME-Autostart-enabled=true\n\
+         Terminal=false\n"
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn macos_launch_agent_path() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| {
+        h.join("Library")
+            .join("LaunchAgents")
+            .join("com.devicehub.app.plist")
+    })
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn xml_escape(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn format_macos_launch_agent_plist(exe_path: &Path) -> String {
+    let escaped = xml_escape(&exe_path.to_string_lossy());
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n\
+         <dict>\n\
+             <key>Label</key>\n\
+             <string>com.devicehub.app</string>\n\
+             <key>ProgramArguments</key>\n\
+             <array>\n\
+                 <string>{escaped}</string>\n\
+                 <string>--minimized</string>\n\
+             </array>\n\
+             <key>RunAtLoad</key>\n\
+             <true/>\n\
+         </dict>\n\
+         </plist>\n"
+    )
+}
+
+#[cfg(any(not(windows), test))]
+fn parse_github_release_json_for_suffix(
+    json: &str,
+    preferred_suffix: &str,
+    default_url: &str,
+) -> Option<UpdateCheckResult> {
+    let root: serde_json::Value = serde_json::from_str(json).ok()?;
+    let raw_tag = root.get("tag_name")?.as_str()?.trim();
+    if raw_tag.is_empty() {
+        return None;
+    }
+    let latest = raw_tag
+        .strip_prefix('v')
+        .or_else(|| raw_tag.strip_prefix('V'))
+        .unwrap_or(raw_tag)
+        .to_string();
+    let rel_url = root
+        .get("html_url")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| is_safe_github_url(s))
+        .unwrap_or(default_url)
+        .to_string();
+
+    let suffix_lower = preferred_suffix.to_ascii_lowercase();
+    let mut dl_asset_name: Option<String> = None;
+    let mut dl_url: Option<String> = None;
+    let mut sha_url: Option<String> = None;
+
+    if let Some(assets) = root.get("assets").and_then(serde_json::Value::as_array) {
+        for asset in assets {
+            let Some(name) = asset.get("name").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(url) = asset
+                .get("browser_download_url")
+                .and_then(serde_json::Value::as_str)
+            else {
+                continue;
+            };
+            if !is_safe_release_download_url(url) {
+                continue;
+            }
+            if dl_url.is_none() && name.to_ascii_lowercase().ends_with(&suffix_lower) {
+                dl_asset_name = Some(name.to_ascii_lowercase());
+                dl_url = Some(url.to_string());
+            }
+        }
+
+        let expected_sha_name = dl_asset_name.map(|n| format!("{n}.sha256"));
+        for asset in assets {
+            let Some(name) = asset.get("name").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(url) = asset
+                .get("browser_download_url")
+                .and_then(serde_json::Value::as_str)
+            else {
+                continue;
+            };
+            if !is_safe_release_download_url(url) {
+                continue;
+            }
+            let lower = name.to_ascii_lowercase();
+            if expected_sha_name.as_deref() == Some(lower.as_str()) {
+                sha_url = Some(url.to_string());
+                break;
+            }
+            if sha_url.is_none() && lower == FALLBACK_SHA256_ASSET {
+                sha_url = Some(url.to_string());
+            }
+        }
+    }
+
+    let update_available = is_newer_version(&latest, APP_VERSION);
+    let message = if update_available {
+        format!("Доступне оновлення v{latest}")
+    } else {
+        format!("У вас остання версія (v{APP_VERSION})")
+    };
+
+    Some(UpdateCheckResult {
+        current_version: APP_VERSION.into(),
+        latest_version: Some(latest),
+        update_available,
+        release_url: rel_url,
+        download_url: dl_url,
+        sha256_url: sha_url,
+        expected_sha256: None,
+        message,
+    })
+}
+
+/// Reads motherboard SMBIOS identity once from the OS and caches it via `OnceLock`.
 pub fn detect_motherboard() -> MotherboardInfo {
     CACHED_MOTHERBOARD
         .get_or_init(|| {
@@ -682,7 +932,22 @@ pub fn detect_motherboard() -> MotherboardInfo {
                 build_motherboard_info(mfg.as_deref(), prod.as_deref(), is_laptop)
             }
 
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
+            {
+                let mfg = read_dmi_field("/sys/class/dmi/id/board_vendor");
+                let prod = read_dmi_field("/sys/class/dmi/id/board_name");
+                let is_laptop = detect_linux_is_laptop();
+                build_motherboard_info(mfg.as_deref(), prod.as_deref(), is_laptop)
+            }
+
+            #[cfg(target_os = "macos")]
+            {
+                let model = read_macos_hw_model();
+                let is_laptop = model.as_deref().is_some_and(|m| m.starts_with("MacBook"));
+                build_motherboard_info(Some("Apple"), model.as_deref(), is_laptop)
+            }
+
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             {
                 build_motherboard_info(None, None, false)
             }
@@ -690,7 +955,7 @@ pub fn detect_motherboard() -> MotherboardInfo {
         .clone()
 }
 
-/// Reads the real PC / laptop model name once from Windows BIOS Registry and caches it via `OnceLock`.
+/// Reads the real PC / laptop model name once from the OS and caches it via `OnceLock`.
 pub fn detect_system_model() -> DeviceModelInfo {
     CACHED_MODEL
         .get_or_init(|| {
@@ -713,38 +978,24 @@ pub fn detect_system_model() -> DeviceModelInfo {
                     .or_else(|| query_val(w!("BaseBoardProduct")))
                     .unwrap_or_else(|| "PC Keyboard".into());
 
-                let parts: Vec<&str> = raw_product.split_whitespace().collect();
-                let (display_name, model_code) = if let Some(last) = parts.last() {
-                    if last.contains('_') && parts.len() > 1 {
-                        let code = last.split('_').next().unwrap_or(last).to_string();
-                        let name = parts[..parts.len() - 1].join(" ");
-                        (name, code)
-                    } else {
-                        (raw_product.clone(), String::new())
-                    }
-                } else {
-                    (raw_product.clone(), String::new())
-                };
-
-                let short_name = if display_name.chars().count() > 18 {
-                    display_name
-                        .chars()
-                        .take(18)
-                        .collect::<String>()
-                        .trim()
-                        .to_string()
-                } else {
-                    display_name.clone()
-                };
-
-                DeviceModelInfo {
-                    display_name,
-                    short_name,
-                    model_code,
-                }
+                build_device_model_info(&raw_product)
             }
 
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
+            {
+                let raw_product = read_dmi_field("/sys/class/dmi/id/product_name")
+                    .or_else(|| read_dmi_field("/sys/class/dmi/id/board_name"))
+                    .unwrap_or_else(|| "PC Keyboard".into());
+                build_device_model_info(&raw_product)
+            }
+
+            #[cfg(target_os = "macos")]
+            {
+                let raw_product = read_macos_hw_model().unwrap_or_else(|| "Mac".into());
+                build_device_model_info(&raw_product)
+            }
+
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             DeviceModelInfo {
                 display_name: "Keyboard".into(),
                 short_name: "Keyboard".into(),
@@ -754,7 +1005,7 @@ pub fn detect_system_model() -> DeviceModelInfo {
         .clone()
 }
 
-/// Checks if DeviceHUB is registered in Windows startup (`HKCU\...\Run`).
+/// Checks if DeviceHUB is registered to launch at login/startup.
 pub fn is_autostart_enabled() -> bool {
     #[cfg(windows)]
     {
@@ -762,14 +1013,22 @@ pub fn is_autostart_enabled() -> bool {
             .map(|v| !v.trim().is_empty())
             .unwrap_or(false)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_autostart_path().is_some_and(|p| p.is_file())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_launch_agent_path().is_some_and(|p| p.is_file())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         false
     }
 }
 
-/// Enables or disables starting DeviceHUB automatically with Windows (launching with `--minimized`).
-/// Also removes any legacy `ASUSlightHub` Run value so Windows never launches duplicate entries.
+/// Enables or disables starting DeviceHUB automatically with the OS (launching with `--minimized`).
+/// On Windows, also removes any legacy `ASUSlightHub` Run value so Windows never launches duplicate entries.
 pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -799,14 +1058,56 @@ pub fn set_autostart_enabled(enable: bool) -> Result<(), String> {
             Ok(())
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let path = linux_autostart_path()
+            .ok_or_else(|| "Cannot resolve XDG autostart directory".to_string())?;
+        if enable {
+            let exe =
+                std::env::current_exe().map_err(|e| format!("Cannot resolve exe path: {e}"))?;
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+            }
+            std::fs::write(&path, format_linux_desktop_entry(&exe))
+                .map_err(|e| format!("Failed to write {}: {e}", path.display()))
+        } else {
+            match std::fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!("Failed to remove {}: {e}", path.display())),
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let path = macos_launch_agent_path()
+            .ok_or_else(|| "Cannot resolve ~/Library/LaunchAgents directory".to_string())?;
+        if enable {
+            let exe =
+                std::env::current_exe().map_err(|e| format!("Cannot resolve exe path: {e}"))?;
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+            }
+            std::fs::write(&path, format_macos_launch_agent_plist(&exe))
+                .map_err(|e| format!("Failed to write {}: {e}", path.display()))
+        } else {
+            match std::fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!("Failed to remove {}: {e}", path.display())),
+            }
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = enable;
         Ok(())
     }
 }
 
-/// If autostart is currently enabled in `HKCU\...\Run`, ensures its command points to the current
+/// If autostart is currently enabled, ensures its command points to the current
 /// executable path and includes `--minimized`. Returns `Ok(true)` if the entry was updated.
 pub fn ensure_autostart_path_current() -> Result<bool, String> {
     #[cfg(windows)]
@@ -827,7 +1128,43 @@ pub fn ensure_autostart_path_current() -> Result<bool, String> {
         );
         Ok(true)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let Some(path) = linux_autostart_path() else {
+            return Ok(false);
+        };
+        if !path.is_file() {
+            return Ok(false);
+        }
+        let exe = std::env::current_exe().map_err(|e| format!("Cannot resolve exe path: {e}"))?;
+        let expected = format_linux_desktop_entry(&exe);
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        if existing == expected {
+            return Ok(false);
+        }
+        std::fs::write(&path, expected)
+            .map_err(|e| format!("Failed to update {}: {e}", path.display()))?;
+        Ok(true)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let Some(path) = macos_launch_agent_path() else {
+            return Ok(false);
+        };
+        if !path.is_file() {
+            return Ok(false);
+        }
+        let exe = std::env::current_exe().map_err(|e| format!("Cannot resolve exe path: {e}"))?;
+        let expected = format_macos_launch_agent_plist(&exe);
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        if existing == expected {
+            return Ok(false);
+        }
+        std::fs::write(&path, expected)
+            .map_err(|e| format!("Failed to update {}: {e}", path.display()))?;
+        Ok(true)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Ok(false)
     }
@@ -910,6 +1247,37 @@ Write-Output "$($r.tag_name)|$($r.html_url)|$dl|$sh"
                         expected_sha256: None,
                         message: msg,
                     };
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        let preferred_suffix = if cfg!(target_os = "macos") {
+            ".dmg"
+        } else {
+            ".appimage"
+        };
+        if let Ok(out) = Command::new("curl")
+            .args([
+                "-fsSL",
+                "-H",
+                "User-Agent: DeviceHUB",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "--max-time",
+                "10",
+                GITHUB_RELEASES_API,
+            ])
+            .output()
+        {
+            if out.status.success() {
+                let body = String::from_utf8_lossy(&out.stdout);
+                if let Some(res) =
+                    parse_github_release_json_for_suffix(&body, preferred_suffix, &default_url)
+                {
+                    return res;
                 }
             }
         }
@@ -1158,7 +1526,7 @@ pub fn cleanup_ota_artifacts() {
     }
 }
 
-/// Returns `(battery_percent 0..=100, is_ac_plugged)` for the laptop via Win32 `GetSystemPowerStatus`.
+/// Returns `(battery_percent 0..=100, is_ac_plugged)` for the laptop via OS power telemetry.
 pub fn get_laptop_battery_status() -> (u8, bool) {
     #[cfg(windows)]
     {
@@ -1172,6 +1540,12 @@ pub fn get_laptop_battery_status() -> (u8, bool) {
             };
             let plugged = status.ACLineStatus == 1;
             return (pct, plugged);
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        if let Some(info) = crate::backends::battery::query_laptop_battery() {
+            return info;
         }
     }
     (100, true)
@@ -1239,6 +1613,20 @@ pub fn open_url_in_browser(url: &str) -> Result<(), String> {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| format!("Failed to launch xdg-open: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| format!("Failed to launch open: {e}"))?;
     }
     Ok(())
 }
@@ -1609,5 +1997,93 @@ mod tests {
         assert_eq!(info.display_name, "MSI MAG B660M MORTAR");
         assert!(!info.display_name.starts_with("MSI MSI"));
         assert!(!info.is_laptop);
+    }
+
+    #[test]
+    fn device_model_info_splits_model_code_and_truncates() {
+        let tuf = build_device_model_info("ASUS TUF Gaming F17 FX706HEB_FX706HEB");
+        assert_eq!(tuf.display_name, "ASUS TUF Gaming F17");
+        assert_eq!(tuf.model_code, "FX706HEB");
+        assert!(tuf.short_name.chars().count() <= 18);
+
+        let mac = build_device_model_info("MacBookPro18,1");
+        assert_eq!(mac.display_name, "MacBookPro18,1");
+        assert!(mac.model_code.is_empty());
+        assert_eq!(mac.short_name, "MacBookPro18,1");
+    }
+
+    #[test]
+    fn laptop_chassis_types_match_dmi_spec() {
+        for ct in ["8", "9", "10", "11", "14", "30", "31", "32", " 10\n"] {
+            assert!(is_laptop_chassis_type(ct));
+        }
+        for ct in ["3", "4", "6", "7", "15", "", "unknown"] {
+            assert!(!is_laptop_chassis_type(ct));
+        }
+    }
+
+    #[test]
+    fn linux_desktop_and_macos_plist_format_properly() {
+        let desktop = format_linux_desktop_entry(Path::new("/usr/local/bin/DeviceHUB"));
+        assert!(desktop.contains("Type=Application"));
+        assert!(desktop.contains("Name=DeviceHUB"));
+        assert!(desktop.contains("Exec=\"/usr/local/bin/DeviceHUB\" --minimized"));
+        assert!(desktop.contains("X-GNOME-Autostart-enabled=true"));
+
+        let plist = format_macos_launch_agent_plist(Path::new(
+            "/Applications/Device & HUB.app/Contents/MacOS/DeviceHUB",
+        ));
+        assert!(plist.contains("<string>com.devicehub.app</string>"));
+        assert!(plist.contains(
+            "<string>/Applications/Device &amp; HUB.app/Contents/MacOS/DeviceHUB</string>"
+        ));
+        assert!(plist.contains("<string>--minimized</string>"));
+        assert!(plist.contains("<true/>"));
+    }
+
+    #[test]
+    fn parses_github_release_json_for_linux_and_macos() {
+        let json = r#"{
+            "tag_name": "v99.1.0",
+            "html_url": "https://github.com/FafuckTuf/DeviceHUB/releases/tag/v99.1.0",
+            "assets": [
+                {
+                    "name": "DeviceHUB_99.1.0_amd64.AppImage",
+                    "browser_download_url": "https://github.com/FafuckTuf/DeviceHUB/releases/download/v99.1.0/DeviceHUB_99.1.0_amd64.AppImage"
+                },
+                {
+                    "name": "DeviceHUB_99.1.0_aarch64.dmg",
+                    "browser_download_url": "https://github.com/FafuckTuf/DeviceHUB/releases/download/v99.1.0/DeviceHUB_99.1.0_aarch64.dmg"
+                },
+                {
+                    "name": "sha256sums.txt",
+                    "browser_download_url": "https://github.com/FafuckTuf/DeviceHUB/releases/download/v99.1.0/sha256sums.txt"
+                }
+            ]
+        }"#;
+        let default_url = "https://github.com/FafuckTuf/DeviceHUB/releases";
+
+        let linux = parse_github_release_json_for_suffix(json, ".appimage", default_url).unwrap();
+        assert!(linux.update_available);
+        assert_eq!(linux.latest_version.as_deref(), Some("99.1.0"));
+        assert!(linux
+            .download_url
+            .as_deref()
+            .unwrap()
+            .ends_with(".AppImage"));
+        assert!(linux
+            .sha256_url
+            .as_deref()
+            .unwrap()
+            .ends_with("sha256sums.txt"));
+
+        let macos = parse_github_release_json_for_suffix(json, ".dmg", default_url).unwrap();
+        assert!(macos.update_available);
+        assert!(macos.download_url.as_deref().unwrap().ends_with(".dmg"));
+        assert!(macos
+            .sha256_url
+            .as_deref()
+            .unwrap()
+            .ends_with("sha256sums.txt"));
     }
 }

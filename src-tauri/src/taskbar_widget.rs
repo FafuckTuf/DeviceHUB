@@ -1,5 +1,7 @@
 use crate::backends::telemetry::SystemTelemetry;
-use crate::battery_history::{BatteryDeviceKind, TaskbarBatteryItem, HISTORY_WINDOW_SECS};
+use crate::battery_history::TaskbarBatteryItem;
+#[cfg(windows)]
+use crate::battery_history::{BatteryDeviceKind, HISTORY_WINDOW_SECS};
 use crate::traits::{Language, Theme};
 use std::sync::{Arc, Mutex};
 
@@ -38,6 +40,7 @@ impl StripBackground {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 struct WidgetSnapshot {
     enabled: bool,
     lang: Language,
@@ -70,6 +73,7 @@ impl Default for WidgetSnapshot {
     }
 }
 
+#[cfg(any(windows, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum StripChip {
     MicMuted,
@@ -80,6 +84,7 @@ enum StripChip {
     },
 }
 
+#[cfg(any(windows, test))]
 fn gpu_temp_rgb(temp_c: u8, light_theme: bool) -> (u8, u8, u8) {
     if temp_c >= 83 {
         (255, 68, 68)
@@ -92,6 +97,7 @@ fn gpu_temp_rgb(temp_c: u8, light_theme: bool) -> (u8, u8, u8) {
     }
 }
 
+#[cfg(any(windows, test))]
 fn build_extra_chips(
     telemetry: &SystemTelemetry,
     mic_muted: bool,
@@ -276,6 +282,7 @@ impl TaskbarWidgetHandle {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 struct TelemetryOverlaySnapshot {
     enabled: bool,
     show_cpu_ram: bool,
@@ -421,6 +428,7 @@ pub fn format_eta(lang: Language, minutes: u32, charging: bool) -> String {
     }
 }
 
+#[cfg(windows)]
 fn format_status_fallback(lang: Language, charging: bool) -> &'static str {
     if charging {
         match lang {
@@ -437,6 +445,7 @@ fn format_status_fallback(lang: Language, charging: bool) -> &'static str {
     }
 }
 
+#[cfg(windows)]
 fn format_chart_labels(lang: Language) -> (&'static str, &'static str) {
     match lang {
         Language::En => ("-12h", "Now"),

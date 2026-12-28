@@ -13,6 +13,9 @@ export const DEFAULT_RELEASE = {
   exeSizeMb: "4.5 MB",
   shaUrl: `${REPO}/releases/latest/download/DeviceHUB.exe.sha256`,
   shaSizeKb: "< 1 KB",
+  appImageUrl: RELEASES_ALL,
+  debUrl: RELEASES_ALL,
+  dmgUrl: RELEASES_ALL,
 };
 
 export const VALID_SECTIONS = ["top", "main", "devices", "features", "how", "screens", "proof", "faq", "download"];
@@ -162,7 +165,7 @@ export const COPY = {
       body: "The repository is public, every claim maps to source code and CI logs, and updates verify checksums before touching your exe.",
       cta: "View source on GitHub",
       specs: [
-        ["Platform", "Windows 10 and 11"],
+        ["Platform", "Windows 10/11, Linux x64, macOS (Stage 1)"],
         ["Stack", "Rust, Tauri v2, Vanilla JS (73 IPC)"],
         ["Binary", "4.5 MB portable exe"],
         ["Tests", "217 Rust unit tests"],
@@ -197,7 +200,7 @@ export const COPY = {
       items: [
         {
           q: "Which operating systems does DeviceHUB support?",
-          a: "Windows only. It talks directly to Win32 ACPI, SetupAPI, WASAPI, DDC/CI, Raw Input, the Windows Registry and USB HID.",
+          a: "Windows 10 and 11 (full portable .exe), Linux x64 (AppImage and .deb with ASUS sysfs RGB and charge limit, PipeWire/PulseAudio per-app mixer, ddcutil monitors, and native /dev/uinput gamepad emulation), and macOS Apple Silicon Stage 1 preview (.dmg with USB HID peripherals, OpenRGB, audio via Core/osascript, and LaunchAgent autostart).",
         },
         {
           q: "Which devices are supported?",
@@ -243,14 +246,22 @@ export const COPY = {
       },
       macos: {
         name: "macOS",
+        badge: "Stage 1 Preview",
+        sub: "Apple Silicon (.dmg). USB HID mice, keyboards and headsets, OpenRGB, Core/osascript audio, LaunchAgent autostart.",
+        rows: [
+          { label: "Apple Silicon (.dmg)", status: "Stage 1 Preview (GitHub Releases)", meta: ".dmg", href: RELEASES_ALL },
+        ],
+        note: "Unsigned open-source .dmg: right-click then Open, or run xattr -cr /Applications/DeviceHUB.app.",
       },
       linux: {
         name: "Linux",
-        sub: "x64, any distribution",
+        badge: "Full Support",
+        sub: "x64. ASUS sysfs RGB & charge limit, PipeWire/PulseAudio per-app mixer, ddcutil monitors, native /dev/uinput Xbox 360 / DS4 emulation.",
         rows: [
-          { label: "AppImage", status: "Coming soon" },
-          { label: "Debian & Ubuntu", status: "Coming soon" },
+          { label: "AppImage", status: "x64 (GitHub Releases)", meta: ".AppImage", href: RELEASES_ALL },
+          { label: "Debian & Ubuntu", status: "x64 .deb (GitHub Releases)", meta: ".deb", href: RELEASES_ALL },
         ],
+        note: "For rootless USB HID and /dev/uinput access, install docs/99-devicehub.rules into /etc/udev/rules.d/ and reload udev.",
       },
       allReleases: "All releases and changelogs",
     },
@@ -429,7 +440,7 @@ export const COPY = {
       body: "Репозиторій відкритий, кожне твердження підтверджується кодом і CI, а оновлення перевіряють контрольну суму до заміни exe.",
       cta: "Відкрити код на GitHub",
       specs: [
-        ["Платформа", "Windows 10 і 11"],
+        ["Платформа", "Windows 10/11, Linux x64, macOS (Stage 1)"],
         ["Стек", "Rust, Tauri v2, Vanilla JS (73 IPC)"],
         ["Бінарник", "4.5 МБ портативний exe"],
         ["Тести", "217 unit-тестів на Rust"],
@@ -464,7 +475,7 @@ export const COPY = {
       items: [
         {
           q: "Які операційні системи підтримує DeviceHUB?",
-          a: "Лише Windows. Програма напряму працює з Win32 ACPI, SetupAPI, WASAPI, DDC/CI, Raw Input, реєстром Windows та USB HID.",
+          a: "Windows 10 і 11 (портативний .exe), Linux x64 (AppImage і .deb: ASUS sysfs RGB і ліміт заряду, PipeWire/PulseAudio мікшер, монітори ddcutil, нативна емуляція /dev/uinput) та macOS Apple Silicon Stage 1 (.dmg: USB HID периферія, OpenRGB, аудіо Core/osascript і автозапуск LaunchAgent).",
         },
         {
           q: "Які пристрої підтримуються?",
@@ -510,14 +521,22 @@ export const COPY = {
       },
       macos: {
         name: "macOS",
+        badge: "Stage 1 прев'ю",
+        sub: "Apple Silicon (.dmg). USB HID миші, клавіатури та гарнітури, OpenRGB, аудіо Core/osascript, автозапуск LaunchAgent.",
+        rows: [
+          { label: "Apple Silicon (.dmg)", status: "Stage 1 прев'ю (GitHub Releases)", meta: ".dmg", href: RELEASES_ALL },
+        ],
+        note: "Непідписаний open-source .dmg: клікніть правою кнопкою й оберіть «Відкрити» або виконайте xattr -cr /Applications/DeviceHUB.app.",
       },
       linux: {
         name: "Linux",
-        sub: "x64, довільний дистрибутив",
+        badge: "Повна підтримка",
+        sub: "x64. ASUS sysfs RGB і ліміт заряду, мікшер PipeWire/PulseAudio, монітори ddcutil, нативна емуляція Xbox 360 / DS4 через /dev/uinput.",
         rows: [
-          { label: "AppImage", status: "Незабаром" },
-          { label: "Debian & Ubuntu", status: "Незабаром" },
+          { label: "AppImage", status: "x64 (GitHub Releases)", meta: ".AppImage", href: RELEASES_ALL },
+          { label: "Debian & Ubuntu", status: "x64 .deb (GitHub Releases)", meta: ".deb", href: RELEASES_ALL },
         ],
+        note: "Для доступу до USB HID і /dev/uinput без root скопіюйте docs/99-devicehub.rules у /etc/udev/rules.d/ і перезавантажте udev.",
       },
       allReleases: "Усі релізи та списки змін",
     },
@@ -696,7 +715,7 @@ export const COPY = {
       body: "Репозиторий открыт, каждое утверждение подтверждается кодом и CI, а обновления сверяют контрольную сумму до замены exe.",
       cta: "Открыть код на GitHub",
       specs: [
-        ["Платформа", "Windows 10 и 11"],
+        ["Платформа", "Windows 10/11, Linux x64, macOS (Stage 1)"],
         ["Стек", "Rust, Tauri v2, Vanilla JS (73 IPC)"],
         ["Бинарник", "4.5 МБ портативный exe"],
         ["Тесты", "217 unit-тестов на Rust"],
@@ -731,7 +750,7 @@ export const COPY = {
       items: [
         {
           q: "Какие операционные системы поддерживает DeviceHUB?",
-          a: "Только Windows. Программа напрямую работает с Win32 ACPI, SetupAPI, WASAPI, DDC/CI, Raw Input, реестром Windows и USB HID.",
+          a: "Windows 10 и 11 (портативный .exe), Linux x64 (AppImage и .deb: ASUS sysfs RGB и лимит заряда, микшер PipeWire/PulseAudio, мониторы ddcutil, нативная эмуляция /dev/uinput) и macOS Apple Silicon Stage 1 (.dmg: USB HID периферия, OpenRGB, аудио Core/osascript и автозапуск LaunchAgent).",
         },
         {
           q: "Какие устройства поддерживаются?",
@@ -777,14 +796,22 @@ export const COPY = {
       },
       macos: {
         name: "macOS",
+        badge: "Stage 1 превью",
+        sub: "Apple Silicon (.dmg). USB HID мыши, клавиатуры и гарнитуры, OpenRGB, аудио Core/osascript, автозапуск LaunchAgent.",
+        rows: [
+          { label: "Apple Silicon (.dmg)", status: "Stage 1 превью (GitHub Releases)", meta: ".dmg", href: RELEASES_ALL },
+        ],
+        note: "Неподписанный open-source .dmg: нажмите правой кнопкой и выберите «Открыть» или выполните xattr -cr /Applications/DeviceHUB.app.",
       },
       linux: {
         name: "Linux",
-        sub: "x64, любой дистрибутив",
+        badge: "Полная поддержка",
+        sub: "x64. ASUS sysfs RGB и лимит заряда, микшер PipeWire/PulseAudio, мониторы ddcutil, нативная эмуляция Xbox 360 / DS4 через /dev/uinput.",
         rows: [
-          { label: "AppImage", status: "Скоро" },
-          { label: "Debian & Ubuntu", status: "Скоро" },
+          { label: "AppImage", status: "x64 (GitHub Releases)", meta: ".AppImage", href: RELEASES_ALL },
+          { label: "Debian & Ubuntu", status: "x64 .deb (GitHub Releases)", meta: ".deb", href: RELEASES_ALL },
         ],
+        note: "Для доступа к USB HID и /dev/uinput без root скопируйте docs/99-devicehub.rules в /etc/udev/rules.d/ и перезагрузите udev.",
       },
       allReleases: "Все релизы и списки изменений",
     },

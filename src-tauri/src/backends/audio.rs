@@ -635,7 +635,15 @@ impl AudioController {
             out.append(&mut inp);
             Ok(out)
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            linux_impl::list_devices()
+        }
+        #[cfg(target_os = "macos")]
+        {
+            macos_impl::list_devices()
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         {
             Ok(vec![])
         }
@@ -661,10 +669,18 @@ impl AudioController {
                 .map_err(|e| format!("SetMasterVolumeLevelScalar failed: {e}"))?;
             Ok(())
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            linux_impl::set_volume(device_id, volume_percent)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            macos_impl::set_volume(device_id, volume_percent)
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         {
             let _ = (device_id, volume_percent);
-            Err("Windows Core Audio only".into())
+            Err("Audio control is not supported on this platform".into())
         }
     }
 
@@ -687,10 +703,18 @@ impl AudioController {
                 .map_err(|e| format!("SetMute failed: {e}"))?;
             Ok(())
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            linux_impl::set_mute(device_id, muted)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            macos_impl::set_mute(device_id, muted)
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         {
             let _ = (device_id, muted);
-            Err("Windows Core Audio only".into())
+            Err("Audio control is not supported on this platform".into())
         }
     }
 }
@@ -928,7 +952,15 @@ pub fn list_audio_app_sessions() -> Result<Vec<AudioAppSession>, String> {
         });
         Ok(sessions)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_impl::list_audio_app_sessions()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(vec![])
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Ok(vec![])
     }
@@ -950,10 +982,19 @@ pub fn set_audio_app_volume(pid: u32, volume_pct: u8) -> Result<(), String> {
         }
         Ok(())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_impl::set_audio_app_volume(pid, volume_pct)
+    }
+    #[cfg(target_os = "macos")]
     {
         let _ = (pid, volume_pct);
-        Err("Windows Core Audio only".into())
+        Err("Per-app volume mixer is not yet supported on macOS (Stage 1)".into())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (pid, volume_pct);
+        Err("Per-app volume mixer is not supported on this platform".into())
     }
 }
 
@@ -972,10 +1013,19 @@ pub fn set_audio_app_mute(pid: u32, muted: bool) -> Result<(), String> {
         }
         Ok(())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_impl::set_audio_app_mute(pid, muted)
+    }
+    #[cfg(target_os = "macos")]
     {
         let _ = (pid, muted);
-        Err("Windows Core Audio only".into())
+        Err("Per-app volume mixer is not yet supported on macOS (Stage 1)".into())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (pid, muted);
+        Err("Per-app volume mixer is not supported on this platform".into())
     }
 }
 
@@ -995,10 +1045,19 @@ pub fn set_default_audio_output(device_id: &str) -> Result<(), String> {
         }
         Ok(())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_impl::set_default_audio_output(device_id)
+    }
+    #[cfg(target_os = "macos")]
     {
         let _ = device_id;
-        Err("Windows Core Audio only".into())
+        Err("Switching default audio output is not yet supported on macOS (Stage 1)".into())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = device_id;
+        Err("Switching default audio output is not supported on this platform".into())
     }
 }
 
@@ -1015,9 +1074,17 @@ pub fn cycle_default_audio_output() -> Result<AudioDeviceInfo, String> {
         chosen.is_default = true;
         Ok(chosen)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        Err("Windows Core Audio only".into())
+        linux_impl::cycle_default_audio_output()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Err("Cycling default audio output is not yet supported on macOS (Stage 1)".into())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        Err("Cycling default audio output is not supported on this platform".into())
     }
 }
 
@@ -1049,7 +1116,15 @@ pub fn is_default_mic_muted() -> bool {
             .map(|b| b.as_bool())
             .unwrap_or(false)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_impl::is_default_mic_muted()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_impl::is_default_mic_muted()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         false
     }
@@ -1100,9 +1175,17 @@ pub fn toggle_default_mic_mute() -> Result<bool, String> {
 
         Ok(new_muted)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        Err("Windows Core Audio only".into())
+        linux_impl::toggle_default_mic_mute()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_impl::toggle_default_mic_mute()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        Err("Microphone mute toggle is not supported on this platform".into())
     }
 }
 
@@ -1112,7 +1195,15 @@ pub fn list_render_devices_light() -> Result<Vec<AudioDeviceInfo>, String> {
     {
         AudioController::enumerate_flow(eRender, "output", false)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        linux_impl::list_sinks()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_impl::list_render_devices_light()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Ok(vec![])
     }
@@ -1129,6 +1220,563 @@ pub fn active_headset_name(preferred_id: Option<&str>) -> Option<String> {
             log::warn!("active_headset_name failed to list render devices: {e}");
             None
         }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PactlSinkInput {
+    index: u32,
+    pid: u32,
+    binary: String,
+    app_name: String,
+    media_name: String,
+    volume: u8,
+    muted: bool,
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_first_percent(line: &str) -> Option<u8> {
+    for token in line.split_whitespace() {
+        let cleaned = token.trim_matches(|c: char| !c.is_ascii_digit() && c != '%');
+        if let Some(num) = cleaned.strip_suffix('%') {
+            if let Ok(pct) = num.parse::<u16>() {
+                return Some(pct.min(100) as u8);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_pactl_property(trimmed: &str, key: &str) -> Option<String> {
+    let rest = trimmed.strip_prefix(key)?.trim_start();
+    let rest = rest.strip_prefix('=')?.trim();
+    if let Some(inner) = rest.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        Some(inner.to_string())
+    } else {
+        Some(rest.to_string())
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_pactl_mute_output(output: &str) -> Option<bool> {
+    let lower = output.trim().to_ascii_lowercase();
+    let val = lower
+        .strip_prefix("mute:")
+        .map(|s| s.trim())
+        .unwrap_or(lower.as_str());
+    match val {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_pactl_devices(text: &str, kind: &str, default_name: &str) -> Vec<AudioDeviceInfo> {
+    let header_prefix = if kind == "output" {
+        "Sink #"
+    } else {
+        "Source #"
+    };
+
+    let mut devices = Vec::new();
+    let mut cur_id = String::new();
+    let mut cur_name = String::new();
+    let mut cur_volume: u8 = 0;
+    let mut cur_muted = false;
+    let mut cur_form_factor: Option<u32> = None;
+    let mut in_block = false;
+
+    let flush = |devices: &mut Vec<AudioDeviceInfo>,
+                 id: &mut String,
+                 name: &mut String,
+                 volume: &mut u8,
+                 muted: &mut bool,
+                 form_factor: &mut Option<u32>| {
+        if !id.is_empty() && !(kind == "input" && id.ends_with(".monitor")) {
+            let friendly = if name.is_empty() {
+                id.clone()
+            } else {
+                name.clone()
+            };
+            let is_headset = if kind == "output" {
+                detect_is_headset(*form_factor, &friendly)
+            } else {
+                false
+            };
+            devices.push(AudioDeviceInfo {
+                is_default: !default_name.is_empty() && id.as_str() == default_name,
+                id: std::mem::take(id),
+                name: friendly,
+                kind: kind.to_string(),
+                is_headset_match: is_headset,
+                is_headset,
+                volume_percent: *volume,
+                muted: *muted,
+            });
+        } else {
+            id.clear();
+        }
+        name.clear();
+        *volume = 0;
+        *muted = false;
+        *form_factor = None;
+    };
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with(header_prefix) && !line.starts_with([' ', '\t']) {
+            if in_block {
+                flush(
+                    &mut devices,
+                    &mut cur_id,
+                    &mut cur_name,
+                    &mut cur_volume,
+                    &mut cur_muted,
+                    &mut cur_form_factor,
+                );
+            }
+            in_block = true;
+            continue;
+        }
+        if !in_block {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("Name:") {
+            cur_id = rest.trim().to_string();
+        } else if let Some(rest) = trimmed.strip_prefix("Description:") {
+            cur_name = rest.trim().to_string();
+        } else if let Some(rest) = trimmed.strip_prefix("Mute:") {
+            cur_muted = rest.trim().eq_ignore_ascii_case("yes");
+        } else if let Some(rest) = trimmed.strip_prefix("Volume:") {
+            if let Some(pct) = parse_first_percent(rest) {
+                cur_volume = pct;
+            }
+        } else if let Some(ff) = parse_pactl_property(trimmed, "device.form_factor") {
+            let lower = ff.to_ascii_lowercase();
+            if lower.contains("headset") {
+                cur_form_factor = Some(5);
+            } else if lower.contains("headphone") {
+                cur_form_factor = Some(3);
+            }
+        } else if cur_form_factor.is_none() {
+            if let Some(icon) = parse_pactl_property(trimmed, "device.icon_name") {
+                let lower = icon.to_ascii_lowercase();
+                if lower.contains("headset") {
+                    cur_form_factor = Some(5);
+                } else if lower.contains("headphone") {
+                    cur_form_factor = Some(3);
+                }
+            }
+        }
+    }
+
+    if in_block {
+        flush(
+            &mut devices,
+            &mut cur_id,
+            &mut cur_name,
+            &mut cur_volume,
+            &mut cur_muted,
+            &mut cur_form_factor,
+        );
+    }
+
+    devices.sort_by(|a, b| {
+        (!a.is_headset, !a.is_default, a.name.as_str()).cmp(&(
+            !b.is_headset,
+            !b.is_default,
+            b.name.as_str(),
+        ))
+    });
+    devices
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_pactl_sink_inputs(text: &str) -> Vec<PactlSinkInput> {
+    let mut inputs = Vec::new();
+    let mut current: Option<PactlSinkInput> = None;
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !line.starts_with([' ', '\t']) {
+            if let Some(rest) = trimmed.strip_prefix("Sink Input #") {
+                if let Some(item) = current.take() {
+                    inputs.push(item);
+                }
+                if let Ok(index) = rest.trim().parse::<u32>() {
+                    current = Some(PactlSinkInput {
+                        index,
+                        pid: 0,
+                        binary: String::new(),
+                        app_name: String::new(),
+                        media_name: String::new(),
+                        volume: 100,
+                        muted: false,
+                    });
+                }
+                continue;
+            }
+        }
+        let Some(item) = current.as_mut() else {
+            continue;
+        };
+        if let Some(rest) = trimmed.strip_prefix("Mute:") {
+            item.muted = rest.trim().eq_ignore_ascii_case("yes");
+        } else if let Some(rest) = trimmed.strip_prefix("Volume:") {
+            if let Some(pct) = parse_first_percent(rest) {
+                item.volume = pct;
+            }
+        } else if let Some(val) = parse_pactl_property(trimmed, "application.process.id") {
+            if let Ok(pid) = val.parse::<u32>() {
+                item.pid = pid;
+            }
+        } else if let Some(val) = parse_pactl_property(trimmed, "application.process.binary") {
+            item.binary = val;
+        } else if let Some(val) = parse_pactl_property(trimmed, "application.name") {
+            item.app_name = val;
+        } else if let Some(val) = parse_pactl_property(trimmed, "media.name") {
+            item.media_name = val;
+        }
+    }
+
+    if let Some(item) = current {
+        inputs.push(item);
+    }
+    inputs
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn sink_inputs_to_app_sessions(inputs: &[PactlSinkInput]) -> Vec<AudioAppSession> {
+    let mut dedup: std::collections::HashMap<u32, AudioAppSession> =
+        std::collections::HashMap::new();
+    for item in inputs {
+        if item.pid == 0 {
+            continue;
+        }
+        let raw_display = if !item.app_name.trim().is_empty() {
+            item.app_name.as_str()
+        } else {
+            item.media_name.as_str()
+        };
+        let display_name = friendly_app_name_from_exe(&item.binary, raw_display, false);
+        dedup.entry(item.pid).or_insert(AudioAppSession {
+            pid: item.pid,
+            exe_name: item.binary.clone(),
+            display_name,
+            volume: item.volume,
+            muted: item.muted,
+            is_system: false,
+        });
+    }
+    let mut sessions: Vec<AudioAppSession> = dedup.into_values().collect();
+    sessions.sort_by(|a, b| {
+        (a.is_system, a.display_name.to_lowercase(), a.pid).cmp(&(
+            b.is_system,
+            b.display_name.to_lowercase(),
+            b.pid,
+        ))
+    });
+    sessions
+}
+
+#[cfg(target_os = "linux")]
+mod linux_impl {
+    use super::{
+        parse_pactl_devices, parse_pactl_mute_output, parse_pactl_sink_inputs,
+        pick_next_output_device, sink_inputs_to_app_sessions, AudioAppSession, AudioDeviceInfo,
+    };
+    use std::process::Command;
+
+    fn run_pactl(args: &[&str]) -> Result<String, String> {
+        let output = Command::new("pactl")
+            .env("LC_ALL", "C")
+            .args(args)
+            .output()
+            .map_err(|e| format!("Failed to run pactl: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "pactl {} failed: {}",
+                args.join(" "),
+                stderr.trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn device_exists_in_short(subcmd: &str, device_id: &str) -> bool {
+        let Ok(out) = run_pactl(&["list", "short", subcmd]) else {
+            return false;
+        };
+        out.lines().any(|line| {
+            line.split('\t')
+                .nth(1)
+                .map(|name| name.trim() == device_id)
+                .unwrap_or(false)
+        })
+    }
+
+    pub fn list_sinks() -> Result<Vec<AudioDeviceInfo>, String> {
+        let default_sink = run_pactl(&["get-default-sink"])
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let sinks_text = run_pactl(&["list", "sinks"])?;
+        Ok(parse_pactl_devices(&sinks_text, "output", &default_sink))
+    }
+
+    pub fn list_devices() -> Result<Vec<AudioDeviceInfo>, String> {
+        let mut out = list_sinks()?;
+        let default_source = run_pactl(&["get-default-source"])
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let sources_text = run_pactl(&["list", "sources"])?;
+        let mut inp = parse_pactl_devices(&sources_text, "input", &default_source);
+        out.append(&mut inp);
+        Ok(out)
+    }
+
+    pub fn set_volume(device_id: &str, volume_percent: u8) -> Result<(), String> {
+        let vol_arg = format!("{}%", volume_percent.min(100));
+        if device_exists_in_short("sources", device_id) {
+            run_pactl(&["set-source-volume", device_id, &vol_arg])?;
+        } else {
+            run_pactl(&["set-sink-volume", device_id, &vol_arg])?;
+        }
+        Ok(())
+    }
+
+    pub fn set_mute(device_id: &str, muted: bool) -> Result<(), String> {
+        let mute_arg = if muted { "1" } else { "0" };
+        if device_exists_in_short("sources", device_id) {
+            run_pactl(&["set-source-mute", device_id, mute_arg])?;
+        } else {
+            run_pactl(&["set-sink-mute", device_id, mute_arg])?;
+        }
+        Ok(())
+    }
+
+    pub fn list_audio_app_sessions() -> Result<Vec<AudioAppSession>, String> {
+        let text = run_pactl(&["list", "sink-inputs"])?;
+        let inputs = parse_pactl_sink_inputs(&text);
+        Ok(sink_inputs_to_app_sessions(&inputs))
+    }
+
+    pub fn set_audio_app_volume(pid: u32, volume_pct: u8) -> Result<(), String> {
+        let text = run_pactl(&["list", "sink-inputs"])?;
+        let inputs = parse_pactl_sink_inputs(&text);
+        let vol_arg = format!("{}%", volume_pct.min(100));
+        let mut updated = 0usize;
+        for item in inputs.iter().filter(|item| item.pid == pid) {
+            let idx = item.index.to_string();
+            run_pactl(&["set-sink-input-volume", &idx, &vol_arg])?;
+            updated += 1;
+        }
+        if updated == 0 {
+            return Err(format!("No audio session found for PID {pid}"));
+        }
+        Ok(())
+    }
+
+    pub fn set_audio_app_mute(pid: u32, muted: bool) -> Result<(), String> {
+        let text = run_pactl(&["list", "sink-inputs"])?;
+        let inputs = parse_pactl_sink_inputs(&text);
+        let mute_arg = if muted { "1" } else { "0" };
+        let mut updated = 0usize;
+        for item in inputs.iter().filter(|item| item.pid == pid) {
+            let idx = item.index.to_string();
+            run_pactl(&["set-sink-input-mute", &idx, mute_arg])?;
+            updated += 1;
+        }
+        if updated == 0 {
+            return Err(format!("No audio session found for PID {pid}"));
+        }
+        Ok(())
+    }
+
+    pub fn set_default_audio_output(device_id: &str) -> Result<(), String> {
+        run_pactl(&["set-default-sink", device_id])?;
+        if let Ok(text) = run_pactl(&["list", "sink-inputs"]) {
+            for item in parse_pactl_sink_inputs(&text) {
+                let idx = item.index.to_string();
+                if let Err(e) = run_pactl(&["move-sink-input", &idx, device_id]) {
+                    log::warn!("Failed to move sink-input {idx} to {device_id}: {e}");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn cycle_default_audio_output() -> Result<AudioDeviceInfo, String> {
+        let outputs = list_sinks()?;
+        let Some(next) = pick_next_output_device(&outputs) else {
+            return Err("No active audio output devices found".into());
+        };
+        let mut chosen = next.clone();
+        set_default_audio_output(&chosen.id)?;
+        chosen.is_default = true;
+        Ok(chosen)
+    }
+
+    pub fn is_default_mic_muted() -> bool {
+        run_pactl(&["get-source-mute", "@DEFAULT_SOURCE@"])
+            .ok()
+            .and_then(|out| parse_pactl_mute_output(&out))
+            .unwrap_or(false)
+    }
+
+    pub fn toggle_default_mic_mute() -> Result<bool, String> {
+        run_pactl(&["set-source-mute", "@DEFAULT_SOURCE@", "toggle"])?;
+        let out = run_pactl(&["get-source-mute", "@DEFAULT_SOURCE@"])?;
+        parse_pactl_mute_output(&out)
+            .ok_or_else(|| format!("Unexpected pactl get-source-mute output: {}", out.trim()))
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_volume_settings(output: &str) -> Option<(u8, bool, u8)> {
+    let mut output_volume: Option<u8> = None;
+    let mut output_muted = false;
+    let mut input_volume: u8 = 0;
+
+    for part in output.split(',') {
+        let Some((key, val)) = part.split_once(':') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        let val = val.trim().to_ascii_lowercase();
+        match key.as_str() {
+            "output volume" => {
+                output_volume = val.parse::<u16>().ok().map(|v| v.min(100) as u8);
+            }
+            "output muted" => {
+                output_muted = val == "true";
+            }
+            "input volume" => {
+                input_volume = val
+                    .parse::<u16>()
+                    .ok()
+                    .map(|v| v.min(100) as u8)
+                    .unwrap_or(0);
+            }
+            _ => {}
+        }
+    }
+
+    Some((output_volume?, output_muted, input_volume))
+}
+
+#[cfg(target_os = "macos")]
+mod macos_impl {
+    use super::{parse_macos_volume_settings, AudioDeviceInfo};
+    use std::process::Command;
+
+    const DEFAULT_OUTPUT_ID: &str = "macos-default-output";
+    const DEFAULT_INPUT_ID: &str = "macos-default-input";
+
+    fn run_osascript(script: &str) -> Result<String, String> {
+        let output = Command::new("osascript")
+            .args(["-e", script])
+            .output()
+            .map_err(|e| format!("Failed to run osascript: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("osascript failed: {}", stderr.trim()));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn read_volume_settings() -> Result<(u8, bool, u8), String> {
+        let out = run_osascript("get volume settings")?;
+        parse_macos_volume_settings(&out)
+            .ok_or_else(|| format!("Unexpected osascript volume settings: {}", out.trim()))
+    }
+
+    pub fn list_render_devices_light() -> Result<Vec<AudioDeviceInfo>, String> {
+        let (out_vol, out_muted, _) = read_volume_settings()?;
+        Ok(vec![AudioDeviceInfo {
+            id: DEFAULT_OUTPUT_ID.into(),
+            name: "Default Output".into(),
+            kind: "output".into(),
+            is_default: true,
+            is_headset_match: false,
+            is_headset: false,
+            volume_percent: out_vol,
+            muted: out_muted,
+        }])
+    }
+
+    pub fn list_devices() -> Result<Vec<AudioDeviceInfo>, String> {
+        let (out_vol, out_muted, in_vol) = read_volume_settings()?;
+        Ok(vec![
+            AudioDeviceInfo {
+                id: DEFAULT_OUTPUT_ID.into(),
+                name: "Default Output".into(),
+                kind: "output".into(),
+                is_default: true,
+                is_headset_match: false,
+                is_headset: false,
+                volume_percent: out_vol,
+                muted: out_muted,
+            },
+            AudioDeviceInfo {
+                id: DEFAULT_INPUT_ID.into(),
+                name: "Default Input".into(),
+                kind: "input".into(),
+                is_default: true,
+                is_headset_match: false,
+                is_headset: false,
+                volume_percent: in_vol,
+                muted: in_vol == 0,
+            },
+        ])
+    }
+
+    pub fn set_volume(device_id: &str, volume_percent: u8) -> Result<(), String> {
+        let vol = volume_percent.min(100);
+        match device_id {
+            DEFAULT_OUTPUT_ID => {
+                run_osascript(&format!("set volume output volume {vol}"))?;
+                Ok(())
+            }
+            DEFAULT_INPUT_ID => {
+                run_osascript(&format!("set volume input volume {vol}"))?;
+                Ok(())
+            }
+            _ => Err(format!("Unknown macOS audio device ID: {device_id}")),
+        }
+    }
+
+    pub fn set_mute(device_id: &str, muted: bool) -> Result<(), String> {
+        match device_id {
+            DEFAULT_OUTPUT_ID => {
+                let flag = if muted { "true" } else { "false" };
+                run_osascript(&format!("set volume output muted {flag}"))?;
+                Ok(())
+            }
+            DEFAULT_INPUT_ID => {
+                let vol = if muted { 0 } else { 100 };
+                run_osascript(&format!("set volume input volume {vol}"))?;
+                Ok(())
+            }
+            _ => Err(format!("Unknown macOS audio device ID: {device_id}")),
+        }
+    }
+
+    pub fn is_default_mic_muted() -> bool {
+        read_volume_settings()
+            .map(|(_, _, in_vol)| in_vol == 0)
+            .unwrap_or(false)
+    }
+
+    pub fn toggle_default_mic_mute() -> Result<bool, String> {
+        let (_, _, in_vol) = read_volume_settings()?;
+        let new_muted = in_vol > 0;
+        let target_vol = if new_muted { 0 } else { 100 };
+        run_osascript(&format!("set volume input volume {target_vol}"))?;
+        Ok(new_muted)
     }
 }
 
@@ -1271,5 +1919,139 @@ mod tests {
             pick_next_output_device(&no_default).map(|d| d.id.as_str()),
             Some("a")
         );
+    }
+
+    #[test]
+    fn parses_pactl_sinks_and_sources() {
+        let sinks = "\
+Sink #42
+\tState: RUNNING
+\tName: alsa_output.pci-0000_00_1f.3.analog-stereo
+\tDescription: Built-in Audio Analog Stereo
+\tMute: no
+\tVolume: front-left: 42598 /  65% / -11.24 dB,   front-right: 42598 /  65% / -11.24 dB
+\tBase Volume: 65536 / 100% / 0.00 dB
+\tProperties:
+\t\tdevice.form_factor = \"internal\"
+Sink #47
+\tState: IDLE
+\tName: bluez_output.AA_BB_CC.a2dp-sink
+\tDescription: HyperX Cloud Flight
+\tMute: yes
+\tVolume: front-left: 52428 /  80% / -5.81 dB
+\tProperties:
+\t\tdevice.form_factor = \"headset\"
+";
+        let parsed = parse_pactl_devices(
+            sinks,
+            "output",
+            "alsa_output.pci-0000_00_1f.3.analog-stereo",
+        );
+        assert_eq!(parsed.len(), 2);
+        // Headset sorted first
+        assert_eq!(parsed[0].id, "bluez_output.AA_BB_CC.a2dp-sink");
+        assert!(parsed[0].is_headset);
+        assert!(!parsed[0].is_default);
+        assert_eq!(parsed[0].volume_percent, 80);
+        assert!(parsed[0].muted);
+
+        assert_eq!(parsed[1].id, "alsa_output.pci-0000_00_1f.3.analog-stereo");
+        assert!(!parsed[1].is_headset);
+        assert!(parsed[1].is_default);
+        assert_eq!(parsed[1].volume_percent, 65);
+        assert!(!parsed[1].muted);
+
+        let sources = "\
+Source #1
+\tName: alsa_output.pci-0000_00_1f.3.analog-stereo.monitor
+\tDescription: Monitor of Built-in Audio
+\tMute: no
+\tVolume: front-left: 65536 / 100% / 0.00 dB
+Source #2
+\tName: alsa_input.usb-Blue_Microphones.mono-fallback
+\tDescription: Yeti Stereo Microphone
+\tMute: yes
+\tVolume: mono: 32768 /  50% / -18.06 dB
+";
+        let parsed_in = parse_pactl_devices(
+            sources,
+            "input",
+            "alsa_input.usb-Blue_Microphones.mono-fallback",
+        );
+        assert_eq!(parsed_in.len(), 1);
+        assert_eq!(
+            parsed_in[0].id,
+            "alsa_input.usb-Blue_Microphones.mono-fallback"
+        );
+        assert_eq!(parsed_in[0].name, "Yeti Stereo Microphone");
+        assert!(parsed_in[0].is_default);
+        assert!(parsed_in[0].muted);
+        assert_eq!(parsed_in[0].volume_percent, 50);
+    }
+
+    #[test]
+    fn parses_pactl_sink_inputs_and_dedups_sessions() {
+        let text = "\
+Sink Input #10
+\tSink: 42
+\tMute: no
+\tVolume: front-left: 49152 /  75% / -7.50 dB,   front-right: 49152 /  75% / -7.50 dB
+\tProperties:
+\t\tapplication.name = \"Discord\"
+\t\tapplication.process.id = \"1234\"
+\t\tapplication.process.binary = \"discord\"
+Sink Input #11
+\tSink: 42
+\tMute: yes
+\tVolume: front-left: 65536 / 100% / 0.00 dB
+\tProperties:
+\t\tapplication.name = \"Discord\"
+\t\tapplication.process.id = \"1234\"
+\t\tapplication.process.binary = \"discord\"
+Sink Input #12
+\tSink: 42
+\tMute: no
+\tVolume: front-left: 32768 /  50% / -18.06 dB
+\tProperties:
+\t\tapplication.process.id = \"5678\"
+\t\tapplication.process.binary = \"cs2\"
+\t\tmedia.name = \"Counter-Strike 2\"
+";
+        let inputs = parse_pactl_sink_inputs(text);
+        assert_eq!(inputs.len(), 3);
+        assert_eq!(inputs[0].index, 10);
+        assert_eq!(inputs[0].pid, 1234);
+        assert_eq!(inputs[0].volume, 75);
+        assert!(!inputs[0].muted);
+
+        let sessions = sink_inputs_to_app_sessions(&inputs);
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(sessions[0].display_name, "Counter-Strike 2");
+        assert_eq!(sessions[0].pid, 5678);
+        assert_eq!(sessions[0].volume, 50);
+        assert_eq!(sessions[1].display_name, "Discord");
+        assert_eq!(sessions[1].pid, 1234);
+        assert_eq!(sessions[1].volume, 75);
+    }
+
+    #[test]
+    fn parses_pactl_mute_and_macos_volume_settings() {
+        assert_eq!(parse_pactl_mute_output("Mute: yes\n"), Some(true));
+        assert_eq!(parse_pactl_mute_output("Mute: no\n"), Some(false));
+        assert_eq!(parse_pactl_mute_output("unknown"), None);
+
+        assert_eq!(
+            parse_macos_volume_settings(
+                "output volume:65, input volume:80, alert volume:100, output muted:false\n"
+            ),
+            Some((65, false, 80))
+        );
+        assert_eq!(
+            parse_macos_volume_settings(
+                "output volume:0, input volume:missing value, alert volume:100, output muted:true\n"
+            ),
+            Some((0, true, 0))
+        );
+        assert_eq!(parse_macos_volume_settings("invalid output"), None);
     }
 }
