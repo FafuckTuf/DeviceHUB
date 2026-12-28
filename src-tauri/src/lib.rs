@@ -3,40 +3,139 @@ pub mod battery_history;
 pub mod commands;
 pub mod config;
 pub mod drivers;
+pub mod game_profiles;
 pub mod logging;
 pub mod taskbar_widget;
 pub mod traits;
 pub mod tray_badge;
 
+use crate::backends::asus_tuf::AsusTufController;
 use crate::backends::attack_shark::{AttackSharkController, MouseBatteryInfo};
-use crate::backends::audio::active_headset_name;
+use crate::backends::audio::{
+    active_headset_name, cycle_default_audio_output, is_default_mic_muted,
+    set_default_audio_output, toggle_default_mic_mute,
+};
 use crate::backends::battery::{
     query_all_bluetooth_battery_devices, query_laptop_battery, read_headset_battery,
     send_windows_notification, BluetoothBatteryDevice, HeadsetBatteryInfo,
 };
+use crate::backends::game_mode::{get_game_mode_status, set_power_plan};
+use crate::backends::input_tester::InputTesterRuntime;
+use crate::backends::monitor::set_all_monitors_brightness;
 use crate::backends::system::APP_VERSION;
+use crate::backends::telemetry::{SystemTelemetry, TelemetryReader};
 use crate::battery_history::{BatteryDeviceKind, BatteryHistoryStore, TaskbarBatteryItem};
 use crate::commands::{
-    apply_keyboard_config, lock_unpoisoned, AppState, BatterySummary, DualEffectEngine,
-    GamepadRuntime, HotkeyStatus,
+    apply_keyboard_config, apply_keyboard_config_serialized, lock_unpoisoned, AppState,
+    BatterySummary, DualEffectEngine, GamepadRuntime, HotkeyStatus,
 };
-use crate::config::{AppConfig, ConfigSaver};
-use crate::taskbar_widget::{StripBackground, TaskbarWidgetHandle};
-use crate::traits::{Language, TrayDeviceKind};
+use crate::config::{AppConfig, ConfigSaver, HotkeyBindings};
+use crate::game_profiles::{match_game_profile, ActiveGameProfileEvent, ForegroundWatcher};
+use crate::taskbar_widget::{StripBackground, TaskbarWidgetHandle, TelemetryOverlayHandle};
+use crate::traits::{Language, RgbController, TrayDeviceKind};
 use crate::tray_badge::render_battery_badge;
 use std::fmt::Write as _;
-use std::sync::{Arc, Mutex};
+use std::str::FromStr;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent, Wry};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 const MOUSE_BACKOFF_MIN_SECS: u64 = 4;
 const MOUSE_BACKOFF_MAX_SECS: u64 = 15;
 const HEADSET_CONNECTED_POLL_SECS: u64 = 30;
 const HEADSET_BACKOFF_SECS: [u64; 4] = [25, 60, 180, 300];
+const TELEMETRY_POLL_SECS: u64 = 2;
+
+fn hotkey_entries(b: &HotkeyBindings) -> [(&'static str, &str); 6] {
+    [
+        ("brightness_up", b.brightness_up.as_str()),
+        ("brightness_down", b.brightness_down.as_str()),
+        ("toggle_backlight", b.toggle_backlight.as_str()),
+        ("toggle_overlay", b.toggle_overlay.as_str()),
+        ("toggle_mic_mute", b.toggle_mic_mute.as_str()),
+        ("cycle_audio_output", b.cycle_audio_output.as_str()),
+    ]
+}
+
+fn resolve_hotkey_action(bindings: &HotkeyBindings, pressed: &Shortcut) -> Option<&'static str> {
+    for (action, raw) in hotkey_entries(bindings) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(parsed) = Shortcut::from_str(trimmed) {
+            if &parsed == pressed {
+                return Some(action);
+            }
+        }
+    }
+    None
+}
+
+/// Unregisters all existing global shortcuts and registers the 6 configured bindings.
+/// Empty strings (`""`) are treated as intentionally disabled and skipped cleanly.
+pub fn register_all_hotkeys(
+    app: &tauri::AppHandle,
+    bindings: &HotkeyBindings,
+) -> Vec<HotkeyStatus> {
+    let gs = app.global_shortcut();
+    if let Err(e) = gs.unregister_all() {
+        log::debug!("Failed to unregister existing global hotkeys: {e}");
+    }
+
+    let mut statuses = Vec::with_capacity(6);
+    for (action, raw) in hotkey_entries(bindings) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            statuses.push(HotkeyStatus {
+                action: action.to_string(),
+                shortcut: String::new(),
+                registered: false,
+                error: None,
+            });
+            continue;
+        }
+        let parsed = match Shortcut::from_str(trimmed) {
+            Ok(s) => s,
+            Err(e) => {
+                let msg = format!("Invalid shortcut '{trimmed}': {e}");
+                log::warn!("Failed to parse global hotkey {action} ({trimmed}): {msg}");
+                statuses.push(HotkeyStatus {
+                    action: action.to_string(),
+                    shortcut: trimmed.to_string(),
+                    registered: false,
+                    error: Some(msg),
+                });
+                continue;
+            }
+        };
+        match gs.register(parsed) {
+            Ok(()) => {
+                statuses.push(HotkeyStatus {
+                    action: action.to_string(),
+                    shortcut: trimmed.to_string(),
+                    registered: true,
+                    error: None,
+                });
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                log::warn!("Failed to register global hotkey {action} ({trimmed}): {msg}");
+                statuses.push(HotkeyStatus {
+                    action: action.to_string(),
+                    shortcut: trimmed.to_string(),
+                    registered: false,
+                    error: Some(msg),
+                });
+            }
+        }
+    }
+    statuses
+}
 
 fn normalize_lang(lang: &str) -> &'static str {
     Language::from_str_lossy(lang).as_str()
@@ -471,24 +570,291 @@ struct TaskbarStripRuntime {
     history: Mutex<BatteryHistoryStore>,
     extra_bt: Mutex<Vec<BluetoothBatteryDevice>>,
     laptop: Mutex<Option<(u8, bool)>>,
-    widget: TaskbarWidgetHandle,
+    last_telemetry: Mutex<SystemTelemetry>,
+}
+
+/// Wakes the background telemetry/mic updater thread immediately after preferences change.
+pub fn wake_telemetry_worker(app: &tauri::AppHandle) {
+    let st = app.state::<AppState>();
+    let (lock, cvar) = &*st.telemetry_notify;
+    let mut seq = lock_unpoisoned(lock);
+    *seq = seq.wrapping_add(1);
+    cvar.notify_all();
+}
+
+/// Pushes the latest configuration and telemetry snapshot to the standalone draggable
+/// temperature / CPU / RAM OSD overlay.
+pub fn sync_telemetry_overlay(app: &tauri::AppHandle, fresh_telemetry: Option<SystemTelemetry>) {
+    let st = app.state::<AppState>();
+    let Some(overlay) = lock_unpoisoned(&st.telemetry_overlay).clone() else {
+        return;
+    };
+
+    let telemetry = if let Some(t) = fresh_telemetry {
+        if let Some(runtime) = app.try_state::<TaskbarStripRuntime>() {
+            *lock_unpoisoned(&runtime.last_telemetry) = t.clone();
+        }
+        t
+    } else if let Some(runtime) = app.try_state::<TaskbarStripRuntime>() {
+        lock_unpoisoned(&runtime.last_telemetry).clone()
+    } else {
+        SystemTelemetry::default()
+    };
+
+    let (enabled, show_cpu_ram, show_gpu_temp, bg_mode, theme, saved_pos) = {
+        let cfg = lock_unpoisoned(&st.config);
+        (
+            cfg.telemetry_overlay_enabled,
+            cfg.taskbar_strip_show_cpu_ram,
+            cfg.taskbar_strip_show_gpu_temp,
+            cfg.telemetry_overlay_bg.clone(),
+            cfg.theme.clone(),
+            cfg.telemetry_overlay_pos,
+        )
+    };
+
+    overlay.update(
+        enabled,
+        show_cpu_ram,
+        show_gpu_temp,
+        telemetry,
+        &bg_mode,
+        &theme,
+        saved_pos,
+    );
+}
+
+#[derive(Default)]
+struct GameProfileBaseline {
+    active_rule_id: Option<String>,
+    prev_keyboard_profile: Option<usize>,
+    prev_power_plan: Option<String>,
+    prev_gamepad_emulation: Option<String>,
+}
+
+fn handle_foreground_change(
+    app: &tauri::AppHandle,
+    baseline: &Mutex<GameProfileBaseline>,
+    raw_exe: String,
+) {
+    let exe = raw_exe.trim().to_ascii_lowercase();
+    if exe.is_empty() || exe == "devicehub.exe" {
+        return;
+    }
+
+    let st = app.state::<AppState>();
+    let (matched_rule, current_kb_profile, current_emu_target) = {
+        let cfg = lock_unpoisoned(&st.config);
+        (
+            match_game_profile(&cfg.game_profiles, &exe).cloned(),
+            cfg.active_profile,
+            cfg.gamepad.emulation_target.clone(),
+        )
+    };
+
+    enum Transition {
+        None,
+        Activate {
+            rule: crate::game_profiles::GameProfileRule,
+            capture_baseline: bool,
+        },
+        Restore {
+            prev_kb: Option<usize>,
+            prev_plan: Option<String>,
+            prev_emu: Option<String>,
+        },
+    }
+
+    let transition = {
+        let guard = lock_unpoisoned(baseline);
+        match matched_rule {
+            Some(rule) => {
+                if guard.active_rule_id.as_deref() == Some(rule.id.as_str()) {
+                    Transition::None
+                } else {
+                    Transition::Activate {
+                        capture_baseline: guard.active_rule_id.is_none(),
+                        rule,
+                    }
+                }
+            }
+            None => {
+                if guard.active_rule_id.is_some() {
+                    Transition::Restore {
+                        prev_kb: guard.prev_keyboard_profile,
+                        prev_plan: guard.prev_power_plan.clone(),
+                        prev_emu: guard.prev_gamepad_emulation.clone(),
+                    }
+                } else {
+                    Transition::None
+                }
+            }
+        }
+    };
+
+    match transition {
+        Transition::None => {}
+        Transition::Activate {
+            rule,
+            capture_baseline,
+        } => {
+            if capture_baseline {
+                let prev_plan = if rule.power_plan.is_some() {
+                    Some(get_game_mode_status().power_plan)
+                } else {
+                    None
+                };
+                let mut guard = lock_unpoisoned(baseline);
+                guard.prev_keyboard_profile = if rule.keyboard_profile.is_some() {
+                    Some(current_kb_profile)
+                } else {
+                    None
+                };
+                guard.prev_power_plan = prev_plan;
+                guard.prev_gamepad_emulation = if rule.gamepad_emulation.is_some() {
+                    Some(current_emu_target)
+                } else {
+                    None
+                };
+                guard.active_rule_id = Some(rule.id.clone());
+            } else {
+                let mut guard = lock_unpoisoned(baseline);
+                if guard.prev_keyboard_profile.is_none() && rule.keyboard_profile.is_some() {
+                    guard.prev_keyboard_profile = Some(current_kb_profile);
+                }
+                if guard.prev_power_plan.is_none() && rule.power_plan.is_some() {
+                    guard.prev_power_plan = Some(get_game_mode_status().power_plan);
+                }
+                if guard.prev_gamepad_emulation.is_none() && rule.gamepad_emulation.is_some() {
+                    guard.prev_gamepad_emulation = Some(current_emu_target);
+                }
+                guard.active_rule_id = Some(rule.id.clone());
+            }
+
+            if let Some(idx) = rule.keyboard_profile {
+                let kb_opt = {
+                    let cfg = lock_unpoisoned(&st.config);
+                    cfg.profiles.get(idx).cloned()
+                };
+                if let Some(kb) = kb_opt {
+                    if let Err(e) = apply_keyboard_config_serialized(&st, &kb) {
+                        log::warn!("Game profile '{}' keyboard apply failed: {e}", rule.name);
+                    }
+                }
+            }
+            if let Some(b) = rule.monitor_brightness {
+                let count = set_all_monitors_brightness(b);
+                log::debug!(
+                    "Game profile '{}' set {count} monitor(s) to {b}%",
+                    rule.name
+                );
+            }
+            if let Some(ref plan) = rule.power_plan {
+                if let Err(e) = set_power_plan(plan) {
+                    log::warn!(
+                        "Game profile '{}' power plan '{}' failed: {e}",
+                        rule.name,
+                        plan
+                    );
+                }
+            }
+            if let Some(ref emu) = rule.gamepad_emulation {
+                if let Err(e) = st.gamepad_runtime.set_emulation(emu, None) {
+                    log::warn!(
+                        "Game profile '{}' gamepad emulation '{}' failed: {e}",
+                        rule.name,
+                        emu
+                    );
+                }
+            }
+            if let Some(ref audio_id) = rule.audio_output_id {
+                if let Err(e) = set_default_audio_output(audio_id) {
+                    log::warn!(
+                        "Game profile '{}' audio output switch failed: {e}",
+                        rule.name
+                    );
+                }
+            }
+
+            let evt = ActiveGameProfileEvent {
+                active: true,
+                rule_id: Some(rule.id),
+                rule_name: Some(rule.name),
+                exe_name: Some(rule.exe_name),
+            };
+            *lock_unpoisoned(&st.active_game_profile) = evt.clone();
+            if let Err(e) = app.emit("active-game-profile-changed", &evt) {
+                log::debug!("Failed to emit active-game-profile-changed: {e}");
+            }
+        }
+        Transition::Restore {
+            prev_kb,
+            prev_plan,
+            prev_emu,
+        } => {
+            {
+                let mut guard = lock_unpoisoned(baseline);
+                *guard = GameProfileBaseline::default();
+            }
+
+            if let Some(idx) = prev_kb {
+                let kb_opt = {
+                    let cfg = lock_unpoisoned(&st.config);
+                    cfg.profiles.get(idx).cloned()
+                };
+                if let Some(kb) = kb_opt {
+                    if let Err(e) = apply_keyboard_config_serialized(&st, &kb) {
+                        log::warn!("Game profile restore keyboard failed: {e}");
+                    }
+                }
+            }
+            if let Some(ref plan) = prev_plan {
+                if plan != "custom" {
+                    if let Err(e) = set_power_plan(plan) {
+                        log::warn!("Game profile restore power plan '{plan}' failed: {e}");
+                    }
+                }
+            }
+            if let Some(ref emu) = prev_emu {
+                if let Err(e) = st.gamepad_runtime.set_emulation(emu, None) {
+                    log::warn!("Game profile restore gamepad emulation '{emu}' failed: {e}");
+                }
+            }
+
+            let evt = ActiveGameProfileEvent {
+                active: false,
+                rule_id: None,
+                rule_name: None,
+                exe_name: None,
+            };
+            *lock_unpoisoned(&st.active_game_profile) = evt.clone();
+            if let Err(e) = app.emit("active-game-profile-changed", &evt) {
+                log::debug!("Failed to emit active-game-profile-changed (restore): {e}");
+            }
+        }
+    }
 }
 
 /// Rebuilds the live multi-device battery list (mouse, headset, extra Bluetooth devices,
 /// laptop battery), records 12-hour history samples, and pushes the snapshot to the native
-/// Win32 taskbar strip + hover card.
+/// Win32 taskbar strip + hover card. (Temperature / CPU / RAM live on the separate
+/// `TelemetryOverlayHandle`!)
 pub fn sync_taskbar_strip(app: &tauri::AppHandle) {
     let Some(runtime) = app.try_state::<TaskbarStripRuntime>() else {
         return;
     };
-    let (enabled, show_bt_extras, show_laptop, bg, theme, saved_pos, lang, batt) = {
-        let st = app.state::<AppState>();
+    let st = app.state::<AppState>();
+    let Some(widget) = lock_unpoisoned(&st.taskbar_widget).clone() else {
+        return;
+    };
+    let (enabled, show_bt_extras, show_laptop, show_mic_mute, bg, theme, saved_pos, lang, batt) = {
         let cfg = lock_unpoisoned(&st.config);
         let batt = lock_unpoisoned(&st.battery_summary).clone();
         (
             cfg.taskbar_strip_enabled,
             cfg.taskbar_strip_show_bt_extras,
             cfg.taskbar_strip_show_laptop,
+            cfg.taskbar_strip_show_mic_mute,
             StripBackground::from_str_lossy(&cfg.taskbar_strip_bg),
             cfg.theme_enum(),
             cfg.taskbar_strip_pos,
@@ -497,10 +863,10 @@ pub fn sync_taskbar_strip(app: &tauri::AppHandle) {
         )
     };
 
+    widget.set_extra_flags(false, false, show_mic_mute);
+
     if !enabled {
-        runtime
-            .widget
-            .update(false, lang, bg, theme, saved_pos, Vec::new());
+        widget.update(false, lang, bg, theme, saved_pos, Vec::new());
         return;
     }
 
@@ -604,9 +970,7 @@ pub fn sync_taskbar_strip(app: &tauri::AppHandle) {
     }
 
     drop(history);
-    runtime
-        .widget
-        .update(true, lang, bg, theme, saved_pos, items);
+    widget.update(true, lang, bg, theme, saved_pos, items);
 }
 
 pub fn run() {
@@ -631,10 +995,39 @@ pub fn run() {
     let config_saver = ConfigSaver::start();
     let dual_engine = DualEffectEngine::start();
     let gamepad_runtime = GamepadRuntime::start(loaded_cfg.gamepad.clone());
+    let input_tester = Arc::new(InputTesterRuntime::new());
+    let active_game_profile = Arc::new(Mutex::new(ActiveGameProfileEvent {
+        active: false,
+        rule_id: None,
+        rule_name: None,
+        exe_name: None,
+    }));
+    let telemetry_notify = Arc::new((Mutex::new(0u64), Condvar::new()));
+    let initial_restore_charge_limit = if loaded_cfg.restore_on_startup {
+        loaded_cfg.battery_charge_limit
+    } else {
+        None
+    };
+
     if loaded_cfg.restore_on_startup {
         if let Err(e) = apply_keyboard_config(&dual_engine, &loaded_cfg.keyboard) {
             log::warn!("Failed to restore keyboard config on startup: {e}");
         }
+    }
+
+    if let Some(limit) = initial_restore_charge_limit {
+        let _ = thread::Builder::new()
+            .name("asus-charge-limit-restore".into())
+            .spawn(move || {
+                let tuf = AsusTufController::new();
+                if tuf.is_connected() {
+                    if let Err(e) = tuf.set_battery_charge_limit(limit) {
+                        log::warn!("Failed to restore ASUS battery charge limit ({limit}%): {e}");
+                    } else {
+                        log::info!("Restored ASUS battery charge limit to {limit}%");
+                    }
+                }
+            });
     }
 
     let battery_summary = Arc::new(Mutex::new(BatterySummary::default()));
@@ -645,6 +1038,12 @@ pub fn run() {
             config_saver,
             dual_engine,
             gamepad_runtime,
+            input_tester,
+            taskbar_widget: Mutex::new(None),
+            telemetry_overlay: Mutex::new(None),
+            active_game_profile,
+            game_watcher: Mutex::new(None),
+            telemetry_notify,
             keyboard_apply_lock: Arc::new(Mutex::new(())),
             battery_summary: Arc::clone(&battery_summary),
             last_update_check: Mutex::new(None),
@@ -656,30 +1055,73 @@ pub fn run() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
-                    let up = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowUp);
-                    let down =
-                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowDown);
-                    let toggle =
-                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL);
-                    let toggle_strip =
-                        Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyB);
-
-                    if shortcut == &up {
-                        spawn_brightness_action(app, "hotkey_up", |st| {
-                            commands::step_keyboard_brightness_shared(st, 10)
-                        });
-                    } else if shortcut == &down {
-                        spawn_brightness_action(app, "hotkey_down", |st| {
-                            commands::step_keyboard_brightness_shared(st, -10)
-                        });
-                    } else if shortcut == &toggle {
-                        spawn_brightness_action(
-                            app,
-                            "hotkey_toggle",
-                            commands::toggle_keyboard_backlight_shared,
-                        );
-                    } else if shortcut == &toggle_strip {
-                        toggle_taskbar_battery_strip(app);
+                    let bindings = {
+                        let st = app.state::<AppState>();
+                        let cfg = lock_unpoisoned(&st.config);
+                        cfg.hotkey_bindings.clone()
+                    };
+                    match resolve_hotkey_action(&bindings, shortcut) {
+                        Some("brightness_up") => {
+                            spawn_brightness_action(app, "hotkey_up", |st| {
+                                commands::step_keyboard_brightness_shared(st, 10)
+                            });
+                        }
+                        Some("brightness_down") => {
+                            spawn_brightness_action(app, "hotkey_down", |st| {
+                                commands::step_keyboard_brightness_shared(st, -10)
+                            });
+                        }
+                        Some("toggle_backlight") => {
+                            spawn_brightness_action(
+                                app,
+                                "hotkey_toggle",
+                                commands::toggle_keyboard_backlight_shared,
+                            );
+                        }
+                        Some("toggle_overlay") => {
+                            toggle_taskbar_battery_strip(app);
+                        }
+                        Some("toggle_mic_mute") => {
+                            let app_handle = app.clone();
+                            tauri::async_runtime::spawn_blocking(move || {
+                                match toggle_default_mic_mute() {
+                                    Ok(muted) => {
+                                        let widget_opt = {
+                                            let st = app_handle.state::<AppState>();
+                                            let guard = lock_unpoisoned(&st.taskbar_widget);
+                                            guard.clone()
+                                        };
+                                        if let Some(widget) = widget_opt {
+                                            widget.set_mic_muted(muted);
+                                        }
+                                        if let Err(e) = app_handle.emit("mic-mute-changed", muted) {
+                                            log::debug!("Failed to emit mic-mute-changed: {e}");
+                                        }
+                                    }
+                                    Err(e) => {
+                                        log::warn!("Hotkey toggle_mic_mute failed: {e}");
+                                    }
+                                }
+                            });
+                        }
+                        Some("cycle_audio_output") => {
+                            let app_handle = app.clone();
+                            tauri::async_runtime::spawn_blocking(move || {
+                                match cycle_default_audio_output() {
+                                    Ok(dev) => {
+                                        if let Err(e) =
+                                            app_handle.emit("audio-output-changed", &dev)
+                                        {
+                                            log::debug!("Failed to emit audio-output-changed: {e}");
+                                        }
+                                    }
+                                    Err(e) => {
+                                        log::warn!("Hotkey cycle_audio_output failed: {e}");
+                                    }
+                                }
+                            });
+                        }
+                        _ => {}
                     }
                 })
                 .build(),
@@ -701,47 +1143,13 @@ pub fn run() {
                 }
             }
 
-            // C7: Register global hotkeys individually and record statuses
-            let shortcuts = [
-                (
-                    "Ctrl+Alt+Up",
-                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowUp),
-                ),
-                (
-                    "Ctrl+Alt+Down",
-                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowDown),
-                ),
-                (
-                    "Ctrl+Alt+L",
-                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL),
-                ),
-                (
-                    "Ctrl+Alt+B",
-                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyB),
-                ),
-            ];
-            let gs = app.global_shortcut();
-            let mut hotkey_statuses = Vec::with_capacity(shortcuts.len());
-            for (label, shortcut) in shortcuts {
-                match gs.register(shortcut) {
-                    Ok(()) => {
-                        hotkey_statuses.push(HotkeyStatus {
-                            shortcut: label.to_string(),
-                            registered: true,
-                            error: None,
-                        });
-                    }
-                    Err(e) => {
-                        let msg = e.to_string();
-                        log::warn!("Failed to register global hotkey {label}: {msg}");
-                        hotkey_statuses.push(HotkeyStatus {
-                            shortcut: label.to_string(),
-                            registered: false,
-                            error: Some(msg),
-                        });
-                    }
-                }
-            }
+            // C7: Register all configured global hotkeys individually and record statuses
+            let initial_bindings = {
+                let st = app.state::<AppState>();
+                let cfg = lock_unpoisoned(&st.config);
+                cfg.hotkey_bindings.clone()
+            };
+            let hotkey_statuses = register_all_hotkeys(app.handle(), &initial_bindings);
             *lock_unpoisoned(&app.state::<AppState>().hotkey_status) = hotkey_statuses;
 
             // D2: Localized main System Tray menu with CheckMenuItem
@@ -1001,7 +1409,7 @@ pub fn run() {
             // Spawn native Win32 taskbar battery strip + 12h hover card
             let app_for_widget = app.handle().clone();
             let app_for_pos = app.handle().clone();
-            let strip_widget = TaskbarWidgetHandle::spawn(
+            let strip_widget = Arc::new(TaskbarWidgetHandle::spawn(
                 Arc::new(move || {
                     show_main_window(&app_for_widget);
                 }),
@@ -1014,14 +1422,117 @@ pub fn run() {
                     };
                     st.schedule_save(cfg_snapshot);
                 }),
-            );
+            ));
+            *lock_unpoisoned(&app.state::<AppState>().taskbar_widget) = Some(strip_widget);
+
+            // Spawn standalone draggable Win32 telemetry overlay (GPU Temp / CPU / RAM)
+            let app_for_telem_pos = app.handle().clone();
+            let telemetry_overlay = Arc::new(TelemetryOverlayHandle::spawn(move |new_pos| {
+                let st = app_for_telem_pos.state::<AppState>();
+                let cfg_snapshot = {
+                    let mut cfg = lock_unpoisoned(&st.config);
+                    cfg.telemetry_overlay_pos = new_pos;
+                    cfg.clone()
+                };
+                st.schedule_save(cfg_snapshot);
+            }));
+            *lock_unpoisoned(&app.state::<AppState>().telemetry_overlay) = Some(telemetry_overlay);
+
             app.manage(TaskbarStripRuntime {
                 history: Mutex::new(BatteryHistoryStore::new()),
                 extra_bt: Mutex::new(Vec::new()),
                 laptop: Mutex::new(query_laptop_battery()),
-                widget: strip_widget,
+                last_telemetry: Mutex::new(SystemTelemetry::default()),
             });
             sync_taskbar_strip(app.handle());
+            sync_telemetry_overlay(app.handle(), None);
+
+            // Thread 3 — Opt-in telemetry overlay & mic-mute badge updater (0% CPU when disabled)
+            let app_telem = app.handle().clone();
+            let telem_notify = Arc::clone(&app.state::<AppState>().telemetry_notify);
+            if let Err(e) = thread::Builder::new()
+                .name("devicehub-telemetry-updater".into())
+                .spawn(move || {
+                    let mut reader = TelemetryReader::new();
+                    let mut last_seq = 0u64;
+                    let mut last_mic_muted: Option<bool> = None;
+
+                    loop {
+                        let (
+                            telem_enabled,
+                            show_cpu_ram,
+                            show_gpu_temp,
+                            strip_enabled,
+                            show_mic_mute,
+                        ) = {
+                            let st = app_telem.state::<AppState>();
+                            let cfg = lock_unpoisoned(&st.config);
+                            (
+                                cfg.telemetry_overlay_enabled,
+                                cfg.taskbar_strip_show_cpu_ram,
+                                cfg.taskbar_strip_show_gpu_temp,
+                                cfg.taskbar_strip_enabled,
+                                cfg.taskbar_strip_show_mic_mute,
+                            )
+                        };
+
+                        if telem_enabled && (show_cpu_ram || show_gpu_temp) {
+                            let mut snap = reader.sample(show_cpu_ram, show_gpu_temp);
+                            if show_cpu_ram && snap.cpu_percent.is_none() {
+                                thread::sleep(Duration::from_millis(200));
+                                snap = reader.sample(show_cpu_ram, show_gpu_temp);
+                            }
+                            sync_telemetry_overlay(&app_telem, Some(snap));
+                        } else {
+                            // Clear prev_cpu baseline when inactive so zero Win32/NVML APIs run.
+                            let _ = reader.sample(false, false);
+                            sync_telemetry_overlay(&app_telem, Some(SystemTelemetry::default()));
+                        }
+
+                        if strip_enabled && show_mic_mute {
+                            let muted = is_default_mic_muted();
+                            if last_mic_muted != Some(muted) {
+                                last_mic_muted = Some(muted);
+                                let widget_opt = {
+                                    let st = app_telem.state::<AppState>();
+                                    let guard = lock_unpoisoned(&st.taskbar_widget);
+                                    guard.clone()
+                                };
+                                if let Some(widget) = widget_opt {
+                                    widget.set_mic_muted(muted);
+                                }
+                            }
+                        }
+
+                        let (lock, cvar) = &*telem_notify;
+                        let guard = lock_unpoisoned(lock);
+                        if *guard == last_seq {
+                            let (after, _) = cvar
+                                .wait_timeout(guard, Duration::from_secs(TELEMETRY_POLL_SECS))
+                                .unwrap_or_else(|e| e.into_inner());
+                            last_seq = *after;
+                        } else {
+                            last_seq = *guard;
+                        }
+                    }
+                })
+            {
+                log::warn!("Failed to spawn telemetry updater thread: {e}");
+            }
+
+            // Event-driven per-game auto-profile foreground watcher (0% idle CPU)
+            let app_gp = app.handle().clone();
+            let baseline = Arc::new(Mutex::new(GameProfileBaseline::default()));
+            match ForegroundWatcher::start(Arc::new(move |exe| {
+                handle_foreground_change(&app_gp, &baseline, exe);
+            })) {
+                Ok(watcher) => {
+                    *lock_unpoisoned(&app.state::<AppState>().game_watcher) = Some(watcher);
+                }
+                Err(e) => {
+                    log::warn!("Failed to start per-game foreground watcher: {e}");
+                }
+            }
 
             // B1: Thread 2 — Headset, extra Bluetooth & laptop battery monitor with adaptive backoff
             let app_headset = app.handle().clone();
@@ -1186,21 +1697,54 @@ pub fn run() {
             commands::trigger_gamepad_rumble,
             commands::calibrate_gamepad_gyro,
             commands::open_vigem_download_url,
+            commands::list_audio_app_sessions,
+            commands::set_audio_app_volume,
+            commands::set_audio_app_mute,
+            commands::set_default_audio_output,
+            commands::cycle_default_audio_output,
+            commands::get_mic_mute_status,
+            commands::toggle_mic_mute,
+            commands::list_monitors,
+            commands::set_monitor_brightness,
+            commands::set_monitor_contrast,
+            commands::set_input_tester_enabled,
+            commands::reset_input_tester,
+            commands::set_input_tester_threshold,
+            commands::set_asus_charge_limit,
+            commands::get_game_mode_status,
+            commands::set_power_plan,
+            commands::set_sticky_filter_hotkeys_disabled,
+            commands::list_running_apps,
+            commands::save_game_profile,
+            commands::delete_game_profile,
+            commands::get_active_game_profile,
+            commands::update_hotkey_bindings,
+            commands::reset_hotkey_bindings,
+            commands::export_config_json,
+            commands::import_config_json,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DeviceHUB");
 
-    // A4: Flush & shut down debounced ConfigSaver (and flush logs) on exit so pending writes are never lost
+    // A4: Flush & shut down background runtimes, overlays, watcher, config saver, and logs on exit
     app.run(|app_handle, event| match event {
         RunEvent::ExitRequested { .. } => {
             app_handle.state::<AppState>().flush_config();
         }
         RunEvent::Exit => {
-            app_handle.state::<AppState>().gamepad_runtime.shutdown();
-            if let Some(runtime) = app_handle.try_state::<TaskbarStripRuntime>() {
-                runtime.widget.shutdown();
+            let st = app_handle.state::<AppState>();
+            st.input_tester.shutdown();
+            if let Some(watcher) = lock_unpoisoned(&st.game_watcher).take() {
+                watcher.shutdown();
             }
-            app_handle.state::<AppState>().shutdown_config();
+            if let Some(overlay) = lock_unpoisoned(&st.telemetry_overlay).take() {
+                overlay.shutdown();
+            }
+            if let Some(widget) = lock_unpoisoned(&st.taskbar_widget).take() {
+                widget.shutdown();
+            }
+            st.gamepad_runtime.shutdown();
+            st.shutdown_config();
             logging::flush_logs();
         }
         _ => {}

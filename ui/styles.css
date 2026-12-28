@@ -3046,6 +3046,553 @@ a:focus-visible,
   display: flex;
 }
 
+/* ==========================================================================
+   DeviceHUB v1.0.0 — Audio Mixer, Monitors, Tester, Games, Hotkeys & Telemetry
+   ========================================================================== */
+
+/* Audio Quick Actions & Per-App Volume Mixer */
+.audio-quick-bar {
+  padding: 10px 13px;
+}
+
+.audio-quick-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mic-toggle-btn.is-muted {
+  background: rgba(255, 59, 92, 0.16);
+  border-color: rgba(255, 59, 92, 0.58);
+  color: #ff6b81;
+}
+
+.mic-toggle-btn.is-muted:hover:not(:disabled) {
+  background: rgba(255, 59, 92, 0.24);
+  border-color: var(--danger);
+}
+
+.audio-mixer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.audio-mixer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+
+.audio-mixer-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  max-width: 210px;
+  flex: 0 1 180px;
+  overflow: hidden;
+}
+
+.audio-mixer-meta strong {
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-mixer-meta small {
+  font-size: 10px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-mixer-row .audio-controls {
+  flex: 1;
+  min-width: 0;
+}
+
+.audio-set-default-btn {
+  padding: 3px 8px;
+  font-size: 10.5px;
+  flex-shrink: 0;
+}
+
+/* External Monitors (DDC/CI) */
+.monitors-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.monitor-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-panel);
+}
+
+.monitor-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.monitor-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 0;
+}
+
+.monitor-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.monitor-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.monitor-slider-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+}
+
+/* Mouse Polling Rate, Double-Click & Keyboard NKRO Tester */
+.tester-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tester-kpi {
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tester-kpi-lbl {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: var(--muted);
+}
+
+.tester-kpi-val {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text);
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+
+.tester-kpi-val.accent {
+  color: var(--fusion);
+}
+
+.tester-kpi-val.warn {
+  color: var(--danger);
+}
+
+.tester-meter-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tester-meter-track {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.tester-meter-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ok) 0%, var(--fusion) 55%, var(--danger) 100%);
+  transition: width 0.08s linear;
+}
+
+.tester-threshold-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.tester-threshold-slider {
+  flex: 0 1 260px;
+  min-width: 200px;
+}
+
+.tester-hint {
+  flex: 1 1 260px;
+}
+
+.tester-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 59, 92, 0.12);
+  border: 1px solid rgba(255, 59, 92, 0.55);
+  color: #ffb3bf;
+  font-size: 12px;
+  box-shadow: 0 0 16px rgba(255, 59, 92, 0.16);
+}
+
+.tester-warn-pill {
+  background: rgba(255, 59, 92, 0.25);
+  color: #ff6b81;
+  margin-top: 0;
+}
+
+.tester-buttons-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.tester-btn-card {
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.tester-btn-card.has-dbl {
+  border-color: rgba(255, 59, 92, 0.65);
+  background: rgba(255, 59, 92, 0.08);
+}
+
+.tester-btn-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tester-btn-stat {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+
+.tester-btn-stat strong {
+  color: var(--text);
+}
+
+.tester-btn-card.has-dbl .tester-btn-dbl {
+  color: #ff6b81;
+}
+
+/* Keyboard NKRO & Chattering Grid */
+.kb-tester-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+}
+
+.kb-test-row {
+  display: flex;
+  gap: 4px;
+  min-width: 680px;
+}
+
+.kb-test-key {
+  flex: 1 1 0;
+  min-width: 28px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: #1a1f2b;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: "Cascadia Code", Consolas, monospace;
+  white-space: nowrap;
+  padding: 0 3px;
+  transition: background-color 0.06s ease, border-color 0.06s ease, color 0.06s ease;
+}
+
+.kb-test-key.is-tested {
+  background: rgba(16, 233, 127, 0.14);
+  border-color: rgba(16, 233, 127, 0.48);
+  color: var(--ok);
+}
+
+.kb-test-key.is-chatter {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: var(--danger);
+  color: #ff6b81;
+}
+
+.kb-test-key.is-pressed {
+  background: var(--fusion);
+  border-color: #ffffff;
+  color: #0b0c0f;
+}
+
+/* Game Mode & Per-Game Auto-Profiles */
+.active-game-pill {
+  background: var(--ok-soft);
+  color: var(--ok);
+  margin-top: 0;
+}
+
+.gp-rule-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.gp-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gp-rule-grid select,
+.gp-rule-grid input {
+  width: 100%;
+  min-width: 0;
+}
+
+.game-profiles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.game-rule-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.game-rule-card.is-disabled {
+  opacity: 0.62;
+}
+
+.game-rule-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.game-rule-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.game-rule-title-row strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.game-rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.game-rule-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+}
+
+.game-rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Interactive Global Hotkeys Editor */
+.hotkey-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hotkey-editor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 11px;
+  background: var(--surface-in);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hotkey-editor-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 170px;
+  flex: 1 1 180px;
+}
+
+.hotkey-editor-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #556078;
+}
+
+.hotkey-editor-row.is-active .hotkey-editor-dot {
+  background: var(--ok);
+}
+
+.hotkey-editor-row.is-conflict .hotkey-editor-dot {
+  background: var(--danger);
+}
+
+.hotkey-editor-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.hotkey-editor-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hotkey-shortcut-code {
+  min-width: 106px;
+  text-align: center;
+  padding: 4px 8px;
+}
+
+.hotkey-state-pill {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  min-width: 66px;
+  text-align: right;
+}
+
+.hotkey-editor-row.is-active .hotkey-state-pill {
+  color: var(--ok);
+}
+
+.hotkey-editor-row.is-conflict .hotkey-state-pill {
+  color: #ff6b81;
+}
+
+.hotkey-rec-btn.is-recording {
+  background: var(--fusion-soft);
+  border-color: var(--fusion);
+  color: #ffffff;
+}
+
+.hotkey-clear-btn {
+  padding: 5px 9px;
+}
+
+.telemetry-overlay-panel {
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+@media (max-width: 1020px) {
+  .monitor-controls-grid {
+    grid-template-columns: 1fr;
+  }
+  .tester-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tester-buttons-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gp-rule-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .audio-mixer-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .audio-mixer-meta {
+    max-width: none;
+    flex: 1 1 auto;
+  }
+}
+
 .hidden {
   display: none !important;
 }

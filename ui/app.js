@@ -265,6 +265,17 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     updateMouseSliderLabels();
     updateWinMouseLabels();
     refreshGamepadI18n();
+    renderMicMuteUI();
+    renderAsusChargeLimitUI();
+    if (state.appAudioSessions.length) renderAppAudioSessions(state.appAudioSessions);
+    if (state.monitors.length) renderMonitorsUI(state.monitors);
+    renderInputTesterSnapshot(state.inputTesterLast);
+    updateKbTesterCounters();
+    renderGameModeUI();
+    renderGameProfilesList();
+    renderActiveGameProfileBanner();
+    populateGameRuleAudioOutputs();
+    updateSidebarHotkeysUI();
   }
 }
 
@@ -321,6 +332,26 @@ const state = {
   nativeRgbSelections: new Map(),
   preferredHeadsetId: "",
   hotkeyStatus: [],
+  hotkeyBindings: {
+    brightness_up: "Ctrl+Alt+Up",
+    brightness_down: "Ctrl+Alt+Down",
+    toggle_backlight: "Ctrl+Alt+L",
+    toggle_overlay: "Ctrl+Alt+B",
+    toggle_mic_mute: "Ctrl+Alt+M",
+    cycle_audio_output: "Ctrl+Alt+A",
+  },
+  recordingHotkeyAction: null,
+  batteryChargeLimit: null,
+  micMuted: false,
+  appAudioSessions: [],
+  monitors: [],
+  monitorsLoaded: false,
+  inputTesterEnabled: false,
+  inputTesterLast: null,
+  gameMode: { power_plan: "balanced", sticky_keys_hotkey: false, filter_keys_hotkey: false },
+  gameProfiles: [],
+  runningApps: [],
+  activeGameProfile: { active: false, rule_id: null, rule_name: null, exe_name: null },
   config: null,
   updateAvailable: false,
   latestVersion: "",
@@ -708,7 +739,8 @@ function updateHubTileSubLabel() {
 
 function setActiveHubSub(sub, options = {}) {
   let nextSub = sub;
-  if (nextSub !== "devices" && nextSub !== "openrgb" && nextSub !== "gamepad") {
+  const validSubs = new Set(["devices", "monitors", "tester", "games", "openrgb", "gamepad"]);
+  if (!validSubs.has(nextSub)) {
     nextSub = "devices";
   }
   if (nextSub === "gamepad" && !isGamepadConnected()) {
@@ -718,6 +750,9 @@ function setActiveHubSub(sub, options = {}) {
 
   const panelMap = {
     devices: "panel-devices",
+    monitors: "panel-monitors",
+    tester: "panel-tester",
+    games: "panel-games",
     openrgb: "tab-openrgb",
     gamepad: "tab-gamepad",
   };
@@ -740,10 +775,15 @@ function setActiveHubSub(sub, options = {}) {
   }
 
   syncGamepadStream();
+  syncInputTesterStream();
 
   if (options.skipLoad) return;
   if (nextSub === "devices") {
     loadDevicesTab();
+  } else if (nextSub === "monitors") {
+    loadMonitors();
+  } else if (nextSub === "games") {
+    Promise.allSettled([loadGameModeStatus(), loadRunningApps(), loadActiveGameProfile(), loadAudioDevices()]);
   } else if (nextSub === "gamepad") {
     loadGamepadStatus();
   }
@@ -764,7 +804,7 @@ function syncGamepadVisibility() {
 function setActiveTab(target, options = {}) {
   if (!target) return;
   let requestedHubSub = options.hubSub || null;
-  if (target === "devices" || target === "openrgb" || target === "gamepad") {
+  if (["devices", "monitors", "tester", "games", "openrgb", "gamepad"].includes(target)) {
     requestedHubSub = target;
     target = "hub";
   }
@@ -806,6 +846,7 @@ function setActiveTab(target, options = {}) {
   }
 
   syncGamepadStream();
+  syncInputTesterStream();
 
   if (options.skipLoad) return;
 
@@ -822,7 +863,12 @@ function setActiveTab(target, options = {}) {
   } else if (target === "bloody") {
     loadBloodyStatus();
   } else if (target === "audio") {
-    Promise.allSettled([loadAudioDevices(), refreshHeadsetBatterySilent()]);
+    Promise.allSettled([
+      loadAudioDevices(),
+      loadAppAudioSessions(),
+      refreshMicMuteStatus(),
+      refreshHeadsetBatterySilent(),
+    ]);
   } else if (target === "settings") {
     loadAudioDevices();
   }
@@ -891,8 +937,15 @@ if (tabStrip) {
   });
 }
 
-// Escape closes Settings view and restores focus cleanly to the Settings trigger button
+// Escape cancels hotkey recording or closes Settings view and restores focus cleanly
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.recordingHotkeyAction) {
+    e.preventDefault();
+    e.stopPropagation();
+    state.recordingHotkeyAction = null;
+    renderHotkeyStatus(state.hotkeyStatus);
+    return;
+  }
   if (e.key === "Escape" && state.activeTab === "settings") {
     e.preventDefault();
     const restoreTab = state.lastNonSettingsTab || "keyboard";
@@ -3348,6 +3401,22 @@ function renderAudioDevices(devices) {
       defPill.className = "zone-pill";
       defPill.textContent = t("audio_default_pill");
       head.appendChild(defPill);
+    } else if (dev.kind === "output") {
+      const setDefBtn = document.createElement("button");
+      setDefBtn.type = "button";
+      setDefBtn.className = "f-btn ghost audio-set-default-btn";
+      setDefBtn.textContent = t("audio_set_default_btn");
+      setDefBtn.setAttribute("aria-label", t("audio_set_default_aria", { name: dev.name }));
+      setDefBtn.addEventListener("click", async () => {
+        try {
+          await invoke("set_default_audio_output", { deviceId: dev.id });
+          showToast(t("toast_audio_default_set", { name: dev.name }));
+          await loadAudioDevices();
+        } catch (err) {
+          showToast(t("toast_audio_error", { err }));
+        }
+      });
+      head.appendChild(setDefBtn);
     }
 
     const controls = document.createElement("div");
@@ -3416,6 +3485,7 @@ async function loadAudioDevices() {
     state.audioDevices = devices;
     renderAudioDevices(devices);
     renderPreferredHeadsetOptions(devices);
+    populateGameRuleAudioOutputs();
   } catch (err) {
     showToast(t("toast_audio_error", { err }));
   }
@@ -3537,7 +3607,12 @@ function renderHeadsetBattery(info) {
 }
 
 $("btnRefreshAudio").addEventListener("click", () => {
-  Promise.allSettled([loadAudioDevices(), refreshHeadsetBatterySilent()]);
+  Promise.allSettled([
+    loadAudioDevices(),
+    loadAppAudioSessions(),
+    refreshMicMuteStatus(),
+    refreshHeadsetBatterySilent(),
+  ]);
 });
 
 $("btnCheckHeadsetBatt").addEventListener("click", async () => {
@@ -3675,42 +3750,202 @@ $("btnSyncAll").addEventListener("click", async () => {
   }
 });
 
-// --- Hotkey Status (DocumentFragment) ---
+// --- Hotkey Editor (6 Actions, Interactive Recording & Live Status) ---
+const HOTKEY_ACTIONS = [
+  { key: "brightness_up", labelKey: "hotkey_action_brightness_up" },
+  { key: "brightness_down", labelKey: "hotkey_action_brightness_down" },
+  { key: "toggle_backlight", labelKey: "hotkey_action_toggle_backlight" },
+  { key: "toggle_overlay", labelKey: "hotkey_action_toggle_overlay" },
+  { key: "toggle_mic_mute", labelKey: "hotkey_action_toggle_mic_mute" },
+  { key: "cycle_audio_output", labelKey: "hotkey_action_cycle_audio_output" },
+];
+
+function updateSidebarHotkeysUI() {
+  const brightEl = $("sidebarHotkeyBright");
+  const toggleEl = $("sidebarHotkeyToggle");
+  const b = state.hotkeyBindings || {};
+  if (brightEl) {
+    const up = (b.brightness_up || "").trim();
+    const down = (b.brightness_down || "").trim();
+    if (up && down) {
+      const upParts = up.split("+");
+      const downParts = down.split("+");
+      const upKey = upParts[upParts.length - 1];
+      const downKey = downParts[downParts.length - 1];
+      const upMod = upParts.slice(0, -1).join("+");
+      const downMod = downParts.slice(0, -1).join("+");
+      brightEl.textContent = upMod && upMod === downMod ? `${upMod}+${upKey}/${downKey}` : `${up} / ${down}`;
+    } else {
+      brightEl.textContent = up || down || t("hotkey_disabled");
+    }
+  }
+  if (toggleEl) {
+    toggleEl.textContent = (b.toggle_backlight || "").trim() || t("hotkey_disabled");
+  }
+}
+
+function keyEventToShortcutString(e) {
+  const modNames = new Set(["Control", "Alt", "Shift", "Meta", "OS"]);
+  if (modNames.has(e.key)) return null;
+  const mods = [];
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  if (!mods.length) return null;
+
+  const code = e.code || "";
+  let keyToken = "";
+  if (/^Key([A-Z])$/.test(code)) {
+    keyToken = code.slice(3);
+  } else if (/^Digit([0-9])$/.test(code)) {
+    keyToken = code.slice(5);
+  } else if (/^F([1-9]|1[0-2])$/.test(code)) {
+    keyToken = code;
+  } else {
+    const specialMap = new Map([
+      ["ArrowUp", "Up"],
+      ["ArrowDown", "Down"],
+      ["ArrowLeft", "Left"],
+      ["ArrowRight", "Right"],
+      ["Space", "Space"],
+      ["Insert", "Insert"],
+      ["Home", "Home"],
+      ["End", "End"],
+      ["PageUp", "PageUp"],
+      ["PageDown", "PageDown"],
+    ]);
+    keyToken = specialMap.get(code) || "";
+  }
+  if (!keyToken) return null;
+  return `${mods.join("+")}+${keyToken}`;
+}
+
+async function commitHotkeyBindings(nextBindings, toastMsg) {
+  try {
+    const statuses = await invoke("update_hotkey_bindings", { bindings: nextBindings });
+    state.hotkeyBindings = { ...nextBindings };
+    state.hotkeyStatus = Array.isArray(statuses) ? statuses : [];
+    renderHotkeyStatus(state.hotkeyStatus);
+    updateSidebarHotkeysUI();
+    if (toastMsg) showToast(toastMsg);
+  } catch (err) {
+    showToast(t("toast_hotkey_error", { err }));
+  }
+}
+
 function renderHotkeyStatus(items) {
   const list = $("hotkeyStatusList");
   if (!list) return;
-  const entries = Array.isArray(items) ? items : [];
-  if (!entries.length) {
-    const empty = document.createElement("span");
-    empty.className = "muted-text";
-    empty.textContent = t("hotkey_none");
-    list.replaceChildren(empty);
-    return;
-  }
+  const statusMap = new Map();
+  (Array.isArray(items) ? items : []).forEach((hk) => {
+    if (hk && hk.action) statusMap.set(hk.action, hk);
+  });
 
   const frag = document.createDocumentFragment();
-  entries.forEach((hk) => {
-    const badge = document.createElement("span");
-    badge.className = `hotkey-badge ${hk.registered ? "active" : "conflict"}`;
-    if (hk.error) badge.title = hk.error;
+  HOTKEY_ACTIONS.forEach(({ key, labelKey }) => {
+    const hk = statusMap.get(key) || null;
+    const shortcut = String(
+      state.hotkeyBindings?.[key] ?? (hk ? hk.shortcut : "") ?? ""
+    ).trim();
+    const isDisabled = shortcut.length === 0;
+    const isRegistered = Boolean(!isDisabled && hk && hk.registered);
+    const isConflict = Boolean(!isDisabled && hk && !hk.registered);
+    const isRecording = state.recordingHotkeyAction === key;
 
+    const row = document.createElement("div");
+    row.className = `hotkey-editor-row ${isRegistered ? "is-active" : isConflict ? "is-conflict" : ""}`;
+    if (hk?.error) row.title = hk.error;
+
+    const left = document.createElement("div");
+    left.className = "hotkey-editor-left";
     const dot = document.createElement("span");
-    dot.className = "hotkey-badge-dot";
+    dot.className = "hotkey-editor-dot";
     dot.setAttribute("aria-hidden", "true");
+    const lbl = document.createElement("span");
+    lbl.className = "hotkey-editor-label";
+    lbl.textContent = t(labelKey);
+    left.append(dot, lbl);
+
+    const right = document.createElement("div");
+    right.className = "hotkey-editor-right";
 
     const code = document.createElement("code");
+    code.className = "hotkey-shortcut-code";
     code.setAttribute("translate", "no");
-    code.textContent = hk.shortcut;
+    code.textContent = isDisabled ? "—" : shortcut;
 
-    const status = document.createElement("span");
-    status.className = "hotkey-badge-state";
-    status.textContent = hk.registered ? t("hotkey_active") : t("hotkey_conflict");
+    const stateSpan = document.createElement("span");
+    stateSpan.className = "hotkey-state-pill";
+    stateSpan.textContent = isDisabled
+      ? t("hotkey_disabled")
+      : isRegistered
+        ? t("hotkey_active")
+        : t("hotkey_conflict");
 
-    badge.append(dot, code, status);
-    frag.appendChild(badge);
+    const recBtn = document.createElement("button");
+    recBtn.type = "button";
+    recBtn.className = `f-btn ghost hotkey-rec-btn ${isRecording ? "is-recording" : ""}`;
+    recBtn.textContent = isRecording ? t("hotkey_recording_btn") : t("hotkey_record_btn");
+    recBtn.setAttribute("aria-label", t("hotkey_record_aria", { action: t(labelKey) }));
+    recBtn.addEventListener("click", () => {
+      state.recordingHotkeyAction = isRecording ? null : key;
+      renderHotkeyStatus(state.hotkeyStatus);
+    });
+
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "f-btn ghost hotkey-clear-btn";
+    clearBtn.textContent = t("hotkey_clear_btn");
+    clearBtn.title = t("hotkey_clear_aria", { action: t(labelKey) });
+    clearBtn.setAttribute("aria-label", t("hotkey_clear_aria", { action: t(labelKey) }));
+    clearBtn.disabled = isDisabled;
+    clearBtn.addEventListener("click", async () => {
+      state.recordingHotkeyAction = null;
+      const next = { ...state.hotkeyBindings, [key]: "" };
+      await commitHotkeyBindings(next, t("toast_hotkey_cleared"));
+    });
+
+    right.append(code, stateSpan, recBtn, clearBtn);
+    row.append(left, right);
+    frag.appendChild(row);
   });
+
   list.replaceChildren(frag);
+  updateSidebarHotkeysUI();
 }
+
+document.addEventListener(
+  "keydown",
+  async (e) => {
+    const actionKey = state.recordingHotkeyAction;
+    if (!actionKey) return;
+    if (e.key === "Escape") return; // Handled by Escape listener
+    const shortcut = keyEventToShortcutString(e);
+    e.preventDefault();
+    e.stopPropagation();
+    if (!shortcut) return;
+    state.recordingHotkeyAction = null;
+    const next = { ...state.hotkeyBindings, [actionKey]: shortcut };
+    await commitHotkeyBindings(next, t("toast_hotkey_saved", { shortcut }));
+  },
+  true
+);
+
+$("btnResetHotkeys").addEventListener("click", async () => {
+  state.recordingHotkeyAction = null;
+  try {
+    const res = await invoke("reset_hotkey_bindings");
+    if (Array.isArray(res) && res.length === 2) {
+      state.hotkeyBindings = res[0] || state.hotkeyBindings;
+      state.hotkeyStatus = Array.isArray(res[1]) ? res[1] : [];
+    }
+    renderHotkeyStatus(state.hotkeyStatus);
+    updateSidebarHotkeysUI();
+    showToast(t("toast_hotkeys_reset"));
+  } catch (err) {
+    showToast(t("toast_hotkey_error", { err }));
+  }
+});
 
 // --- System Model, Motherboard Stage & Presence Sync ---
 function resolveMainVisualMode() {
@@ -3867,6 +4102,7 @@ function syncPresenceUI(presence) {
   const bloodyOn = Boolean(state.presence.bloody_connected);
 
   renderMainStageVisual();
+  renderAsusChargeLimitUI();
   syncGamepadVisibility();
   syncGamepadTileUI();
 
@@ -3968,6 +4204,20 @@ async function savePrefs(options = {}) {
       taskbarStripShowLaptop: $("prefTaskbarStripLaptop").checked,
       taskbarStripBg: $("prefTaskbarStripBg") ? $("prefTaskbarStripBg").value : "dark",
       resetTaskbarStripPos: Boolean(options.resetStripPos),
+      taskbarStripShowMicMute: $("prefTaskbarStripMicMute")
+        ? $("prefTaskbarStripMicMute").checked
+        : true,
+      telemetryOverlayEnabled: $("prefTelemetryOverlay")
+        ? $("prefTelemetryOverlay").checked
+        : false,
+      taskbarStripShowCpuRam: $("prefTelemetryCpuRam")
+        ? $("prefTelemetryCpuRam").checked
+        : false,
+      taskbarStripShowGpuTemp: $("prefTelemetryGpuTemp")
+        ? $("prefTelemetryGpuTemp").checked
+        : false,
+      telemetryOverlayBg: $("prefTelemetryBg") ? $("prefTelemetryBg").value : "dark",
+      resetTelemetryPos: Boolean(options.resetTelemetryPos),
       checkUpdatesOnStartup,
       language: lang,
       theme: theme,
@@ -4125,10 +4375,1033 @@ $("prefTaskbarStripBg").addEventListener("change", () => savePrefs());
 $("btnResetStripPos").addEventListener("click", () => savePrefs({ resetStripPos: true }));
 $("prefTaskbarStripBtExtras").addEventListener("change", () => savePrefs());
 $("prefTaskbarStripLaptop").addEventListener("change", () => savePrefs());
+$("prefTaskbarStripMicMute").addEventListener("change", () => savePrefs());
+$("prefTelemetryOverlay").addEventListener("change", () => savePrefs());
+$("prefTelemetryGpuTemp").addEventListener("change", () => savePrefs());
+$("prefTelemetryCpuRam").addEventListener("change", () => savePrefs());
+$("prefTelemetryBg").addEventListener("change", () => savePrefs());
+$("btnResetTelemetryPos").addEventListener("click", () => savePrefs({ resetTelemetryPos: true }));
 $("settingCheckUpdatesOnStartup").addEventListener("change", () => savePrefs());
 $("prefLanguage").addEventListener("change", () => savePrefs({ explicitLangChange: true }));
 $("prefTheme").addEventListener("change", () => savePrefs());
 $("settingPreferredHeadset").addEventListener("change", () => savePrefs({ headsetChanged: true }));
+
+// =========================================================================
+// DeviceHUB v1.0.0 Features
+// =========================================================================
+
+// --- 1. ASUS Laptop Battery Charge Limit ---
+function renderAsusChargeLimitUI() {
+  const card = $("asusChargeLimitCard");
+  if (!card) return;
+  const show = Boolean(state.presence?.tuf_connected && state.motherboard?.is_laptop);
+  card.classList.toggle("hidden", !show);
+  if (!show) return;
+
+  const limit = state.batteryChargeLimit;
+  const badge = $("badgeAsusChargeLimit");
+  if (badge) {
+    badge.textContent =
+      typeof limit === "number"
+        ? t("asus_charge_limit_badge", { limit })
+        : t("asus_charge_limit_default");
+  }
+  document.querySelectorAll("#asusChargeLimitGroup button").forEach((btn) => {
+    btn.classList.toggle("active", typeof limit === "number" && Number(btn.dataset.val) === limit);
+  });
+}
+
+document.querySelectorAll("#asusChargeLimitGroup button").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const limit = Number(btn.dataset.val);
+    try {
+      const applied = await invoke("set_asus_charge_limit", { limit });
+      state.batteryChargeLimit = typeof applied === "number" ? applied : limit;
+      renderAsusChargeLimitUI();
+      showToast(t("toast_charge_limit_set", { limit: state.batteryChargeLimit }));
+    } catch (err) {
+      showToast(t("toast_charge_limit_error", { err }));
+    }
+  });
+});
+
+// --- 2. Audio Quick Actions & Per-App Volume Mixer ---
+function renderMicMuteUI() {
+  const btn = $("btnToggleMicMute");
+  if (!btn) return;
+  const muted = Boolean(state.micMuted);
+  btn.classList.toggle("is-muted", muted);
+  btn.setAttribute("aria-pressed", muted ? "true" : "false");
+  btn.textContent = muted ? t("audio_mic_muted_btn") : t("audio_mic_mute_btn");
+}
+
+async function refreshMicMuteStatus() {
+  try {
+    state.micMuted = Boolean(await invoke("get_mic_mute_status"));
+    renderMicMuteUI();
+  } catch (_) {}
+}
+
+$("btnCycleAudioOutput").addEventListener("click", async () => {
+  try {
+    const dev = await invoke("cycle_default_audio_output");
+    if (dev?.name) {
+      showToast(t("toast_audio_switched", { name: dev.name }));
+    }
+    await loadAudioDevices();
+  } catch (err) {
+    showToast(t("toast_audio_error", { err }));
+  }
+});
+
+$("btnToggleMicMute").addEventListener("click", async () => {
+  try {
+    const muted = Boolean(await invoke("toggle_mic_mute"));
+    state.micMuted = muted;
+    renderMicMuteUI();
+    showToast(muted ? t("toast_mic_muted") : t("toast_mic_unmuted"));
+  } catch (err) {
+    showToast(t("toast_audio_error", { err }));
+  }
+});
+
+function renderAppAudioSessions(sessions) {
+  const list = $("appAudioMixerList");
+  const empty = $("appAudioMixerEmpty");
+  if (!list) return;
+  const rows = Array.isArray(sessions) ? sessions : [];
+  if (empty) empty.classList.toggle("hidden", rows.length > 0);
+  if (!rows.length) {
+    list.replaceChildren();
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  rows.forEach((sess) => {
+    const row = document.createElement("div");
+    row.className = "audio-mixer-row";
+
+    const meta = document.createElement("div");
+    meta.className = "audio-mixer-meta";
+    const title = document.createElement("strong");
+    title.textContent = sess.display_name || sess.exe_name || t("audio_mixer_system");
+    title.title = title.textContent;
+    const sub = document.createElement("small");
+    sub.textContent = sess.is_system ? t("audio_mixer_system") : sess.exe_name || `PID ${sess.pid}`;
+    meta.append(title, sub);
+
+    const controls = document.createElement("div");
+    controls.className = "audio-controls";
+
+    let muted = Boolean(sess.muted);
+    const muteBtn = document.createElement("button");
+    muteBtn.type = "button";
+    muteBtn.className = "f-btn ghost";
+    const updateAppMuteBtn = () => {
+      muteBtn.textContent = muted ? "🔇" : "🔊";
+      muteBtn.setAttribute(
+        "aria-label",
+        t(muted ? "audio_mixer_unmute_aria" : "audio_mixer_mute_aria", {
+          name: title.textContent,
+        })
+      );
+    };
+    updateAppMuteBtn();
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = "0";
+    slider.max = "100";
+    slider.value = String(Math.max(0, Math.min(100, Number(sess.volume) || 0)));
+    slider.setAttribute("aria-label", t("audio_mixer_vol_aria", { name: title.textContent }));
+
+    const lbl = document.createElement("span");
+    lbl.className = "audio-vol-label";
+    lbl.textContent = `${slider.value}%`;
+
+    let volTimer = null;
+    slider.addEventListener("input", () => {
+      const v = Number(slider.value);
+      lbl.textContent = `${v}%`;
+      clearTimeout(volTimer);
+      volTimer = setTimeout(async () => {
+        try {
+          await invoke("set_audio_app_volume", { pid: sess.pid, volume: v });
+        } catch (err) {
+          showToast(t("toast_volume_error", { err }));
+        }
+      }, 40);
+    });
+
+    muteBtn.addEventListener("click", async () => {
+      const nextMuted = !muted;
+      try {
+        await invoke("set_audio_app_mute", { pid: sess.pid, muted: nextMuted });
+        muted = nextMuted;
+        updateAppMuteBtn();
+      } catch (err) {
+        showToast(t("toast_mute_error", { err }));
+      }
+    });
+
+    controls.append(muteBtn, slider, lbl);
+    row.append(meta, controls);
+    frag.appendChild(row);
+  });
+
+  list.replaceChildren(frag);
+}
+
+async function loadAppAudioSessions() {
+  try {
+    const sessions = await invoke("list_audio_app_sessions");
+    state.appAudioSessions = Array.isArray(sessions) ? sessions : [];
+    renderAppAudioSessions(state.appAudioSessions);
+  } catch (err) {
+    showToast(t("toast_audio_error", { err }));
+  }
+}
+
+$("btnRefreshAppAudio").addEventListener("click", loadAppAudioSessions);
+
+// --- 3. External Monitors (DDC/CI) ---
+function createMonitorSliderControl(opts) {
+  const wrap = document.createElement("div");
+  wrap.className = "monitor-slider-block";
+
+  const head = document.createElement("div");
+  head.className = "slider-head";
+  const lbl = document.createElement("label");
+  lbl.textContent = opts.label;
+  const valEl = document.createElement("strong");
+  valEl.className = "num-readout";
+  valEl.textContent = `${opts.value}%`;
+  head.append(lbl, valEl);
+
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.min = "0";
+  slider.max = "100";
+  slider.step = "1";
+  slider.value = String(opts.value);
+  slider.setAttribute("aria-label", opts.ariaLabel);
+
+  const presets = document.createElement("div");
+  presets.className = "segmented";
+  let timer = null;
+  let lastSent = 0;
+
+  const commit = (val) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    valEl.textContent = `${clamped}%`;
+    slider.value = String(clamped);
+    presets.querySelectorAll("button").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.val) === clamped);
+    });
+    const now = Date.now();
+    const elapsed = now - lastSent;
+    clearTimeout(timer);
+    const send = async () => {
+      lastSent = Date.now();
+      try {
+        await opts.onCommit(clamped);
+      } catch (err) {
+        showToast(t("toast_monitor_error", { err }));
+      }
+    };
+    if (elapsed >= 120) {
+      send();
+    } else {
+      timer = setTimeout(send, 120 - elapsed);
+    }
+  };
+
+  slider.addEventListener("input", () => commit(slider.value));
+
+  [25, 50, 75, 100].forEach((pct) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `seg-btn num-readout ${opts.value === pct ? "active" : ""}`;
+    btn.dataset.val = String(pct);
+    btn.textContent = `${pct}%`;
+    btn.addEventListener("click", () => commit(pct));
+    presets.appendChild(btn);
+  });
+
+  wrap.append(head, slider, presets);
+  return wrap;
+}
+
+function renderMonitorsUI(monitors) {
+  const list = $("monitorsList");
+  const empty = $("monitorsEmptyState");
+  if (!list) return;
+  const entries = Array.isArray(monitors) ? monitors : [];
+  if (empty) empty.classList.toggle("hidden", entries.length > 0);
+  if (!entries.length) {
+    list.replaceChildren();
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  entries.forEach((mon) => {
+    const card = document.createElement("div");
+    card.className = "monitor-card";
+
+    const head = document.createElement("div");
+    head.className = "monitor-card-head";
+    const title = document.createElement("div");
+    title.className = "monitor-card-title";
+    title.textContent = mon.name || mon.id;
+
+    const badges = document.createElement("div");
+    badges.className = "monitor-card-badges";
+    if (mon.is_primary) {
+      const pBadge = document.createElement("span");
+      pBadge.className = "zone-pill";
+      pBadge.textContent = t("monitors_primary_badge");
+      badges.appendChild(pBadge);
+    }
+    const ddcBadge = document.createElement("span");
+    ddcBadge.className = `support-badge ${mon.supports_ddc ? "sup-native-mouse" : "sup-openrgb-ready"}`;
+    ddcBadge.textContent = mon.supports_ddc ? t("monitors_ddc_badge") : t("monitors_no_ddc_badge");
+    badges.appendChild(ddcBadge);
+    head.append(title, badges);
+    card.appendChild(head);
+
+    if (mon.supports_ddc) {
+      const grid = document.createElement("div");
+      grid.className = "monitor-controls-grid";
+      grid.appendChild(
+        createMonitorSliderControl({
+          label: t("monitors_brightness_label"),
+          ariaLabel: t("monitors_brightness_aria", { name: mon.name || mon.id }),
+          value: Math.max(0, Math.min(100, Number(mon.brightness) || 0)),
+          onCommit: async (val) => {
+            await invoke("set_monitor_brightness", { monitorId: mon.id, brightness: val });
+            mon.brightness = val;
+          },
+        })
+      );
+      if (mon.contrast !== null && mon.contrast !== undefined) {
+        grid.appendChild(
+          createMonitorSliderControl({
+            label: t("monitors_contrast_label"),
+            ariaLabel: t("monitors_contrast_aria", { name: mon.name || mon.id }),
+            value: Math.max(0, Math.min(100, Number(mon.contrast) || 0)),
+            onCommit: async (val) => {
+              await invoke("set_monitor_contrast", { monitorId: mon.id, contrast: val });
+              mon.contrast = val;
+            },
+          })
+        );
+      }
+      card.appendChild(grid);
+    } else {
+      const note = document.createElement("p");
+      note.className = "muted-text";
+      note.textContent = t("monitors_no_ddc_note");
+      card.appendChild(note);
+    }
+
+    frag.appendChild(card);
+  });
+
+  list.replaceChildren(frag);
+}
+
+async function loadMonitors() {
+  try {
+    const monitors = await invoke("list_monitors");
+    state.monitors = Array.isArray(monitors) ? monitors : [];
+    state.monitorsLoaded = true;
+    renderMonitorsUI(state.monitors);
+  } catch (err) {
+    showToast(t("toast_monitor_error", { err }));
+  }
+}
+
+$("btnRefreshMonitors").addEventListener("click", loadMonitors);
+
+// --- 4. Mouse Polling Rate & Double-Click Tester (Raw Input, 0% Idle CPU) ---
+const TESTER_BTN_KEYS = [
+  { id: "left", labelKey: "tester_btn_left" },
+  { id: "right", labelKey: "tester_btn_right" },
+  { id: "middle", labelKey: "tester_btn_middle" },
+  { id: "x1", labelKey: "tester_btn_x1" },
+  { id: "x2", labelKey: "tester_btn_x2" },
+];
+
+function syncInputTesterStream() {
+  const shouldEnable =
+    state.activeTab === "hub" &&
+    state.activeHubSub === "tester" &&
+    isAppVisible();
+  if (shouldEnable === state.inputTesterEnabled) return;
+  state.inputTesterEnabled = shouldEnable;
+  invoke("set_input_tester_enabled", { enabled: shouldEnable }).catch(() => {});
+}
+
+function renderInputTesterSnapshot(snap) {
+  const s = snap || {
+    current_hz: 0,
+    peak_hz: 0,
+    avg_hz: 0,
+    sample_count: 0,
+    double_click_threshold_ms: Number($("testerDblThreshold")?.value) || 80,
+    double_click_detected: false,
+    buttons: [],
+  };
+  state.inputTesterLast = s;
+
+  if ($("testerCurrentHz")) $("testerCurrentHz").textContent = `${s.current_hz || 0} Hz`;
+  if ($("testerPeakHz")) $("testerPeakHz").textContent = `${s.peak_hz || 0} Hz`;
+  if ($("testerAvgHz")) $("testerAvgHz").textContent = `${s.avg_hz || 0} Hz`;
+  if ($("testerSampleCount")) $("testerSampleCount").textContent = String(s.sample_count || 0);
+
+  const barPct = Math.max(0, Math.min(100, ((Number(s.current_hz) || 0) / 8000) * 100));
+  if ($("testerHzBarFill")) $("testerHzBarFill").style.width = `${barPct.toFixed(1)}%`;
+  if ($("testerHzBar")) $("testerHzBar").setAttribute("aria-valuenow", String(s.current_hz || 0));
+
+  if ($("testerDblWarning")) {
+    $("testerDblWarning").classList.toggle("hidden", !s.double_click_detected);
+  }
+  if ($("lblTesterDblThreshold")) {
+    $("lblTesterDblThreshold").textContent = t("tester_dbl_threshold_val", {
+      ms: s.double_click_threshold_ms || 80,
+    });
+  }
+
+  const grid = $("testerButtonsGrid");
+  if (!grid) return;
+  const statsMap = new Map();
+  (Array.isArray(s.buttons) ? s.buttons : []).forEach((b) => {
+    if (b && b.button) statsMap.set(b.button, b);
+  });
+
+  const frag = document.createDocumentFragment();
+  TESTER_BTN_KEYS.forEach(({ id, labelKey }) => {
+    const b = statsMap.get(id) || {
+      clicks: 0,
+      double_clicks: 0,
+      last_interval_ms: null,
+      min_interval_ms: null,
+    };
+    const card = document.createElement("div");
+    card.className = `tester-btn-card ${b.double_clicks > 0 ? "has-dbl" : ""}`;
+
+    const name = document.createElement("div");
+    name.className = "tester-btn-name";
+    name.textContent = t(labelKey);
+
+    const makeStat = (lblText, valText, extraCls = "") => {
+      const line = document.createElement("div");
+      line.className = "tester-btn-stat";
+      const l = document.createElement("span");
+      l.textContent = lblText;
+      const v = document.createElement("strong");
+      if (extraCls) v.className = extraCls;
+      v.textContent = valText;
+      line.append(l, v);
+      return line;
+    };
+
+    const lastStr = b.last_interval_ms != null ? `${b.last_interval_ms.toFixed(0)} ms` : "—";
+    const minStr = b.min_interval_ms != null ? `${b.min_interval_ms.toFixed(0)} ms` : "—";
+
+    card.append(
+      name,
+      makeStat(t("tester_clicks_lbl"), String(b.clicks || 0)),
+      makeStat(t("tester_dbl_lbl"), String(b.double_clicks || 0), "tester-btn-dbl"),
+      makeStat(t("tester_last_lbl"), lastStr),
+      makeStat(t("tester_min_lbl"), minStr)
+    );
+    frag.appendChild(card);
+  });
+  grid.replaceChildren(frag);
+}
+
+$("btnResetInputTester").addEventListener("click", async () => {
+  try {
+    const snap = await invoke("reset_input_tester");
+    renderInputTesterSnapshot(snap);
+  } catch (err) {
+    showToast(t("toast_error", { err }));
+  }
+});
+
+let testerThreshTimer = null;
+$("testerDblThreshold").addEventListener("input", () => {
+  const ms = Number($("testerDblThreshold").value) || 80;
+  $("lblTesterDblThreshold").textContent = t("tester_dbl_threshold_val", { ms });
+  clearTimeout(testerThreshTimer);
+  testerThreshTimer = setTimeout(async () => {
+    try {
+      const snap = await invoke("set_input_tester_threshold", { thresholdMs: ms });
+      renderInputTesterSnapshot(snap);
+    } catch (_) {}
+  }, 100);
+});
+
+// --- 5. Keyboard NKRO & Chattering Tester (Pure DOM, 100% Anti-Cheat Safe) ---
+const KB_TESTER_ROWS = [
+  [
+    ["Escape", "ESC"], ["F1", "F1"], ["F2", "F2"], ["F3", "F3"], ["F4", "F4"],
+    ["F5", "F5"], ["F6", "F6"], ["F7", "F7"], ["F8", "F8"], ["F9", "F9"],
+    ["F10", "F10"], ["F11", "F11"], ["F12", "F12"], ["Delete", "DEL"],
+  ],
+  [
+    ["Backquote", "`"], ["Digit1", "1"], ["Digit2", "2"], ["Digit3", "3"], ["Digit4", "4"],
+    ["Digit5", "5"], ["Digit6", "6"], ["Digit7", "7"], ["Digit8", "8"], ["Digit9", "9"],
+    ["Digit0", "0"], ["Minus", "-"], ["Equal", "="], ["Backspace", "BKSP", 1.8],
+  ],
+  [
+    ["Tab", "TAB", 1.4], ["KeyQ", "Q"], ["KeyW", "W"], ["KeyE", "E"], ["KeyR", "R"],
+    ["KeyT", "T"], ["KeyY", "Y"], ["KeyU", "U"], ["KeyI", "I"], ["KeyO", "O"],
+    ["KeyP", "P"], ["BracketLeft", "["], ["BracketRight", "]"], ["Backslash", "\\", 1.4],
+  ],
+  [
+    ["CapsLock", "CAPS", 1.7], ["KeyA", "A"], ["KeyS", "S"], ["KeyD", "D"], ["KeyF", "F"],
+    ["KeyG", "G"], ["KeyH", "H"], ["KeyJ", "J"], ["KeyK", "K"], ["KeyL", "L"],
+    ["Semicolon", ";"], ["Quote", "'"], ["Enter", "ENTER", 2.1],
+  ],
+  [
+    ["ShiftLeft", "LSHF", 2.2], ["KeyZ", "Z"], ["KeyX", "X"], ["KeyC", "C"], ["KeyV", "V"],
+    ["KeyB", "B"], ["KeyN", "N"], ["KeyM", "M"], ["Comma", ","], ["Period", "."],
+    ["Slash", "/"], ["ShiftRight", "RSHF", 2.2],
+  ],
+  [
+    ["ControlLeft", "CTRL", 1.3], ["MetaLeft", "WIN", 1.2], ["AltLeft", "ALT", 1.2],
+    ["Space", "SPACE", 5.2], ["AltRight", "ALT", 1.2], ["ControlRight", "CTRL", 1.3],
+    ["ArrowLeft", "←"], ["ArrowUp", "↑"], ["ArrowDown", "↓"], ["ArrowRight", "→"],
+  ],
+];
+
+const kbTestState = {
+  keyEls: new Map(),
+  pressed: new Set(),
+  tested: new Set(),
+  chatterKeys: new Set(),
+  lastUpAt: new Map(),
+  peakNkro: 0,
+  chatterCount: 0,
+};
+
+function buildKbTesterGrid() {
+  const grid = $("kbTesterGrid");
+  if (!grid) return;
+  kbTestState.keyEls.clear();
+  const frag = document.createDocumentFragment();
+  KB_TESTER_ROWS.forEach((row) => {
+    const rowEl = document.createElement("div");
+    rowEl.className = "kb-test-row";
+    row.forEach(([code, label, flexGrow]) => {
+      const k = document.createElement("div");
+      k.className = "kb-test-key";
+      k.dataset.code = code;
+      k.textContent = label;
+      if (flexGrow) k.style.flexGrow = String(flexGrow);
+      kbTestState.keyEls.set(code, k);
+      rowEl.appendChild(k);
+    });
+    frag.appendChild(rowEl);
+  });
+  grid.replaceChildren(frag);
+  updateKbTesterCounters();
+}
+
+function updateKbTesterCounters() {
+  if ($("kbTesterLive")) $("kbTesterLive").textContent = String(kbTestState.pressed.size);
+  if ($("kbTesterPeak")) $("kbTesterPeak").textContent = String(kbTestState.peakNkro);
+  if ($("kbTesterTested")) $("kbTesterTested").textContent = String(kbTestState.tested.size);
+  const chatEl = $("kbTesterChatter");
+  if (chatEl) {
+    chatEl.textContent = String(kbTestState.chatterCount);
+    chatEl.classList.toggle("warn", kbTestState.chatterCount > 0);
+  }
+}
+
+function resetKbTester() {
+  kbTestState.pressed.clear();
+  kbTestState.tested.clear();
+  kbTestState.chatterKeys.clear();
+  kbTestState.lastUpAt.clear();
+  kbTestState.peakNkro = 0;
+  kbTestState.chatterCount = 0;
+  kbTestState.keyEls.forEach((el) => {
+    el.classList.remove("is-pressed", "is-tested", "is-chatter");
+  });
+  if ($("kbTesterStatusNote")) {
+    $("kbTesterStatusNote").textContent = t("tester_kb_note");
+  }
+  updateKbTesterCounters();
+}
+
+$("btnResetKbTester").addEventListener("click", resetKbTester);
+
+function isKbTesterActive() {
+  if (state.activeTab !== "hub" || state.activeHubSub !== "tester") return false;
+  if (state.recordingHotkeyAction) return false;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return false;
+  return true;
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!isKbTesterActive()) return;
+  if (e.repeat) return;
+  const code = e.code;
+  if (!code) return;
+  e.preventDefault();
+  const now = performance.now();
+  const lastUp = kbTestState.lastUpAt.get(code);
+  if (lastUp !== undefined) {
+    const dt = now - lastUp;
+    if (dt >= 0 && dt < 35) {
+      kbTestState.chatterCount++;
+      kbTestState.chatterKeys.add(code);
+      const el = kbTestState.keyEls.get(code);
+      if (el) el.classList.add("is-chatter");
+      if ($("kbTesterStatusNote")) {
+        $("kbTesterStatusNote").textContent = t("tester_kb_chatter_tip", {
+          key: code,
+          ms: Math.round(dt),
+        });
+      }
+    }
+  }
+  kbTestState.pressed.add(code);
+  kbTestState.tested.add(code);
+  if (kbTestState.pressed.size > kbTestState.peakNkro) {
+    kbTestState.peakNkro = kbTestState.pressed.size;
+  }
+  const el = kbTestState.keyEls.get(code);
+  if (el) {
+    el.classList.add("is-pressed", "is-tested");
+  }
+  updateKbTesterCounters();
+});
+
+document.addEventListener("keyup", (e) => {
+  if (state.activeTab !== "hub" || state.activeHubSub !== "tester") return;
+  const code = e.code;
+  if (!code) return;
+  kbTestState.pressed.delete(code);
+  kbTestState.lastUpAt.set(code, performance.now());
+  const el = kbTestState.keyEls.get(code);
+  if (el) el.classList.remove("is-pressed");
+  updateKbTesterCounters();
+});
+
+// --- 6. Game Mode & Per-Game Auto-Profiles ---
+function getPowerPlanLabel(plan) {
+  switch (plan) {
+    case "high_performance":
+      return t("games_plan_high_perf");
+    case "power_saver":
+      return t("games_plan_power_saver");
+    case "ultimate":
+      return t("games_plan_ultimate");
+    default:
+      return t("games_plan_balanced");
+  }
+}
+
+function renderGameModeUI() {
+  const gm = state.gameMode || {};
+  const plan = gm.power_plan || "balanced";
+  document.querySelectorAll("#powerPlanGroup button").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.val === plan);
+  });
+  if ($("powerPlanCustomNote")) {
+    $("powerPlanCustomNote").classList.toggle("hidden", plan !== "custom");
+  }
+  const stickyRisk = Boolean(gm.sticky_keys_hotkey || gm.filter_keys_hotkey);
+  const badge = $("badgeStickyKeys");
+  const fixBtn = $("btnFixStickyKeys");
+  if (badge) {
+    badge.textContent = stickyRisk ? t("games_sticky_enabled") : t("games_sticky_disabled");
+    badge.classList.toggle("is-accel-on", stickyRisk);
+  }
+  if (fixBtn) {
+    fixBtn.textContent = stickyRisk ? t("games_sticky_disable_btn") : t("games_sticky_enable_btn");
+  }
+}
+
+async function loadGameModeStatus() {
+  try {
+    state.gameMode = await invoke("get_game_mode_status");
+    renderGameModeUI();
+  } catch (err) {
+    showToast(t("toast_game_mode_error", { err }));
+  }
+}
+
+document.querySelectorAll("#powerPlanGroup button").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const plan = btn.dataset.val;
+    try {
+      const active = await invoke("set_power_plan", { plan });
+      state.gameMode.power_plan = active || plan;
+      renderGameModeUI();
+      showToast(t("toast_power_plan_set", { plan: getPowerPlanLabel(state.gameMode.power_plan) }));
+    } catch (err) {
+      showToast(t("toast_game_mode_error", { err }));
+    }
+  });
+});
+
+$("btnFixStickyKeys").addEventListener("click", async () => {
+  const currentlyEnabled = Boolean(
+    state.gameMode?.sticky_keys_hotkey || state.gameMode?.filter_keys_hotkey
+  );
+  try {
+    const next = await invoke("set_sticky_filter_hotkeys_disabled", {
+      disabled: currentlyEnabled,
+    });
+    state.gameMode = next || state.gameMode;
+    renderGameModeUI();
+    showToast(currentlyEnabled ? t("toast_sticky_disabled") : t("toast_sticky_enabled"));
+  } catch (err) {
+    showToast(t("toast_game_mode_error", { err }));
+  }
+});
+
+function renderRunningAppsSelect() {
+  const sel = $("gpRuleRunningApps");
+  if (!sel) return;
+  const frag = document.createDocumentFragment();
+  const ph = document.createElement("option");
+  ph.value = "";
+  ph.textContent = t("games_running_app_ph");
+  frag.appendChild(ph);
+
+  (state.runningApps || []).forEach((app) => {
+    const opt = document.createElement("option");
+    opt.value = app.exe_name;
+    opt.textContent = app.window_title
+      ? `${app.window_title} (${app.exe_name})`
+      : app.exe_name;
+    opt.dataset.title = app.window_title || "";
+    frag.appendChild(opt);
+  });
+  sel.replaceChildren(frag);
+}
+
+async function loadRunningApps() {
+  try {
+    const apps = await invoke("list_running_apps");
+    state.runningApps = Array.isArray(apps) ? apps : [];
+    renderRunningAppsSelect();
+  } catch (_) {}
+}
+
+$("btnRefreshRunningApps").addEventListener("click", loadRunningApps);
+$("gpRuleRunningApps").addEventListener("change", (e) => {
+  const exe = e.target.value;
+  if (!exe) return;
+  $("gpRuleExe").value = exe;
+  if (!$("gpRuleName").value.trim()) {
+    const selOpt = e.target.selectedOptions?.[0];
+    const clean = (selOpt?.dataset?.title || exe.replace(/\.exe$/i, "")).slice(0, 48);
+    $("gpRuleName").value = clean;
+  }
+});
+
+function populateGameRuleAudioOutputs() {
+  const sel = $("gpRuleAudioOutput");
+  if (!sel) return;
+  const prev = sel.value;
+  const frag = document.createDocumentFragment();
+  const noneOpt = document.createElement("option");
+  noneOpt.value = "";
+  noneOpt.textContent = t("games_rule_none");
+  frag.appendChild(noneOpt);
+
+  (state.audioDevices || [])
+    .filter((d) => d.kind === "output")
+    .forEach((d) => {
+      const opt = document.createElement("option");
+      opt.value = d.id;
+      opt.textContent = d.name;
+      frag.appendChild(opt);
+    });
+  sel.replaceChildren(frag);
+  if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
+    sel.value = prev;
+  }
+}
+
+function renderActiveGameProfileBanner() {
+  const banner = $("activeGameProfileBanner");
+  const txt = $("activeGameProfileText");
+  if (!banner || !txt) return;
+  const ev = state.activeGameProfile;
+  const show = Boolean(ev && ev.active);
+  banner.classList.toggle("hidden", !show);
+  if (show) {
+    txt.textContent = t("games_active_banner_text", {
+      name: ev.rule_name || ev.exe_name || "",
+      exe: ev.exe_name || "",
+    });
+  }
+}
+
+async function loadActiveGameProfile() {
+  try {
+    state.activeGameProfile = await invoke("get_active_game_profile");
+    renderActiveGameProfileBanner();
+  } catch (_) {}
+}
+
+function renderGameProfilesList() {
+  const list = $("gameProfilesList");
+  const empty = $("gameProfilesEmpty");
+  if (!list) return;
+  const rules = Array.isArray(state.gameProfiles) ? state.gameProfiles : [];
+  if (empty) empty.classList.toggle("hidden", rules.length > 0);
+  if (!rules.length) {
+    list.replaceChildren();
+    return;
+  }
+
+  const audioMap = new Map();
+  (state.audioDevices || []).forEach((d) => audioMap.set(d.id, d.name));
+
+  const frag = document.createDocumentFragment();
+  rules.forEach((rule) => {
+    const card = document.createElement("div");
+    card.className = `game-rule-card ${rule.enabled ? "" : "is-disabled"}`;
+
+    const info = document.createElement("div");
+    info.className = "game-rule-info";
+    const titleRow = document.createElement("div");
+    titleRow.className = "game-rule-title-row";
+    const nameEl = document.createElement("strong");
+    nameEl.textContent = rule.name;
+    const exeBadge = document.createElement("code");
+    exeBadge.setAttribute("translate", "no");
+    exeBadge.textContent = rule.exe_name;
+    titleRow.append(nameEl, exeBadge);
+
+    const chips = document.createElement("div");
+    chips.className = "game-rule-chips";
+    const addChip = (text) => {
+      const ch = document.createElement("span");
+      ch.className = "game-rule-chip";
+      ch.textContent = text;
+      chips.appendChild(ch);
+    };
+    if (rule.keyboard_profile !== null && rule.keyboard_profile !== undefined) {
+      addChip(t("games_rule_chip_kb", { num: Number(rule.keyboard_profile) + 1 }));
+    }
+    if (rule.monitor_brightness !== null && rule.monitor_brightness !== undefined) {
+      addChip(t("games_rule_chip_bright", { pct: rule.monitor_brightness }));
+    }
+    if (rule.power_plan) addChip(getPowerPlanLabel(rule.power_plan));
+    if (rule.gamepad_emulation) addChip(getGamepadEmulationLabel(rule.gamepad_emulation));
+    if (rule.audio_output_id) addChip(audioMap.get(rule.audio_output_id) || "Audio");
+
+    info.append(titleRow, chips);
+
+    const actions = document.createElement("div");
+    actions.className = "game-rule-actions";
+    const toggleLbl = document.createElement("label");
+    toggleLbl.className = "switch";
+    toggleLbl.title = rule.enabled ? t("games_rule_toggle_disable") : t("games_rule_toggle_enable");
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = Boolean(rule.enabled);
+    chk.setAttribute("aria-label", toggleLbl.title);
+    const track = document.createElement("span");
+    track.className = "switch-track";
+    track.setAttribute("aria-hidden", "true");
+    toggleLbl.append(chk, track);
+
+    chk.addEventListener("change", async () => {
+      try {
+        const updated = { ...rule, enabled: chk.checked };
+        state.gameProfiles = await invoke("save_game_profile", { rule: updated });
+        renderGameProfilesList();
+      } catch (err) {
+        showToast(t("toast_game_mode_error", { err }));
+      }
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "f-btn ghost";
+    delBtn.textContent = t("games_rule_delete");
+    delBtn.setAttribute("aria-label", t("games_rule_delete_aria", { name: rule.name }));
+    delBtn.addEventListener("click", async () => {
+      try {
+        state.gameProfiles = await invoke("delete_game_profile", { id: rule.id });
+        renderGameProfilesList();
+        showToast(t("toast_game_rule_deleted"));
+      } catch (err) {
+        showToast(t("toast_game_mode_error", { err }));
+      }
+    });
+
+    actions.append(toggleLbl, delBtn);
+    card.append(info, actions);
+    frag.appendChild(card);
+  });
+
+  list.replaceChildren(frag);
+}
+
+$("btnSaveGameProfile").addEventListener("click", async () => {
+  const name = $("gpRuleName").value.trim();
+  const exeName = $("gpRuleExe").value.trim();
+  if (!name || !exeName) {
+    showToast(t("games_rule_err_required"));
+    return;
+  }
+  const kbVal = $("gpRuleKbProfile").value;
+  const brRaw = $("gpRuleBrightness").value.trim();
+  const brightVal = brRaw === "" ? null : Math.max(0, Math.min(100, Math.round(Number(brRaw) || 0)));
+  const rule = {
+    id: `rule-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    name,
+    exe_name: exeName,
+    enabled: true,
+    keyboard_profile: kbVal === "" ? null : Number(kbVal),
+    monitor_brightness: brightVal,
+    power_plan: $("gpRulePowerPlan").value || null,
+    gamepad_emulation: $("gpRuleGamepadEmu").value || null,
+    audio_output_id: $("gpRuleAudioOutput").value || null,
+  };
+  try {
+    state.gameProfiles = await invoke("save_game_profile", { rule });
+    $("gpRuleName").value = "";
+    $("gpRuleExe").value = "";
+    $("gpRuleBrightness").value = "";
+    $("gpRuleKbProfile").value = "";
+    $("gpRulePowerPlan").value = "";
+    $("gpRuleGamepadEmu").value = "";
+    $("gpRuleAudioOutput").value = "";
+    $("gpRuleRunningApps").value = "";
+    renderGameProfilesList();
+    showToast(t("toast_game_rule_saved", { name }));
+  } catch (err) {
+    showToast(t("toast_game_mode_error", { err }));
+  }
+});
+
+// --- 7. Backup & Restore (Config Export / Import) ---
+$("btnExportConfig").addEventListener("click", async () => {
+  try {
+    const json = await invoke("export_config_json");
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "devicehub-config.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(t("toast_config_exported"));
+  } catch (err) {
+    showToast(t("toast_config_io_error", { err }));
+  }
+});
+
+$("btnImportConfig").addEventListener("click", () => {
+  const input = $("importConfigFile");
+  if (input) {
+    input.value = "";
+    input.click();
+  }
+});
+
+$("importConfigFile").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const json = await file.text();
+    const imported = await invoke("import_config_json", { json });
+    await applyLoadedConfigToUI(imported);
+    showToast(t("toast_config_imported"));
+  } catch (err) {
+    showToast(t("toast_config_io_error", { err }));
+  }
+});
+
+async function applyLoadedConfigToUI(cfg) {
+  if (!cfg) return;
+  state.config = cfg;
+  state.hideDisconnected = cfg.hide_disconnected ?? true;
+  state.preferredHeadsetId = cfg.preferred_headset_id ?? "";
+  state.kb = cfg.keyboard || state.kb;
+  state.lastNonzeroBrightness =
+    cfg.last_nonzero_brightness ?? (state.kb.brightness > 0 ? state.kb.brightness : 100);
+  state.activeProfile = cfg.active_profile || 0;
+  state.presets = cfg.presets || [];
+  state.gameProfiles = Array.isArray(cfg.game_profiles) ? cfg.game_profiles : [];
+  state.batteryChargeLimit = cfg.battery_charge_limit ?? null;
+  if (cfg.hotkey_bindings) {
+    state.hotkeyBindings = { ...state.hotkeyBindings, ...cfg.hotkey_bindings };
+  }
+
+  const theme = cfg.theme || "fusion";
+  const lang = detectInitialLanguage(cfg.language);
+  $("prefLanguage").value = lang;
+  $("prefTheme").value = theme;
+  applyTheme(theme);
+  await applyLanguage(lang, false);
+
+  $("prefHideDisconnected").checked = state.hideDisconnected;
+  $("openrgbHost").value = cfg.openrgb_host || "127.0.0.1";
+  $("openrgbPort").value = cfg.openrgb_port || 6742;
+  $("prefMinimizeTray").checked = Boolean(cfg.minimize_to_tray);
+  $("prefRestoreStartup").checked = Boolean(cfg.restore_on_startup);
+  $("prefHeadsetLowNotify").checked = cfg.headset_low_battery_notify ?? true;
+  $("prefHeadsetLowThreshold").value = String(cfg.headset_low_battery_threshold ?? 20);
+  $("prefShowWidget").checked = cfg.show_taskbar_widget ?? true;
+  $("prefTaskbarStrip").checked = cfg.taskbar_strip_enabled ?? true;
+  if ($("prefTaskbarStripBg")) $("prefTaskbarStripBg").value = cfg.taskbar_strip_bg || "dark";
+  $("prefTaskbarStripBtExtras").checked = cfg.taskbar_strip_show_bt_extras ?? true;
+  $("prefTaskbarStripLaptop").checked = cfg.taskbar_strip_show_laptop ?? true;
+  if ($("prefTaskbarStripMicMute")) {
+    $("prefTaskbarStripMicMute").checked = cfg.taskbar_strip_show_mic_mute ?? true;
+  }
+  if ($("prefTelemetryOverlay")) {
+    $("prefTelemetryOverlay").checked = Boolean(cfg.telemetry_overlay_enabled);
+  }
+  if ($("prefTelemetryGpuTemp")) {
+    $("prefTelemetryGpuTemp").checked = Boolean(cfg.taskbar_strip_show_gpu_temp);
+  }
+  if ($("prefTelemetryCpuRam")) {
+    $("prefTelemetryCpuRam").checked = Boolean(cfg.taskbar_strip_show_cpu_ram);
+  }
+  if ($("prefTelemetryBg")) {
+    $("prefTelemetryBg").value = cfg.telemetry_overlay_bg || "dark";
+  }
+  $("settingCheckUpdatesOnStartup").checked = cfg.check_updates_on_startup !== false;
+
+  $("pwrAwake").checked = Boolean(state.kb.power?.awake);
+  $("pwrBoot").checked = Boolean(state.kb.power?.boot);
+  $("pwrSleep").checked = Boolean(state.kb.power?.sleep);
+  $("pwrShutdown").checked = Boolean(state.kb.power?.shutdown);
+
+  document.querySelectorAll("#profilePills .prof-btn").forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.profile) === state.activeProfile);
+  });
+  setActiveInGroup("kbEffectGroup", state.kb.brightness === 0 ? "off" : state.kb.effect);
+  setActiveInGroup("kbSpeedGroup", state.kb.speed);
+
+  refreshGamepadI18n();
+  renderPresets();
+  renderHotkeyStatus(state.hotkeyStatus);
+  updateSidebarHotkeysUI();
+  renderAsusChargeLimitUI();
+  renderGameProfilesList();
+  renderMainStageVisual();
+  syncPresenceUI(state.presence);
+  updateAccentUI();
+}
 
 // --- Lightweight Presence Polling & Visibility Pause ---
 let windowVisible = true;
@@ -4172,6 +5445,7 @@ function handleVisibilityChange(visible) {
     stopPresencePolling();
   }
   syncGamepadStream();
+  syncInputTesterStream();
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -4181,12 +5455,14 @@ document.addEventListener("visibilitychange", () => {
 // --- Init (Parallelized startup eliminates sequential IPC waterfalls) ---
 async function init() {
   buildKeyboardSvg();
+  buildKbTesterGrid();
   drawColorWheel();
   bindGamepadSvgButtons();
   wireGamepadControls();
   setGamepadSkin(state.gamepad.skin);
   drawGamepadSticksFromState();
   renderGamepadGyro(state.gamepad.lastState.gyro);
+  renderInputTesterSnapshot(null);
 
   try {
     // Pre-fetch browser-guess translations in parallel with backend startup calls
@@ -4209,6 +5485,13 @@ async function init() {
     state.preferredHeadsetId =
       overview.preferred_headset_id ?? overview.config.preferred_headset_id ?? "";
     state.hotkeyStatus = overview.hotkey_status || [];
+    if (overview.config.hotkey_bindings) {
+      state.hotkeyBindings = { ...state.hotkeyBindings, ...overview.config.hotkey_bindings };
+    }
+    state.batteryChargeLimit = overview.config.battery_charge_limit ?? null;
+    state.gameProfiles = Array.isArray(overview.config.game_profiles)
+      ? overview.config.game_profiles
+      : [];
     state.motherboard = overview.motherboard || null;
     state.systemModel = overview.system_model || null;
     state.kb = overview.config.keyboard;
@@ -4254,6 +5537,21 @@ async function init() {
     }
     $("prefTaskbarStripBtExtras").checked = overview.config.taskbar_strip_show_bt_extras ?? true;
     $("prefTaskbarStripLaptop").checked = overview.config.taskbar_strip_show_laptop ?? true;
+    if ($("prefTaskbarStripMicMute")) {
+      $("prefTaskbarStripMicMute").checked = overview.config.taskbar_strip_show_mic_mute ?? true;
+    }
+    if ($("prefTelemetryOverlay")) {
+      $("prefTelemetryOverlay").checked = Boolean(overview.config.telemetry_overlay_enabled);
+    }
+    if ($("prefTelemetryGpuTemp")) {
+      $("prefTelemetryGpuTemp").checked = Boolean(overview.config.taskbar_strip_show_gpu_temp);
+    }
+    if ($("prefTelemetryCpuRam")) {
+      $("prefTelemetryCpuRam").checked = Boolean(overview.config.taskbar_strip_show_cpu_ram);
+    }
+    if ($("prefTelemetryBg")) {
+      $("prefTelemetryBg").value = overview.config.telemetry_overlay_bg || "dark";
+    }
     $("settingCheckUpdatesOnStartup").checked = overview.config.check_updates_on_startup !== false;
     $("prefAutostart").checked = Boolean(overview.autostart_enabled);
 
@@ -4299,6 +5597,11 @@ async function init() {
     updateMotospeedLabels();
     renderPresets();
     renderHotkeyStatus(state.hotkeyStatus);
+    updateSidebarHotkeysUI();
+    renderAsusChargeLimitUI();
+    renderGameProfilesList();
+    renderActiveGameProfileBanner();
+    renderMicMuteUI();
     if (state.headsetBattery) renderHeadsetBattery(state.headsetBattery);
     if (state.mouseBattery) renderMouseBattery(state.mouseBattery);
 
@@ -4364,8 +5667,46 @@ async function init() {
       handleGamepadState(event.payload);
     });
 
-    // Non-blocking background load for preferred headset selector & gamepad status dot
+    listen("mic-mute-changed", (event) => {
+      state.micMuted = Boolean(event.payload);
+      renderMicMuteUI();
+    });
+
+    listen("audio-output-changed", (event) => {
+      if (event.payload?.name) {
+        showToast(t("toast_audio_switched", { name: event.payload.name }));
+      }
+      loadAudioDevices().catch(() => {});
+    });
+
+    listen("input-tester-tick", (event) => {
+      if (state.inputTesterEnabled) {
+        renderInputTesterSnapshot(event.payload);
+      }
+    });
+
+    listen("active-game-profile-changed", (event) => {
+      state.activeGameProfile = event.payload || {
+        active: false,
+        rule_id: null,
+        rule_name: null,
+        exe_name: null,
+      };
+      renderActiveGameProfileBanner();
+    });
+
+    listen("preferences-updated", async () => {
+      try {
+        const freshOverview = await invoke("get_overview");
+        if (freshOverview?.hotkey_status) state.hotkeyStatus = freshOverview.hotkey_status;
+        if (freshOverview?.config) await applyLoadedConfigToUI(freshOverview.config);
+      } catch (_) {}
+    });
+
+    // Non-blocking background load for preferred headset selector, mic status, active game profile & gamepad status dot
     loadAudioDevices().catch(() => {});
+    refreshMicMuteStatus().catch(() => {});
+    loadActiveGameProfile().catch(() => {});
     loadGamepadStatus({ silent: true }).catch(() => {});
 
     // Silent background OTA update check once per session (~4s after launch)

@@ -148,6 +148,10 @@
                 <span class="fx-ico" aria-hidden="true">🔋</span>
                 <span><strong data-i18n="fx_battery_name">Battery</strong><small data-i18n="fx_battery">Battery level</small></span>
               </button>
+              <button type="button" class="fx-item dual-tag" data-val="screen-sync">
+                <span class="fx-ico" aria-hidden="true">🖥</span>
+                <span><strong data-i18n="fx_screen_sync_name">Screen Sync</strong><small data-i18n="fx_screen_sync">Ambilight screen colors</small></span>
+              </button>
               <button type="button" class="fx-item" data-val="off">
                 <span class="fx-ico" aria-hidden="true">○</span>
                 <span><strong data-i18n="fx_off_name">Off</strong><small data-i18n="fx_off">Turn LED off</small></span>
@@ -155,8 +159,8 @@
             </div>
 
             <div class="hotkey-box">
-              <div><code translate="no">Ctrl+Alt+↑/↓</code> <span data-i18n="hotkey_brightness">Brightness</span></div>
-              <div><code translate="no">Ctrl+Alt+L</code> <span data-i18n="hotkey_toggle">On / Off</span></div>
+              <div><code id="sidebarHotkeyBright" translate="no">Ctrl+Alt+Up/Down</code> <span data-i18n="hotkey_brightness">Brightness</span></div>
+              <div><code id="sidebarHotkeyToggle" translate="no">Ctrl+Alt+L</code> <span data-i18n="hotkey_toggle">On / Off</span></div>
             </div>
           </aside>
 
@@ -732,6 +736,19 @@
                 </div>
                 <div class="preset-list" id="presetList"></div>
               </div>
+
+              <div class="mini-card hidden" id="asusChargeLimitCard">
+                <div class="mini-head wrap-head">
+                  <span class="mini-title" data-i18n="asus_charge_limit_title">ASUS BATTERY CHARGE LIMIT</span>
+                  <span class="badge-pill num-readout" id="badgeAsusChargeLimit" data-i18n="asus_charge_limit_default">Default</span>
+                </div>
+                <div class="segmented" id="asusChargeLimitGroup" role="group" aria-label="ASUS battery charge limit" data-i18n-aria-label="asus_charge_limit_title">
+                  <button type="button" class="seg-btn num-readout" data-val="60">60%</button>
+                  <button type="button" class="seg-btn num-readout" data-val="80">80%</button>
+                  <button type="button" class="seg-btn num-readout" data-val="100">100%</button>
+                </div>
+                <span class="muted-text" data-i18n="asus_charge_limit_note">Caps maximum laptop charge to preserve battery health when plugged in.</span>
+              </div>
             </div>
           </section>
 
@@ -1134,6 +1151,22 @@
           </div>
         </div>
 
+        <div class="fusion-panel audio-quick-bar">
+          <div class="audio-quick-actions">
+            <button type="button" class="f-btn primary" id="btnCycleAudioOutput" data-i18n="audio_quick_switch_btn" aria-label="Cycle default audio output device" data-i18n-aria-label="audio_quick_switch_aria">⇄ Switch Output (Headphones ⇄ Speakers)</button>
+            <button type="button" class="f-btn ghost mic-toggle-btn" id="btnToggleMicMute" aria-pressed="false" data-i18n="audio_mic_mute_btn" aria-label="Toggle default microphone mute" data-i18n-aria-label="audio_mic_toggle_aria">🎙 Mic On</button>
+          </div>
+        </div>
+
+        <div class="fusion-panel" id="appAudioMixerCard">
+          <div class="mini-head wrap-head">
+            <span class="panel-title no-margin" data-i18n="audio_mixer_title">PER-APP VOLUME MIXER</span>
+            <button type="button" class="f-btn ghost" id="btnRefreshAppAudio" data-i18n="refresh_btn" aria-label="Refresh active app audio sessions" data-i18n-aria-label="audio_mixer_refresh_aria">↻ Refresh</button>
+          </div>
+          <div class="audio-mixer-list" id="appAudioMixerList"></div>
+          <div class="muted-text hidden" id="appAudioMixerEmpty" data-i18n="audio_mixer_empty">No active app audio sessions detected right now.</div>
+        </div>
+
         <div class="fusion-panel">
           <div class="mini-head wrap-head">
             <span class="panel-title no-margin" data-i18n="audio_batt_panel_title">HEADSET BATTERY &amp; NOTIFICATIONS</span>
@@ -1184,6 +1217,18 @@
             <span class="hub-sub-ico" aria-hidden="true">⊞</span>
             <span data-i18n="devices_tile_default">Devices</span>
             <span class="hub-sub-pill num-readout hidden" id="hubDevicesCountPill">0</span>
+          </button>
+          <button type="button" class="hub-sub-btn" id="hubSubBtnMonitors" data-hub-sub="monitors" role="tab" aria-selected="false" aria-controls="panel-monitors" tabindex="-1">
+            <span class="hub-sub-ico" aria-hidden="true">🖥</span>
+            <span data-i18n="hub_sub_monitors">Monitors</span>
+          </button>
+          <button type="button" class="hub-sub-btn" id="hubSubBtnTester" data-hub-sub="tester" role="tab" aria-selected="false" aria-controls="panel-tester" tabindex="-1">
+            <span class="hub-sub-ico" aria-hidden="true">⚡</span>
+            <span data-i18n="hub_sub_tester">Tester</span>
+          </button>
+          <button type="button" class="hub-sub-btn" id="hubSubBtnGames" data-hub-sub="games" role="tab" aria-selected="false" aria-controls="panel-games" tabindex="-1">
+            <span class="hub-sub-ico" aria-hidden="true">🎯</span>
+            <span data-i18n="hub_sub_games">Games</span>
           </button>
           <button type="button" class="hub-sub-btn" id="hubSubBtnOpenRgb" data-hub-sub="openrgb" role="tab" aria-selected="false" aria-controls="tab-openrgb" tabindex="-1">
             <span class="hub-sub-ico" aria-hidden="true">◈</span>
@@ -1240,6 +1285,230 @@
               <strong data-i18n="devices_empty_title">No peripherals detected</strong>
               <span class="muted-text" data-i18n="devices_empty_desc">Connect a keyboard, mouse, headset, or controller and click Refresh.</span>
             </div>
+          </div>
+        </div>
+
+        <!-- TAB 5B: EXTERNAL MONITORS (DDC/CI) -->
+        <div class="hub-subpanel" id="panel-monitors" role="tabpanel" aria-labelledby="hubSubBtnMonitors">
+          <div class="sub-header">
+            <div class="header-title-wrap">
+              <h2 data-i18n="monitors_title">External Monitors (DDC/CI)</h2>
+              <span class="stage-status" data-i18n="monitors_subtitle">Adjust hardware brightness and contrast directly over DisplayPort / HDMI</span>
+            </div>
+            <button type="button" class="f-btn ghost" id="btnRefreshMonitors" data-i18n="refresh_btn" aria-label="Rescan connected monitors" data-i18n-aria-label="monitors_refresh_aria">↻ Refresh</button>
+          </div>
+          <div class="monitors-list" id="monitorsList"></div>
+          <div class="empty-state hidden" id="monitorsEmptyState">
+            <div class="empty-ico" aria-hidden="true">🖥</div>
+            <strong data-i18n="monitors_empty_title">No external DDC/CI monitors detected</strong>
+            <span class="muted-text" data-i18n="monitors_empty_desc">Ensure your monitor is connected directly via DisplayPort or HDMI with DDC/CI enabled in its OSD menu.</span>
+          </div>
+        </div>
+
+        <!-- TAB 5C: MOUSE POLLING RATE, DOUBLE-CLICK & KEYBOARD NKRO TESTER -->
+        <div class="hub-subpanel" id="panel-tester" role="tabpanel" aria-labelledby="hubSubBtnTester">
+          <div class="sub-header">
+            <div class="header-title-wrap">
+              <h2 data-i18n="tester_title">Mouse &amp; Keyboard Hardware Tester</h2>
+              <span class="stage-status" data-i18n="tester_subtitle">Native Raw Input polling rate (up to 8000 Hz), double-click check, and anti-cheat-safe NKRO tester</span>
+            </div>
+          </div>
+
+          <div class="fusion-panel">
+            <div class="mini-head wrap-head">
+              <span class="panel-title no-margin" data-i18n="tester_mouse_panel_title">MOUSE POLLING RATE &amp; DOUBLE-CLICK TESTER</span>
+              <button type="button" class="f-btn ghost" id="btnResetInputTester" data-i18n="tester_reset_btn">↺ Reset</button>
+            </div>
+
+            <div class="tester-kpi-grid">
+              <div class="tester-kpi">
+                <span class="tester-kpi-lbl" data-i18n="tester_current_hz">CURRENT HZ</span>
+                <strong class="tester-kpi-val accent num-readout" id="testerCurrentHz">0 Hz</strong>
+              </div>
+              <div class="tester-kpi">
+                <span class="tester-kpi-lbl" data-i18n="tester_peak_hz">PEAK HZ</span>
+                <strong class="tester-kpi-val num-readout" id="testerPeakHz">0 Hz</strong>
+              </div>
+              <div class="tester-kpi">
+                <span class="tester-kpi-lbl" data-i18n="tester_avg_hz">AVERAGE HZ</span>
+                <strong class="tester-kpi-val num-readout" id="testerAvgHz">0 Hz</strong>
+              </div>
+              <div class="tester-kpi">
+                <span class="tester-kpi-lbl" data-i18n="tester_samples">SAMPLES</span>
+                <strong class="tester-kpi-val num-readout" id="testerSampleCount">0</strong>
+              </div>
+            </div>
+
+            <div class="tester-meter-wrap">
+              <div class="tester-meter-track" role="progressbar" aria-valuemin="0" aria-valuemax="8000" aria-valuenow="0" id="testerHzBar" aria-label="Live polling rate meter up to 8000 Hz" data-i18n-aria-label="tester_hz_bar_aria">
+                <div class="tester-meter-fill" id="testerHzBarFill"></div>
+              </div>
+              <div class="moto-scale-labels num-readout" aria-hidden="true">
+                <span>0</span>
+                <span>1000 Hz</span>
+                <span>2000 Hz</span>
+                <span>4000 Hz</span>
+                <span>8000 Hz</span>
+              </div>
+            </div>
+
+            <div class="tester-threshold-row">
+              <div class="slider-block tester-threshold-slider">
+                <div class="slider-head">
+                  <label for="testerDblThreshold" data-i18n="tester_dbl_threshold_label">DOUBLE-CLICK THRESHOLD</label>
+                  <strong id="lblTesterDblThreshold" class="num-readout">80 ms</strong>
+                </div>
+                <input type="range" id="testerDblThreshold" min="20" max="150" step="5" value="80" />
+              </div>
+              <span class="muted-text tester-hint" data-i18n="tester_hint_move">Move your mouse continuously inside or outside the window to measure polling rate. Click buttons to test for switch chatter. Active only on this tab (0% idle CPU).</span>
+            </div>
+
+            <div class="tester-warning hidden" id="testerDblWarning" role="alert">
+              <span class="zone-pill tester-warn-pill" data-i18n="tester_dbl_warning_pill">DOUBLE-CLICK DETECTED</span>
+              <span data-i18n="tester_dbl_warning_text">Rapid switch bounce detected. Try raising mouse debounce time by +2 to +4 ms (or inspect the microswitch).</span>
+            </div>
+
+            <div class="tester-buttons-grid" id="testerButtonsGrid"></div>
+          </div>
+
+          <div class="fusion-panel">
+            <div class="mini-head wrap-head">
+              <span class="panel-title no-margin" data-i18n="tester_kb_panel_title">KEYBOARD NKRO &amp; CHATTERING TESTER</span>
+              <button type="button" class="f-btn ghost" id="btnResetKbTester" data-i18n="tester_reset_btn">↺ Reset</button>
+            </div>
+            <div class="tester-kpi-grid">
+              <div class="tester-kpi">
+                <span class="tester-kpi-lbl" data-i18n="tester_kb_live">LIVE PRESSED</span>
+                <strong class="tester-kpi-val accent num-readout" id="kbTesterLive">0</strong>
+              </div>
+              <div class="tester-kpi">
+                <span class="tester-kpi-lbl" data-i18n="tester_kb_peak">PEAK NKRO</span>
+                <strong class="tester-kpi-val num-readout" id="kbTesterPeak">0</strong>
+              </div>
+              <div class="tester-kpi">
+                <span class="tester-kpi-lbl" data-i18n="tester_kb_tested">TESTED KEYS</span>
+                <strong class="tester-kpi-val num-readout" id="kbTesterTested">0</strong>
+              </div>
+              <div class="tester-kpi">
+                <span class="tester-kpi-lbl" data-i18n="tester_kb_chatter">CHATTER (&lt;35 MS)</span>
+                <strong class="tester-kpi-val num-readout" id="kbTesterChatter">0</strong>
+              </div>
+            </div>
+            <div class="kb-tester-grid" id="kbTesterGrid" aria-label="Interactive ANSI keyboard tester"></div>
+            <div class="muted-text" id="kbTesterStatusNote" data-i18n="tester_kb_note">Pure browser DOM keydown/keyup tester (zero kernel or global keyboard hooks — 100% anti-cheat safe).</div>
+          </div>
+        </div>
+
+        <!-- TAB 5D: GAME MODE & PER-GAME AUTO-PROFILES -->
+        <div class="hub-subpanel" id="panel-games" role="tabpanel" aria-labelledby="hubSubBtnGames">
+          <div class="sub-header">
+            <div class="header-title-wrap">
+              <h2 data-i18n="games_title">Game Mode &amp; Auto-Profiles</h2>
+              <span class="stage-status" data-i18n="games_subtitle">Windows power plan, Sticky/Filter Keys fix, and per-game automatic profile switching</span>
+            </div>
+          </div>
+
+          <div class="zone-note hidden" id="activeGameProfileBanner" role="status" aria-live="polite">
+            <span class="zone-pill active-game-pill" data-i18n="games_active_banner_pill">ACTIVE PROFILE</span>
+            <span id="activeGameProfileText"></span>
+          </div>
+
+          <div class="fusion-panel" id="gameModeCard">
+            <div class="panel-title" data-i18n="games_mode_panel_title">HONEST GAME MODE (WIN32)</div>
+
+            <div class="slider-block">
+              <div class="slider-head">
+                <span data-i18n="games_power_plan_label">WINDOWS POWER PLAN</span>
+                <span class="muted-text hidden" id="powerPlanCustomNote" data-i18n="games_plan_custom_note">Current Windows plan is custom</span>
+              </div>
+              <div class="segmented" id="powerPlanGroup" role="group" aria-label="Windows power plan" data-i18n-aria-label="games_power_plan_label">
+                <button type="button" class="seg-btn" data-val="balanced" data-i18n="games_plan_balanced">Balanced</button>
+                <button type="button" class="seg-btn" data-val="high_performance" data-i18n="games_plan_high_perf">High Performance</button>
+                <button type="button" class="seg-btn" data-val="power_saver" data-i18n="games_plan_power_saver">Power Saver</button>
+                <button type="button" class="seg-btn" data-val="ultimate" data-i18n="games_plan_ultimate">Ultimate</button>
+              </div>
+            </div>
+
+            <div class="pref-row switch-row">
+              <div class="pref-copy">
+                <strong data-i18n="games_sticky_title">Sticky Keys &amp; Filter Keys Popups</strong>
+                <span data-i18n="games_sticky_sub">Prevents 5x Shift or 8s Right Shift dialogs from minimizing your game</span>
+              </div>
+              <div class="inline-form wrap-row">
+                <span class="accel-pill" id="badgeStickyKeys" data-i18n="games_sticky_enabled">Enabled (Popup Risk)</span>
+                <button type="button" class="f-btn ghost" id="btnFixStickyKeys" data-i18n="games_sticky_disable_btn">Disable Popups</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="fusion-panel" id="gameProfilesCard">
+            <div class="panel-title" data-i18n="games_profiles_panel_title">PER-GAME AUTO-PROFILES</div>
+
+            <div class="gp-rule-form">
+              <div class="gp-rule-grid">
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRuleName" data-i18n="games_rule_name_label">RULE NAME</label></div>
+                  <input type="text" id="gpRuleName" maxlength="48" placeholder="e.g. CS2 Competitive" data-i18n-placeholder="games_rule_name_ph" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRuleRunningApps" data-i18n="games_running_app_label">PICK RUNNING APP</label></div>
+                  <div class="inline-form">
+                    <select id="gpRuleRunningApps" aria-label="Pick running app" data-i18n-aria-label="games_running_app_label">
+                      <option value="" data-i18n="games_running_app_ph">— Select running app —</option>
+                    </select>
+                    <button type="button" class="f-btn ghost" id="btnRefreshRunningApps" title="Refresh running applications list" data-i18n-title="games_refresh_apps_aria" aria-label="Refresh running applications list" data-i18n-aria-label="games_refresh_apps_aria">↻</button>
+                  </div>
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRuleExe" data-i18n="games_rule_exe_label">EXECUTABLE (.EXE)</label></div>
+                  <input type="text" id="gpRuleExe" maxlength="128" placeholder="e.g. cs2.exe" data-i18n-placeholder="games_rule_exe_ph" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRuleKbProfile" data-i18n="games_rule_kb_label">KEYBOARD PROFILE</label></div>
+                  <select id="gpRuleKbProfile">
+                    <option value="" data-i18n="games_rule_none">— No change —</option>
+                    <option value="0">P1</option>
+                    <option value="1">P2</option>
+                    <option value="2">P3</option>
+                  </select>
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRuleBrightness" data-i18n="games_rule_bright_label">MONITOR BRIGHTNESS</label></div>
+                  <input type="number" id="gpRuleBrightness" min="0" max="100" step="1" placeholder="0–100 (optional)" data-i18n-placeholder="games_rule_bright_ph" inputmode="numeric" />
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRulePowerPlan" data-i18n="games_rule_plan_label">POWER PLAN</label></div>
+                  <select id="gpRulePowerPlan">
+                    <option value="" data-i18n="games_rule_none">— No change —</option>
+                    <option value="high_performance" data-i18n="games_plan_high_perf">High Performance</option>
+                    <option value="balanced" data-i18n="games_plan_balanced">Balanced</option>
+                    <option value="power_saver" data-i18n="games_plan_power_saver">Power Saver</option>
+                    <option value="ultimate" data-i18n="games_plan_ultimate">Ultimate</option>
+                  </select>
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRuleGamepadEmu" data-i18n="games_rule_emu_label">GAMEPAD EMULATION</label></div>
+                  <select id="gpRuleGamepadEmu">
+                    <option value="" data-i18n="games_rule_none">— No change —</option>
+                    <option value="off" data-i18n="gp_emu_off">Off</option>
+                    <option value="x360" data-i18n="gp_emu_x360">As Xbox 360</option>
+                    <option value="ds4" data-i18n="gp_emu_ds4">As DualShock 4</option>
+                  </select>
+                </div>
+                <div class="slider-block">
+                  <div class="slider-head"><label for="gpRuleAudioOutput" data-i18n="games_rule_audio_label">AUDIO OUTPUT</label></div>
+                  <select id="gpRuleAudioOutput">
+                    <option value="" data-i18n="games_rule_none">— No change —</option>
+                  </select>
+                </div>
+              </div>
+              <div class="inline-form justify-end">
+                <button type="button" class="f-btn primary" id="btnSaveGameProfile" data-i18n="games_save_rule_btn">+ Save Rule</button>
+              </div>
+            </div>
+
+            <div class="game-profiles-list" id="gameProfilesList"></div>
+            <div class="muted-text hidden" id="gameProfilesEmpty" data-i18n="games_profiles_empty">No auto-profile rules yet. Add a game above to switch lighting, brightness, power plan, audio, or gamepad emulation automatically.</div>
           </div>
         </div>
 
@@ -2359,8 +2628,12 @@
           </div>
 
           <div class="slider-block">
-            <div class="slider-head"><span data-i18n="hotkey_status_title">GLOBAL HOTKEY STATUS</span></div>
-            <div id="hotkeyStatusList" class="hotkey-status-list"></div>
+            <div class="mini-head wrap-head">
+              <span data-i18n="hotkey_status_title">GLOBAL HOTKEY STATUS</span>
+              <button type="button" class="f-btn ghost" id="btnResetHotkeys" data-i18n="hotkey_reset_btn">↺ Reset Defaults</button>
+            </div>
+            <span class="muted-text" data-i18n="hotkey_record_hint">Press Ctrl / Alt / Shift + a key (Esc cancels).</span>
+            <div id="hotkeyStatusList" class="hotkey-editor-list"></div>
           </div>
 
           <div class="prefs-list">
@@ -2410,6 +2683,13 @@
             </label>
             <label class="pref-row">
               <div class="pref-copy">
+                <strong data-i18n="pref_taskbar_strip_mic_mute">Show MIC OFF badge when microphone is muted</strong>
+                <span data-i18n="pref_taskbar_strip_mic_mute_sub">Displays a red MIC OFF indicator on the battery strip while the default microphone is muted</span>
+              </div>
+              <input type="checkbox" id="prefTaskbarStripMicMute" checked />
+            </label>
+            <label class="pref-row">
+              <div class="pref-copy">
                 <strong data-i18n="pref_tray_icons">Windows Taskbar Battery Icons (near clock)</strong>
                 <span data-i18n="pref_tray_icons_sub">Separate numeric battery icons for headset and mouse in the system tray</span>
               </div>
@@ -2443,6 +2723,62 @@
               </div>
               <input type="checkbox" id="settingCheckUpdatesOnStartup" checked />
             </label>
+          </div>
+        </div>
+
+        <!-- SEPARATE INDEPENDENT TEMPERATURE / TELEMETRY OVERLAY -->
+        <div class="fusion-panel telemetry-overlay-panel" id="telemetryOverlaySection">
+          <div class="panel-title" data-i18n="telemetry_overlay_title">SEPARATE TEMPERATURE / TELEMETRY OVERLAY</div>
+          <p class="muted-text" data-i18n="telemetry_overlay_desc">Independent draggable Win32 widget for GPU temperature, CPU, and RAM — works even when the Battery Strip is turned off.</p>
+          <div class="prefs-list">
+            <label class="pref-row">
+              <div class="pref-copy">
+                <strong data-i18n="pref_telemetry_overlay">Independent Temperature / CPU / RAM Overlay</strong>
+                <span data-i18n="pref_telemetry_overlay_sub">Shows a standalone floating pill with live hardware telemetry (0% CPU when disabled)</span>
+              </div>
+              <input type="checkbox" id="prefTelemetryOverlay" />
+            </label>
+            <label class="pref-row">
+              <div class="pref-copy">
+                <strong data-i18n="pref_telemetry_gpu_temp">Show NVIDIA GPU Temperature (°C)</strong>
+                <span data-i18n="pref_telemetry_gpu_temp_sub">Reads GPU core temperature via NVML when an NVIDIA GPU is present</span>
+              </div>
+              <input type="checkbox" id="prefTelemetryGpuTemp" />
+            </label>
+            <label class="pref-row">
+              <div class="pref-copy">
+                <strong data-i18n="pref_telemetry_cpu_ram">Show CPU &amp; RAM Usage (%)</strong>
+                <span data-i18n="pref_telemetry_cpu_ram_sub">Displays total CPU utilization and system memory usage</span>
+              </div>
+              <input type="checkbox" id="prefTelemetryCpuRam" />
+            </label>
+            <div class="pref-row">
+              <div class="pref-copy">
+                <strong data-i18n="pref_telemetry_bg">Telemetry overlay background &amp; position</strong>
+                <span data-i18n="pref_telemetry_bg_sub">Drag the telemetry overlay independently with LMB — position is saved separately</span>
+              </div>
+              <div class="inline-form">
+                <select id="prefTelemetryBg" aria-label="Telemetry overlay background" data-i18n-aria-label="pref_telemetry_bg">
+                  <option value="dark" data-i18n="strip_bg_dark">Dark</option>
+                  <option value="transparent" data-i18n="strip_bg_transparent">Transparent</option>
+                  <option value="light" data-i18n="strip_bg_light">Light</option>
+                  <option value="accent" data-i18n="strip_bg_accent">Theme Accent</option>
+                  <option value="auto" data-i18n="strip_bg_auto">Auto (Windows)</option>
+                </select>
+                <button type="button" class="f-btn ghost" id="btnResetTelemetryPos" data-i18n="strip_reset_pos">↺ Reset</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BACKUP & RESTORE -->
+        <div class="fusion-panel">
+          <div class="panel-title" data-i18n="backup_title">BACKUP &amp; RESTORE</div>
+          <p class="muted-text" data-i18n="backup_desc">Export your lighting profiles, hotkeys, preferences, and game rules to a JSON file, or restore a saved backup.</p>
+          <div class="inline-form wrap-row">
+            <button type="button" class="f-btn primary" id="btnExportConfig" data-i18n="btn_export_config">⬇ Export Config (.json)</button>
+            <button type="button" class="f-btn ghost" id="btnImportConfig" data-i18n="btn_import_config">⬆ Import Config (.json)</button>
+            <input type="file" id="importConfigFile" accept=".json,application/json" class="hidden" aria-hidden="true" tabindex="-1" />
           </div>
         </div>
       </section>

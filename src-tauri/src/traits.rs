@@ -66,6 +66,7 @@ pub enum RgbEffect {
     DualPulse,
     AudioReactive,
     BatteryLevel,
+    ScreenSync,
 }
 
 impl RgbEffect {
@@ -76,6 +77,7 @@ impl RgbEffect {
                 | RgbEffect::DualPulse
                 | RgbEffect::AudioReactive
                 | RgbEffect::BatteryLevel
+                | RgbEffect::ScreenSync
         )
     }
 
@@ -86,7 +88,8 @@ impl RgbEffect {
             | RgbEffect::DualFade
             | RgbEffect::DualPulse
             | RgbEffect::AudioReactive
-            | RgbEffect::BatteryLevel => 0,
+            | RgbEffect::BatteryLevel
+            | RgbEffect::ScreenSync => 0,
             RgbEffect::Breathing => 1,
             RgbEffect::ColorCycle => 2,
             RgbEffect::Strobe => 10,
@@ -303,6 +306,20 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Theme>("\"fusion\"").unwrap(),
             Theme::Fusion
+        );
+    }
+
+    #[test]
+    fn screen_sync_effect_serde_and_flags() {
+        assert!(RgbEffect::ScreenSync.is_software_dual());
+        assert_eq!(RgbEffect::ScreenSync.as_tuf_byte(), 0);
+        assert_eq!(
+            serde_json::to_string(&RgbEffect::ScreenSync).unwrap(),
+            "\"screen-sync\""
+        );
+        assert_eq!(
+            serde_json::from_str::<RgbEffect>("\"screen-sync\"").unwrap(),
+            RgbEffect::ScreenSync
         );
     }
 

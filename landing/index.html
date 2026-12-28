@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DeviceHUB: RGB, peripheral and gamepad control for Windows in one 4.4 MB file</title>
+    <title>DeviceHUB: RGB, audio, monitor and gamepad hub for Windows in 4.5 MB</title>
     <meta
       name="description"
-      content="DeviceHUB controls RGB lighting, motherboard RGB, mouse DPI, wireless headset battery and gamepads for Windows from one portable 4.4 MB exe. Open source under GPL-3.0, zero telemetry."
+      content="DeviceHUB replaces Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray and MyASUS charge limits with one portable 4.5 MB Windows exe. GPL-3.0, zero telemetry."
     />
     <meta name="theme-color" content="#000000" />
     <meta name="referrer" content="no-referrer" />
@@ -22,10 +22,10 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="DeviceHUB" />
     <meta property="og:url" content="https://fafucktuf.github.io/DeviceHUB/" />
-    <meta property="og:title" content="DeviceHUB: RGB and peripheral control for Windows" />
+    <meta property="og:title" content="DeviceHUB v1.0.0: RGB, audio, monitor and gamepad hub for Windows" />
     <meta
       property="og:description"
-      content="One portable 4.4 MB Windows app for RGB lighting, motherboard RGB, mouse DPI, headset battery and Xbox 360 / DS4 gamepad emulation. Open source under GPL-3.0."
+      content="One portable 4.5 MB Windows exe with per-game auto-profiles, per-app audio mixer, DDC/CI monitor brightness, 8000 Hz mouse tester, GPU temp overlay, Screen Sync RGB and Xbox 360 / DS4 emulation."
     />
     <meta property="og:image" content="https://fafucktuf.github.io/DeviceHUB/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -37,10 +37,10 @@
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="DeviceHUB: RGB and peripheral control for Windows" />
+    <meta name="twitter:title" content="DeviceHUB v1.0.0: RGB, audio, monitor and gamepad hub for Windows" />
     <meta
       name="twitter:description"
-      content="One portable 4.4 MB Windows app for RGB lighting, motherboard RGB, mouse DPI, headset battery and Xbox 360 / DS4 gamepad emulation. Open source under GPL-3.0."
+      content="One portable 4.5 MB Windows exe with per-game auto-profiles, per-app audio mixer, DDC/CI monitor brightness, 8000 Hz mouse tester, GPU temp overlay, Screen Sync RGB and Xbox 360 / DS4 emulation."
     />
     <meta name="twitter:image" content="https://fafucktuf.github.io/DeviceHUB/og.png" />
 
@@ -50,15 +50,15 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "DeviceHUB",
-        "softwareVersion": "0.10.0",
+        "softwareVersion": "1.0.0",
         "operatingSystem": "Windows 10, Windows 11",
         "applicationCategory": "UtilitiesApplication",
-        "fileSize": "4.4 MB",
+        "fileSize": "4.5 MB",
         "license": "https://www.gnu.org/licenses/gpl-3.0.html",
         "url": "https://fafucktuf.github.io/DeviceHUB/",
         "downloadUrl": "https://github.com/FafuckTuf/DeviceHUB/releases/latest",
         "codeRepository": "https://github.com/FafuckTuf/DeviceHUB",
-        "description": "Portable Windows desktop app to control RGB lighting, motherboard RGB, mouse DPI, wireless headset battery and gamepads with Xbox 360 / DualShock 4 emulation across ASUS TUF, Attack Shark, Logitech G, Razer, Redragon, HyperX, SteelSeries, Corsair, Bloody and Motospeed hardware.",
+        "description": "Portable Windows desktop app with per-game auto-profiles, per-app audio mixer, mic mute, DDC/CI monitor brightness, 8000 Hz mouse and NKRO keyboard tester, standalone GPU temperature overlay, Screen Sync RGB, ASUS charge limits, and Xbox 360 / DualShock 4 emulation.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -78,7 +78,7 @@
             "name": "Which operating systems does DeviceHUB support?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Windows only. DeviceHUB talks directly to Win32 ACPI, SetupAPI, WASAPI, the Windows Registry and USB HID."
+              "text": "Windows only. DeviceHUB talks directly to Win32 ACPI, SetupAPI, WASAPI, DDC/CI, Raw Input, the Windows Registry and USB HID."
             }
           },
           {
@@ -86,7 +86,7 @@
             "name": "Which devices are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "ASUS TUF keyboards, native SMBIOS motherboard RGB detection, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, plus 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. 80 wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets. Generic, DualShock 4 and DualSense gamepads get stick drift testing, gyro/touchpad support and Xbox 360 / DS4 emulation."
+              "text": "ASUS TUF keyboards (plus 60/80/100% battery charge limit), SMBIOS motherboard RGB detection, DDC/CI external monitors, Attack Shark X11, X6 and X3 mice, A4Tech Bloody mice, Motospeed and EVision keyboards, and 84 native RGB device IDs across Logitech G, Razer, Redragon, HyperX and SteelSeries. 80 wireless 2.4 GHz headset IDs report battery alongside Bluetooth headsets. Generic, DualShock 4 and DualSense gamepads get stick drift testing, gyro/touchpad support and Xbox 360 / DS4 emulation."
             }
           },
           {
@@ -94,7 +94,7 @@
             "name": "Do I need to install anything?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. DeviceHUB is a single 4.4 MB portable exe. Drop it anywhere and run it."
+              "text": "No. DeviceHUB is a single 4.5 MB portable exe. Drop it anywhere and run it."
             }
           },
           {
@@ -102,7 +102,7 @@
             "name": "Is it safe to run?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. The source code is public under GPL-3.0. CI checks formatting, runs 176 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. Every release ships with a SHA-256 checksum."
+              "text": "Yes. The source code is public under GPL-3.0. CI checks formatting, runs 217 Rust unit tests, denies Clippy warnings including undocumented unsafe blocks, and runs a RustSec audit. The input tester uses zero keyboard hooks, and every release ships with a SHA-256 checksum."
             }
           },
           {
@@ -118,7 +118,7 @@
             "name": "Will it replace Armoury Crate or my mouse software?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "For supported hardware, yes for RGB lighting, DPI, polling rate, button bindings and battery monitoring. Laptop fan curves, power profiles and MUX switching stay with G-Helper or BIOS."
+              "text": "Yes for RGB lighting, Screen Sync, ASUS battery charge limits, DPI, polling rate, bindings, battery monitoring, per-app audio, output switching, mic mute and monitor brightness. Laptop fan curves and MUX switching stay with G-Helper or BIOS."
             }
           },
           {

@@ -1,8 +1,8 @@
 [package]
 name = "device-hub"
-version = "0.10.0"
+version = "1.0.0"
 rust-version = "1.88"
-description = "Lightweight universal Rust + Tauri RGB, peripheral & gamepad hub for Windows (Motherboard/ASUS TUF RGB, Gaming Mice, 2.4GHz/BT Headsets, Gamepad Tester/Gyro/ViGEmBus X360 & DS4 Emulation, Audio & OpenRGB)"
+description = "Lightweight universal Rust + Tauri RGB, peripheral, audio, monitor & gamepad hub for Windows (Motherboard/ASUS TUF RGB, Screen Sync, Gaming Mice, Per-App Audio, DDC/CI Monitors, Gamepad Tester/Gyro/ViGEmBus & Per-Game Profiles)"
 authors = ["DeviceHUB Contributors"]
 license = "GPL-3.0-only"
 edition = "2021"

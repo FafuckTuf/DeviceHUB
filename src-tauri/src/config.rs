@@ -3,6 +3,7 @@ use crate::backends::attack_shark::{
 };
 use crate::backends::gamepad::GamepadConfig;
 use crate::backends::motospeed::MotospeedConfig;
+use crate::game_profiles::{sanitize_game_profile_rule, GameProfileRule};
 use crate::traits::{Language, RgbColor, RgbEffect, RgbSpeed, Theme};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -15,6 +16,57 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
+const MAX_HOTKEY_CHARS: usize = 48;
+const MAX_IMPORT_JSON_BYTES: usize = 512 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct HotkeyBindings {
+    pub brightness_up: String,
+    pub brightness_down: String,
+    pub toggle_backlight: String,
+    pub toggle_overlay: String,
+    pub toggle_mic_mute: String,
+    pub cycle_audio_output: String,
+}
+
+impl Default for HotkeyBindings {
+    fn default() -> Self {
+        Self {
+            brightness_up: "Ctrl+Alt+Up".into(),
+            brightness_down: "Ctrl+Alt+Down".into(),
+            toggle_backlight: "Ctrl+Alt+L".into(),
+            toggle_overlay: "Ctrl+Alt+B".into(),
+            toggle_mic_mute: "Ctrl+Alt+M".into(),
+            cycle_audio_output: "Ctrl+Alt+A".into(),
+        }
+    }
+}
+
+/// Trims hotkey strings, keeps empty/whitespace-only entries disabled (`""`),
+/// and restores defaults for overly long entries (`> 48` chars).
+pub fn sanitize_hotkey_bindings(mut b: HotkeyBindings) -> HotkeyBindings {
+    fn clean(raw: String, fallback: &str) -> String {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        if trimmed.chars().count() > MAX_HOTKEY_CHARS {
+            fallback.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    let defaults = HotkeyBindings::default();
+    b.brightness_up = clean(b.brightness_up, &defaults.brightness_up);
+    b.brightness_down = clean(b.brightness_down, &defaults.brightness_down);
+    b.toggle_backlight = clean(b.toggle_backlight, &defaults.toggle_backlight);
+    b.toggle_overlay = clean(b.toggle_overlay, &defaults.toggle_overlay);
+    b.toggle_mic_mute = clean(b.toggle_mic_mute, &defaults.toggle_mic_mute);
+    b.cycle_audio_output = clean(b.cycle_audio_output, &defaults.cycle_audio_output);
+    b
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -155,6 +207,24 @@ pub struct AppConfig {
     pub last_nonzero_brightness: u8,
     #[serde(default)]
     pub preferred_headset_id: Option<String>,
+    #[serde(default)]
+    pub game_profiles: Vec<GameProfileRule>,
+    #[serde(default)]
+    pub battery_charge_limit: Option<u8>,
+    #[serde(default)]
+    pub taskbar_strip_show_cpu_ram: bool,
+    #[serde(default)]
+    pub taskbar_strip_show_gpu_temp: bool,
+    #[serde(default = "default_true")]
+    pub taskbar_strip_show_mic_mute: bool,
+    #[serde(default)]
+    pub telemetry_overlay_enabled: bool,
+    #[serde(default)]
+    pub telemetry_overlay_pos: Option<(i32, i32)>,
+    #[serde(default = "default_strip_bg")]
+    pub telemetry_overlay_bg: String,
+    #[serde(default)]
+    pub hotkey_bindings: HotkeyBindings,
 }
 
 fn default_true() -> bool {
@@ -346,8 +416,80 @@ impl Default for AppConfig {
             gamepad: GamepadConfig::default(),
             last_nonzero_brightness: 100,
             preferred_headset_id: None,
+            game_profiles: Vec::new(),
+            battery_charge_limit: None,
+            taskbar_strip_show_cpu_ram: false,
+            taskbar_strip_show_gpu_temp: false,
+            taskbar_strip_show_mic_mute: true,
+            telemetry_overlay_enabled: false,
+            telemetry_overlay_pos: None,
+            telemetry_overlay_bg: "dark".into(),
+            hotkey_bindings: HotkeyBindings::default(),
         }
     }
+}
+
+fn normalize_loaded_config(mut cfg: AppConfig) -> AppConfig {
+    // Only migrate legacy 0..=3 brightness values when upgrading from v1 config
+    if cfg.config_version < 2 {
+        cfg.keyboard.brightness = migrate_v1_brightness(cfg.keyboard.brightness);
+        for p in &mut cfg.profiles {
+            p.brightness = migrate_v1_brightness(p.brightness);
+        }
+        cfg.config_version = 2;
+    }
+    cfg.keyboard.brightness = cfg.keyboard.brightness.min(100);
+    cfg.last_nonzero_brightness = cfg.last_nonzero_brightness.min(100);
+    cfg.headset_low_battery_threshold = cfg.headset_low_battery_threshold.min(100);
+    cfg.battery_charge_limit = cfg.battery_charge_limit.map(|v| v.clamp(40, 100));
+    let defaults = default_profiles();
+    if cfg.profiles.len() < defaults.len() {
+        let have = cfg.profiles.len();
+        cfg.profiles.extend(defaults.into_iter().skip(have));
+    }
+    for p in &mut cfg.profiles {
+        p.brightness = p.brightness.min(100);
+    }
+    if cfg.active_profile >= cfg.profiles.len() {
+        cfg.active_profile = 0;
+    }
+    cfg.language = Language::from_str_lossy(&cfg.language).as_str().to_string();
+    cfg.theme = Theme::from_str_lossy(&cfg.theme).as_str().to_string();
+    cfg.hotkey_bindings = sanitize_hotkey_bindings(cfg.hotkey_bindings);
+    cfg.game_profiles = cfg
+        .game_profiles
+        .into_iter()
+        .filter_map(|r| sanitize_game_profile_rule(r).ok())
+        .collect();
+    // Migrate legacy Attack Shark DPI Cycle binding from wrong slot 4 to hardware slot 6
+    let has_slot_6 = cfg.mouse.buttons.iter().any(|b| b.slot == 6);
+    if !has_slot_6 {
+        for b in &mut cfg.mouse.buttons {
+            if b.slot == 4 && b.label.eq_ignore_ascii_case("DPI Cycle") {
+                b.slot = 6;
+            }
+        }
+    }
+    cfg
+}
+
+/// Serializes an [`AppConfig`] to pretty-printed JSON for backup/export.
+pub fn export_config_json(cfg: &AppConfig) -> Result<String, String> {
+    serde_json::to_string_pretty(cfg).map_err(|e| format!("Failed to serialize config: {e}"))
+}
+
+/// Validates and parses an imported JSON config string (max 512 KiB), applying
+/// the same migrations and normalization rules as [`AppConfig::load_from`].
+pub fn import_config_json(raw: &str) -> Result<AppConfig, String> {
+    if raw.len() > MAX_IMPORT_JSON_BYTES {
+        return Err(format!(
+            "Config JSON exceeds maximum allowed size of {} KiB",
+            MAX_IMPORT_JSON_BYTES / 1024
+        ));
+    }
+    let cfg =
+        serde_json::from_str::<AppConfig>(raw).map_err(|e| format!("Invalid config JSON: {e}"))?;
+    Ok(normalize_loaded_config(cfg))
 }
 
 fn migrate_legacy_config(legacy_path: &Path, new_path: &Path) {
@@ -413,36 +555,7 @@ impl AppConfig {
         };
 
         match serde_json::from_str::<Self>(&raw) {
-            Ok(mut cfg) => {
-                // Only migrate legacy 0..=3 brightness values when upgrading from v1 config
-                if cfg.config_version < 2 {
-                    cfg.keyboard.brightness = migrate_v1_brightness(cfg.keyboard.brightness);
-                    for p in &mut cfg.profiles {
-                        p.brightness = migrate_v1_brightness(p.brightness);
-                    }
-                    cfg.config_version = 2;
-                }
-                let defaults = default_profiles();
-                if cfg.profiles.len() < defaults.len() {
-                    let have = cfg.profiles.len();
-                    cfg.profiles.extend(defaults.into_iter().skip(have));
-                }
-                if cfg.active_profile >= cfg.profiles.len() {
-                    cfg.active_profile = 0;
-                }
-                cfg.language = Language::from_str_lossy(&cfg.language).as_str().to_string();
-                cfg.theme = Theme::from_str_lossy(&cfg.theme).as_str().to_string();
-                // Migrate legacy Attack Shark DPI Cycle binding from wrong slot 4 to hardware slot 6
-                let has_slot_6 = cfg.mouse.buttons.iter().any(|b| b.slot == 6);
-                if !has_slot_6 {
-                    for b in &mut cfg.mouse.buttons {
-                        if b.slot == 4 && b.label.eq_ignore_ascii_case("DPI Cycle") {
-                            b.slot = 6;
-                        }
-                    }
-                }
-                cfg
-            }
+            Ok(cfg) => normalize_loaded_config(cfg),
             Err(e) => {
                 log::error!("Failed to parse config {}: {e}", path.display());
                 backup_corrupt_config(path);
@@ -985,5 +1098,108 @@ mod tests {
         assert_eq!(fallback.language_enum(), Language::Uk);
         assert_eq!(fallback.theme, "fusion");
         assert_eq!(fallback.theme_enum(), Theme::Fusion);
+    }
+
+    #[test]
+    fn v010_config_loads_with_v1_defaults() {
+        let dir = TempDir::new("v010_defaults");
+        let path = dir.join("config.json");
+        let v010_json = r#"{
+            "config_version": 2,
+            "keyboard": {
+                "color": { "r": 255, "g": 100, "b": 0 },
+                "brightness": 85
+            },
+            "openrgb_host": "127.0.0.1",
+            "openrgb_port": 6742,
+            "minimize_to_tray": true,
+            "restore_on_startup": true,
+            "language": "en",
+            "theme": "fusion"
+        }"#;
+        fs::write(&path, v010_json).unwrap();
+
+        let cfg = AppConfig::load_from(&path);
+        assert!(!cfg.taskbar_strip_show_cpu_ram);
+        assert!(!cfg.taskbar_strip_show_gpu_temp);
+        assert!(cfg.taskbar_strip_show_mic_mute);
+        assert!(!cfg.telemetry_overlay_enabled);
+        assert_eq!(cfg.telemetry_overlay_pos, None);
+        assert_eq!(cfg.telemetry_overlay_bg, "dark");
+        assert_eq!(cfg.hotkey_bindings, HotkeyBindings::default());
+        assert!(cfg.game_profiles.is_empty());
+        assert_eq!(cfg.battery_charge_limit, None);
+    }
+
+    #[test]
+    fn export_import_roundtrip_normalizes_and_rejects_invalid_or_oversized() {
+        let mut cfg = AppConfig {
+            language: "EN".into(),
+            theme: "VIOLET".into(),
+            battery_charge_limit: Some(20),
+            taskbar_strip_show_cpu_ram: true,
+            taskbar_strip_show_gpu_temp: true,
+            taskbar_strip_show_mic_mute: false,
+            ..Default::default()
+        };
+        cfg.keyboard.brightness = 150;
+        cfg.hotkey_bindings.toggle_mic_mute = "  Ctrl+Shift+M  ".into();
+        cfg.hotkey_bindings.cycle_audio_output = "   ".into();
+        cfg.game_profiles.push(GameProfileRule {
+            id: String::new(),
+            name: "  CS2  ".into(),
+            exe_name: "C:\\Games\\CS2.EXE".into(),
+            enabled: true,
+            keyboard_profile: Some(5),
+            monitor_brightness: Some(120),
+            power_plan: Some("high_performance".into()),
+            gamepad_emulation: Some("x360".into()),
+            audio_output_id: None,
+        });
+
+        let json = export_config_json(&cfg).expect("export should succeed");
+        let imported = import_config_json(&json).expect("import should succeed");
+
+        assert_eq!(imported.language, "en");
+        assert_eq!(imported.theme, "violet");
+        assert_eq!(imported.keyboard.brightness, 100);
+        assert_eq!(imported.battery_charge_limit, Some(40));
+        assert!(imported.taskbar_strip_show_cpu_ram);
+        assert!(imported.taskbar_strip_show_gpu_temp);
+        assert!(!imported.taskbar_strip_show_mic_mute);
+        assert_eq!(imported.hotkey_bindings.toggle_mic_mute, "Ctrl+Shift+M");
+        assert_eq!(imported.hotkey_bindings.cycle_audio_output, "");
+        assert_eq!(imported.game_profiles.len(), 1);
+        assert_eq!(imported.game_profiles[0].name, "CS2");
+        assert_eq!(imported.game_profiles[0].exe_name, "cs2.exe");
+        assert_eq!(imported.game_profiles[0].keyboard_profile, Some(2));
+        assert_eq!(imported.game_profiles[0].monitor_brightness, Some(100));
+
+        assert!(import_config_json("{ invalid").is_err());
+
+        let oversized = " ".repeat(MAX_IMPORT_JSON_BYTES + 1);
+        assert!(import_config_json(&oversized).is_err());
+    }
+
+    #[test]
+    fn sanitize_hotkey_bindings_trims_allows_empty_and_guards_length() {
+        let raw = HotkeyBindings {
+            brightness_up: "  Ctrl+Alt+PageUp  ".into(),
+            brightness_down: "   ".into(),
+            toggle_backlight: "".into(),
+            toggle_overlay: "X".repeat(MAX_HOTKEY_CHARS + 1),
+            toggle_mic_mute: "Ctrl+Alt+M".into(),
+            cycle_audio_output: "Ctrl+Shift+A".into(),
+        };
+        let clean = sanitize_hotkey_bindings(raw);
+        assert_eq!(clean.brightness_up, "Ctrl+Alt+PageUp");
+        assert_eq!(clean.brightness_down, "");
+        assert_eq!(clean.toggle_backlight, "");
+        assert_eq!(
+            clean.toggle_overlay,
+            HotkeyBindings::default().toggle_overlay
+        );
+        assert_eq!(clean.toggle_mic_mute, "Ctrl+Alt+M");
+        assert_eq!(clean.cycle_audio_output, "Ctrl+Shift+A");
     }
 }

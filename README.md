@@ -12,49 +12,55 @@
 ### Why I built this
 If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is huge, eats RAM, and runs a dozen background services just to change your keyboard color. Lightweight alternatives like G-Helper are great for performance, but their RGB controls are super basic and inconvenient if you like tweaking your setup.
 
-**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem — a clean, fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2**. It compiles into a single **~4.4 MB `.exe`**, uses **0% CPU when idle in the tray**, and brings **Motherboard RGB view** & keyboard RGB, **Attack Shark & gaming mice** settings, **Bluetooth & 2.4 GHz USB HID headset** battery monitoring, Windows audio controls, a full **Gamepad Tester + Xbox 360 / DualShock 4 emulation + Gyroscope** suite, and **OpenRGB** devices together behind a clean **unified Hub tab**.
+**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem. It is a fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2** that compiles into a single **~4.5 MB `.exe`**, sits at **0% CPU when idle in the tray**, and replaces the day-to-day bloat of Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray, and MyASUS charge limits.
 
 ---
 
-### What it can do right now (v0.10.0)
+### What it can do right now (v1.0.0)
 
-#### 1. Motherboard RGB View & ASUS TUF Keyboard Control (`\\.\ATKACPI`)
+#### 1. Motherboard RGB View, ASUS TUF Control (`\\.\ATKACPI`) & Screen Sync
 - **Native Motherboard Detection & Interactive ATX SVG**: reads `BaseBoardManufacturer` & `BaseBoardProduct` natively from `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (filtering OEM placeholders and normalizing vendors like ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). The main stage displays a portrait ATX (`380×440`, 244×305 mm proportions) interactive RGB Motherboard SVG (`#mbSvg` — Rear I/O shroud, VRM heatsinks, CPU socket, 4 vertical DDR5 RGB RAM slots, M.2 NVMe shield with live detected model silkscreen, reinforced PCIe x16, audio isolation trace, chipset RGB emblem, and 5V ARGB header) by default whenever recognized. On ASUS TUF laptops with `\\.\ATKACPI`, a compact `Motherboard | Keyboard` toggle lets you flip between both views; on desktop PCs without TUF ACPI, the laptop keyboard is never shown.
 - **No Armoury Crate required** — talks directly to the ASUS System Control Interface driver via Win32 `DeviceIoControl`.
+- **ASUS Laptop Battery Charge Limit (`60% / 80% / 100%`)**: caps battery charge via `\\.\ATKACPI` (`DEVS 0x00120057`) without installing MyASUS.
 - **RGB Fusion 2.0-style interface**: circular HSV color wheel, live glowing SVG keyboard preview, RGB/HEX fields, quick swatches, **11 built-in presets** (+ custom saved presets), **4 UI themes** (`Fusion Orange`, `Cyber Cyan`, `ROG Crimson`, `Stealth Violet`), **UA / RU / EN language switcher**, and **3 instant profiles (P1 / P2 / P3)**.
 - **Smooth 0–100% brightness (1% steps)**: ASUS TUF keyboards only have 3 hardware brightness levels (33% / 66% / 100%). DeviceHUB combines those hardware steps with smooth RGB scaling so you can actually set 15%, 40%, 50%, 75%, etc.
-- **Hardware, Dual-Color & Audio-Reactive effects**:
+- **Hardware, Dual-Color, Audio-Reactive & Screen Sync effects**:
   - Hardware: `Static`, `Pulse` (Breathing), `Flash` (Strobe), `Color Cycle`, `Off`.
   - Software Dual-Color: `Dual Fade` and `Dual Pulse` — smooth crossfade or alternating pulse between Color 1 and Color 2.
   - **Audio Pulse (Audio-Reactive RGB)**: live WASAPI peak metering that pulses the keyboard in real time to your music and games (0% CPU when switched back to hardware modes).
-- **Power states, Autostart, Auto-Update & Global Hotkeys**: 1-click **Start with Windows**, built-in **GitHub update checker**, backlight power states (`Awake / Boot / Sleep / Shutdown`), and global hotkeys `Ctrl + Alt + ↑ / ↓` (±10%), `Ctrl + Alt + L` (toggle keyboard On/Off), and `Ctrl + Alt + B` (toggle battery overlay On/Off in games).
+  - **Screen Sync / Ambilight (`screen_sync.rs`)**: lightweight 16×9 GDI downscaled screen color sampler (~15 FPS, <0.3% CPU, sleeps completely when inactive) with exponential smoothing and saturation boost.
+- **Power states, Autostart, Auto-Update, Config Backup & Configurable Global Hotkeys**: 1-click **Start with Windows**, built-in **GitHub update checker**, backlight power states (`Awake / Boot / Sleep / Shutdown`), 1-click **JSON export / import** of your config, and **6 global hotkeys** you can rebind or disable live in Settings (`Ctrl+Alt+Up/Down`, `Ctrl+Alt+L`, `Ctrl+Alt+B`, `Ctrl+Alt+M`, `Ctrl+Alt+A`).
 
-#### 2. Gaming Mice — Universal Windows Controls, Attack Shark & Bloody
+#### 2. Gaming Mice — Universal Windows Controls, Attack Shark, Bloody & 8000 Hz Tester
 - **Universal Native Mode (ANY mouse)** (`win_mouse.rs`): control Windows pointer speed (`1–20`), Enhance Pointer Precision (mouse acceleration), wheel scroll lines (`1–20`), and double-click interval (`200–900 ms`) via native Win32 APIs (`SystemParametersInfoW` / `SetDoubleClickTime`) — works out of the box with every USB/Bluetooth mouse.
 - **Connected Peripheral Scanner & Smart Auto-Tab**: scans connected ACPI & USB HID peripherals (mice, keyboards, headsets, controllers) deduplicated by `(VID, PID)` with support tier detection (`native_rgb`, `native_mouse`, `native_battery`, `openrgb_ready`, `windows_native`).
 - **Modular native RGB drivers (`src-tauri/src/drivers/`) — zero OpenRGB required**: **84 verified PIDs** across **Logitech G** (26), **Razer** (37), **Redragon** (12), **HyperX Pulsefire** (7), and **SteelSeries Rival 3** (2), controllable directly in the **Devices** tab and synced via **`SYNC ALL`**.
 - Native USB HID support for the **Attack Shark** family (**X11, X6, X3, X3 Max, M3**) and **all A4Tech Bloody mice** (`VID 0x09DA`: **A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S**, etc. — backlight control without Bloody 7).
 - Plus **universal RGB support** for additional brands via the built-in **OpenRGB SDK** client.
-- **6 DPI stages (50–26,000 DPI)** with individual stage colors.
-- **Sensor & performance**: Polling Rate (`125 / 250 / 500 / 1000 Hz`), Lift-Off Distance (`1 / 2 / 3 mm`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 ms`), and sleep timers.
-- **Button remapping** (HID Report `0x08`: Left/Right/Middle, DPI Cycle, Side Forward/Backward -> clicks, media, volume, rapid fire, DPI +/-).
-- **Lighting & live battery**: control LED modes/brightness/speed and track battery telemetry continuously across all vendor HID collections.
+- **6 DPI stages (50–26,000 DPI)** with individual stage colors, **Polling Rate (`125 / 250 / 500 / 1000 Hz`)**, LOD (`1 / 2 / 3 mm`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 ms`), sleep timers, and **button remapping** (HID Report `0x08`).
+- **Raw Input Hardware Tester (`input_tester.rs`)**: Win32 `WM_INPUT` mouse polling rate tester up to **8000 Hz** (live / peak / avg) with a **double-click (<80 ms) detector** and Debounce advice, plus an interactive ANSI **Keyboard NKRO & Switch Chatter (<35 ms) Tester**. Uses 0% CPU when closed and zero keyboard hooks (anti-cheat safe).
 
-#### 3. Headsets, Audio & Windows Taskbar Battery Icons
-- **Windows WASAPI audio mixer**: instant volume sliders and mute buttons for all active headphones, speakers, and microphones.
-- **Bluetooth & 2.4 GHz USB HID headset battery monitor**: automatically reads battery % from Windows PnP (`DEVPKEY_Bluetooth_Battery`) for Bluetooth headsets (works with realme Buds, Onikuma GT808 in BT mode, etc.) and over native USB HID (`usb_headset.rs`) for 2.4 GHz wireless dongles (SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer, and standard HID Battery devices), including charging state.
-- **Low-battery Windows notifications**: native Windows Toast alerts when your headset drops below a chosen threshold (`10%–30%`), with a toggle to turn them on/off anytime.
-- **Native Windows Taskbar Battery Overlay + 12h Hover Card (`taskbar_widget.rs`, `battery_history.rs`)**: per-pixel alpha Win32 overlay near the clock (UI Automation tray detection for both standard Windows 11 and Windhawk / floating docks) showing mouse, headset, extra Bluetooth devices (gamepads, phones, speakers, keyboards), and laptop battery. Hover or click for a rounded Windows 11 card with a **12-hour battery chart** and ETA. Stays visible in borderless games, freely draggable in X/Y with saved position, **5 background modes** (`Dark`, `Transparent`, `Light`, `Theme Accent`, `Auto`), and instant toggle via `Ctrl + Alt + B` or tray menu.
-- **Native Windows Taskbar numeric battery icons**: optional crisp numeric icons rendered in Rust directly inside the Windows system tray (next to the clock).
+#### 3. Audio Mixer, Output Switcher, Global Mic Mute & Battery Overlays
+- **Per-App Audio Mixer (`audio.rs`)**: native WASAPI `IAudioSessionManager2` volume sliders and mute buttons for every running app, plus device sliders (replaces EarTrumpet).
+- **Quick Output Switcher & Global Mic Mute**: 1-click or `Ctrl+Alt+A` toggles default output (`Headphones ⇄ Speakers`) via `IPolicyConfig` COM (replaces SoundSwitch). `Ctrl+Alt+M` mutes your microphone globally and puts a red **`MIC OFF`** badge on the taskbar/in-game overlay.
+- **Bluetooth & 2.4 GHz USB HID headset battery monitor**: reads battery % from Windows PnP (`DEVPKEY_Bluetooth_Battery`) for Bluetooth headsets (realme Buds, Onikuma GT808, etc.) and over native USB HID (`usb_headset.rs`) for 2.4 GHz dongles (SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer, and standard HID Battery devices), including charging state and low-battery Toast alerts (`10%–30%`).
+- **Taskbar Battery Strip + 12h Hover Card (`taskbar_widget.rs`, `battery_history.rs`)**: per-pixel alpha Win32 overlay near the clock (UI Automation tray detection for standard Windows 11 and Windhawk / floating docks) showing mouse, headset, extra Bluetooth devices, and laptop battery with a 12-hour history chart and ETA. Freely draggable in X/Y with 5 background modes (`Dark`, `Transparent`, `Light`, `Theme Accent`, `Auto`) and `Ctrl+Alt+B` toggle.
+- **Independent Draggable GPU Temp / CPU / RAM Overlay (`telemetry.rs`)**: separate standalone Win32 layered overlay showing opt-in **NVIDIA GPU Temperature (°C)** via dynamic `nvml.dll` (zero kernel drivers) plus **CPU / RAM %** (`GetSystemTimes` / `GlobalMemoryStatusEx`). Drag it anywhere independently from the Battery Strip (e.g. top-left corner in borderless games) with the same 5 background themes.
+- **Native Windows Taskbar numeric battery icons**: optional crisp numeric icons rendered in Rust inside the Windows system tray.
 
-#### 4. Unified Hub Tab: Devices, OpenRGB & Sync (`#navHub`)
+#### 4. Per-Game Auto-Profiles, Honest Game Mode & DDC/CI Monitor Brightness
+- **Per-Game Auto-Profiles (`game_profiles.rs`)**: event-driven `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` watcher (0% idle CPU, zero polling) with a running visible app picker. Launching or focusing a game automatically switches keyboard RGB profile (`P1`/`P2`/`P3`), external monitor brightness, Windows Power Plan, default audio output, and Xbox 360 / DS4 gamepad emulation, then restores your desktop settings when you exit.
+- **Honest Game Mode (`game_mode.rs`)**: native `powrprof.dll` Power Plan switcher (`Balanced`, `High Performance`, `Power Saver`, `Ultimate`) plus a 1-click **Sticky Keys / Filter Keys** popup killer (`SystemParametersInfoW`). No fake "RAM boosters".
+- **External Monitor Brightness & Contrast (`monitor.rs`)**: native `dxva2.dll` DDC/CI control for brightness (`VCP 0x10`) and contrast (`VCP 0x12`) across connected monitors (replaces Twinkle Tray / Monitorian, zero extra crates).
+
+#### 5. Unified Hub Tab: Devices, OpenRGB & Sync (`#navHub`)
 - Groups **Devices**, **OpenRGB**, and **Gamepad** into one clean topbar tab (**Hub & Tools**) with an internal segmented sub-tab bar, keeping topbar device tiles spacious so names never truncate.
 - Built-in TCP client for **OpenRGB SDK Server** (`127.0.0.1:6742`).
 - **Split 2-Color mode** for multi-LED OpenRGB devices (left half = Color 1, right half = Color 2).
 - **One-click `SYNC ALL`** to sync keyboard, mouse, and OpenRGB devices together.
 - **Auto-detect**: unplug a mouse, headset, or gamepad and its tab/tile disappears automatically; plug it back in and it returns.
 
-#### 5. Gamepad Tester, Calibration, Gyroscope & Xbox 360 / DualShock 4 Emulation
+#### 6. Gamepad Tester, Calibration, Gyroscope & Xbox 360 / DualShock 4 Emulation
 - **XInput + DirectInput (`joyGetPosEx`) reader** (`gamepad.rs`): works with Xbox, PlayStation, Switch Pro, and generic USB/Bluetooth gamepads, with DirectInput layout presets (`generic`, `ps_dinput`, `playstation`, `swapped_zr`, `swapped_z`).
 - **Pure-Rust `ViGEmBus` emulation** (`vigem.rs`, zero C++ deps): turn any generic or DirectInput gamepad into a virtual **Xbox 360** or **DualShock 4** controller (including DS4 touchpad click) so it works out of the box in modern PC games. Unplugs the virtual controller cleanly on exit.
 - **Photorealistic SVG controllers & live tester**: 3D-shaded inline SVG visuals (Xbox Series X|S Carbon Black and PlayStation DualShock 4 / DualSense Jet Black with interactive lightbar and 2-finger multitouch touchpad), 2D stick drift/circularity canvases, and simple mode + collapsible Advanced settings.
@@ -68,9 +74,14 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 | Device / Subsystem | Status | Notes |
 | --- | --- | --- |
+| Per-Game Auto-Profiles & Honest Game Mode (`game_profiles.rs`, `game_mode.rs`) | Verified by unit tests; Win32 native | Event-driven `SetWinEventHook` watcher, `powrprof.dll` power plans, Sticky/Filter Keys toggle (**73** Tauri IPC commands total, **217** unit tests) |
+| External Monitor DDC/CI (`monitor.rs`) | Verified by unit tests; Win32 native | `dxva2.dll` brightness (`VCP 0x10`) & contrast (`VCP 0x12`), zero extra crates |
+| Raw Input Tester (`input_tester.rs`) | Verified by unit tests; Win32 native | `WM_INPUT` 8000 Hz mouse polling, double-click (<80 ms), ANSI NKRO & chatter (<35 ms); zero keyboard hooks |
+| Telemetry Overlay (`telemetry.rs`, `taskbar_widget.rs`) | Verified by unit tests; Win32 native | Dynamic `nvml.dll` GPU °C (opt-in, zero kernel drivers) + CPU/RAM % standalone draggable overlay |
+| Screen Sync Ambilight (`screen_sync.rs`) | Verified by unit tests; GDI native | 16×9 downscaled sampler (~15 FPS, <0.3% CPU, sleeps when off) |
 | Native Motherboard SMBIOS Detection (`system.rs`) | Verified by unit tests; Win32 native | Reads `BaseBoardManufacturer` & `BaseBoardProduct` from `HKLM\HARDWARE\DESCRIPTION\System\BIOS`; interactive ATX `#mbSvg` view |
-| ASUS TUF Laptop Keyboard (`\\.\ATKACPI`) | Verified on hardware | Direct Win32 `DeviceIoControl` RGB, brightness & power states |
-| Universal Windows Mouse & Peripheral Scanner (`win_mouse.rs`) | Verified by unit tests; Win32 native | Any mouse pointer speed, acceleration, scroll lines, double-click speed & HID/ACPI inventory (**48** Tauri IPC commands total) |
+| ASUS TUF Keyboard & Charge Limit (`\\.\ATKACPI`) | Verified on hardware | Direct Win32 `DeviceIoControl` RGB, brightness, power states & 60/80/100% battery charge limit (`DEVS 0x00120057`) |
+| Universal Windows Mouse & Peripheral Scanner (`win_mouse.rs`) | Verified by unit tests; Win32 native | Any mouse pointer speed, acceleration, scroll lines, double-click speed & HID/ACPI inventory |
 | Gamepad Suite (`gamepad.rs`, `vigem.rs`) | Verified by unit tests; hardware check pending for some controllers | XInput + DirectInput reader, pure-Rust ViGEmBus X360/DS4 emulation, DS4/DualSense/Switch Pro IMU gyro, DS4/DualSense 2-finger touchpad |
 | Modular Native RGB Drivers (`src-tauri/src/drivers/`) | Verified by OpenRGB protocol spec / golden-byte tests; hardware check pending | **84 PIDs** — **Logitech G** (26: 19 mice, 7 headsets), **Razer** (37: 35 mice, 2 headsets), **Redragon** (12 mice), **HyperX Pulsefire** (7 mice), **SteelSeries Rival 3** (2 mice); zero OpenRGB required |
 | Motospeed / EVision USB RGB Keyboards (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Verified by OpenRGB protocol spec / tests; hardware check pending | 15 EVision lighting modes, color/random, brightness (`0–4`), speed (`0–5`), direction; Sinowealth `0x258A` intentionally excluded for safety |
@@ -79,7 +90,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 | A4Tech Bloody (`VID 0x09DA`) | Verified by spec/code | Feature Report `0x07` backlight control (`A70/A80/A90/V/R/AL/J`) |
 | Bluetooth Headsets (`DEVPKEY_Bluetooth_Battery`) | Verified on hardware | *realme Buds T310* (zero-PowerShell native Win32 SetupAPI) |
 | 2.4 GHz USB HID Headsets (`usb_headset.rs`) | Verified by spec/code | SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer & standard HID Battery |
-| Windows Audio / WASAPI Peak Meter | Verified on hardware | Native COM volume, mute, `FormFactor` & audio-reactive pulse |
+| Windows Audio / Per-App Mixer / Peak Meter | Verified on hardware | Native COM WASAPI volume, mute, per-app sessions, `IPolicyConfig` output switch, global mic mute & audio-reactive pulse |
 | OpenRGB SDK (`127.0.0.1:6742`) | Verified by spec/code | Protocol parser unit-tested against golden fixtures |
 
 ### Security & Telemetry Notes
@@ -111,49 +122,55 @@ The project is actively evolving! Planned future updates include:
 ### Зачем вообще была сделана эта программа
 Если у тебя ноутбук **ASUS TUF**, ты наверняка знаешь эту боль: родной Armoury Crate весит гигабайты, отжирает оперативку и держит в фоне кучу служб просто ради того, чтобы поменять цвет клавиатуры. Лёгкие утилиты вроде G-Helper отличные, но настраивать там подсветку неудобно — маленькие списки, мало гибкости, а периферию (мышку, наушники) приходится крутить вообще в отдельных программах.
 
-**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая, быстрая и реально удобная замена всему этому зоопарку — в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.4 МБ**, в трее почти не ест ресурсы (**0% CPU в простое**) и объединяет в одном окне **схему материнской платы (Motherboard RGB view)** и клавиатуру ASUS TUF, **игровые мышки (линейка Attack Shark и любые другие через OpenRGB)**, управление звуком и зарядом **Bluetooth и 2.4 GHz USB HID наушников**, **тестер геймпадов с эмуляцией Xbox 360 / DualShock 4 и гироскопом**, а также прочую RGB-периферию в единой вкладке **Hub**.
+**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая и удобная замена всему этому зоопарку, в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.5 МБ**, в трее держит **0% CPU в простое** и заменяет повседневные функции Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray и лимит заряда из MyASUS.
 
 ---
 
-### Что уже умеет программа (v0.10.0)
+### Что уже умеет программа (v1.0.0)
 
-#### 1. Материнская плата (ATX SVG) и подсветка клавиатуры ASUS TUF (`\\.\ATKACPI`)
+#### 1. Материнская плата (ATX SVG), ASUS TUF (`\\.\ATKACPI`) и Screen Sync
 - **Нативное определение материнской платы и интерактивная ATX-схема**: программа читает `BaseBoardManufacturer` и `BaseBoardProduct` напрямую из `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (фильтруя заглушки OEM и нормализуя бренды вроде ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). На главном экране по умолчанию отображается портретная ATX (`380×440`, пропорции 244×305 мм) интерактивная RGB-схема платы (`#mbSvg` — кожух Rear I/O, радиаторы VRM, сокет CPU, 4 вертикальных слота DDR5 RGB RAM, радиатор M.2 NVMe с названием обнаруженной модели, усиленный PCIe x16, аудиотракт, RGB-эмблема чипсета и коннектор 5V ARGB). На ноутбуках ASUS TUF с `\\.\ATKACPI` доступен компактный переключатель `Motherboard | Keyboard`; на настольных ПК без TUF ACPI клавиатура ноутбука не показывается.
 - **Работает напрямую через системный драйвер ASUS** (`DeviceIoControl`) — без Armoury Crate и лишних фоновых служб.
+- **Лимит заряда батареи ASUS (`60% / 80% / 100%`)**: прямое управление через `\\.\ATKACPI` (`DEVS 0x00120057`) без установки MyASUS.
 - **Дизайн в духе Gigabyte RGB Fusion 2.0**: круглое цветовое колесо HSV, живая SVG-схема клавиатуры, ввод `R / G / B` и `HEX`, **11 готовых пресетов** (+ свои), **4 темы интерфейса** (`Fusion Orange`, `Cyber Cyan`, `ROG Crimson`, `Stealth Violet`), **переключатель языка (UA / RU / EN)** и **3 быстрых профиля (P1 / P2 / P3)**.
 - **Плавная яркость от 0% до 100% (шаг 1%)**: аппаратные уровни ASUS TUF + плавное масштабирование RGB — можно выставить 15%, 40%, 50%, 75% и любое другое значение.
-- **Эффекты, двухцветные переливы и Audio Pulse**:
+- **Эффекты, двухцветные переливы, Audio Pulse и Screen Sync**:
   - Аппаратные: `Static`, `Pulse` (дыхание), `Flash` (стробоскоп), `Color Cycle`, `Off`.
   - Программные двухцветные: `Dual Fade` и `Dual Pulse` — плавный перелив или чередование между **Цветом 1** и **Цветом 2**.
   - **Audio Pulse (аудио-реактивная подсветка)**: пульсация клавиатуры в реальном времени в такт музыке и звукам в играх (через Windows WASAPI; при переключении на обычные режимы фоновый поток полностью засыпает с 0% CPU).
-- **Автозапуск, автопроверка обновлений и хоткеи**: **автозапуск вместе с Windows** в один клик, **проверка обновлений с GitHub**, режимы питания (`Awake / Boot / Sleep / Shutdown`) и глобальные хоткеи `Ctrl + Alt + ↑ / ↓` (±10%), `Ctrl + Alt + L` (вкл/выкл клавиатуры) и `Ctrl + Alt + B` (вкл/выкл виджета заряда прямо в игре).
+  - **Screen Sync / Ambilight (`screen_sync.rs`)**: лёгкий GDI-сэмплер экрана 16×9 (~15 FPS, <0.3% CPU, полностью засыпает в неактивном режиме) с экспоненциальным сглаживанием и усилением насыщенности.
+- **Автозапуск, обновления, бэкап конфига и настраиваемые хоткеи**: **автозапуск с Windows** в один клик, **проверка обновлений с GitHub**, режимы питания (`Awake / Boot / Sleep / Shutdown`), **экспорт/импорт настроек в JSON** и **6 глобальных хоткеев**, которые можно переназначить или отключить прямо в Настройках без перезапуска (`Ctrl+Alt+Up/Down`, `Ctrl+Alt+L`, `Ctrl+Alt+B`, `Ctrl+Alt+M`, `Ctrl+Alt+A`).
 
-#### 2. Игровые мышки (универсальный режим Windows + Attack Shark + Bloody)
+#### 2. Игровые мышки (универсальный режим, Attack Shark, Bloody и тестер 8000 Гц)
 - **Universal Native Mode (любая мышь)** (`win_mouse.rs`): настройка скорости указателя Windows (`1–20`), акселерации (Enhance Pointer Precision), строк прокрутки колеса (`1–20`) и интервала двойного клика (`200–900 мс`) напрямую через Win32 (`SystemParametersInfoW` / `SetDoubleClickTime`).
 - **Сканер подключённой периферии и Smart Auto-Tab**: автоматический поиск ACPI и USB HID устройств (мыши, клавиатуры, гарнитуры, геймпады) с дедупликацией по `(VID, PID)` и определением уровня поддержки (`native_rgb`, `native_mouse`, `native_battery`, `openrgb_ready`, `windows_native`).
 - **Модульные нативные RGB-драйверы (`src-tauri/src/drivers/`) — без OpenRGB**: **84 проверенных PID** для **Logitech G** (26), **Razer** (37), **Redragon** (12), **HyperX Pulsefire** (7) и **SteelSeries Rival 3** (2), с управлением во вкладке **Устройства** и поддержкой **`SYNC ALL`**.
 - Нативная работа по USB HID со всей линейкой **Attack Shark** (**X11, X6, X3, X3 Max, M3**) и **всеми мышками A4Tech Bloody** (`VID 0x09DA`: **A80, A70, A90, A60, V5/V7/V8/V8M, R3/R7/R8/R70, AL9/AL90, J95S** и др.) — без тяжёлого фирменного софта Bloody 7.
 - Поддержка **других RGB-устройств** (Corsair, Ajazz и др.) через встроенный **OpenRGB SDK**.
-- **6 уровней DPI (от 50 до 26 000 DPI)** с индивидуальным цветом под каждый уровень.
-- **Тонкая настройка сенсора**: Polling Rate (`125 / 250 / 500 / 1000 Гц`), высота отрыва LOD (`1 / 2 / 3 мм`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 мс`) и таймеры сна.
-- **Переназначение кнопок мышки** (HID Report `0x08`: клики, медиа, громкость, Rapid Fire, DPI +/-, отключение кнопок).
-- **Подсветка и заряд**: настройка режимов/яркости/скорости LED и фоновый мониторинг заряда батареи по HID.
+- **6 уровней DPI (50–26 000 DPI)** с индивидуальным цветом, Polling Rate (`125 / 250 / 500 / 1000 Гц`), LOD (`1 / 2 / 3 мм`), Angle Snapping, Motion Sync, Ripple Control, Debounce (`4–50 мс`), таймеры сна и **переназначение кнопок** (HID Report `0x08`).
+- **Raw Input тестер железа (`input_tester.rs`)**: Win32 `WM_INPUT` тестер частоты опроса мыши до **8000 Гц** (текущая / пик / средняя) с **детектором дабл-клика (<80 мс)** и советами по Debounce, плюс интерактивный ANSI **тестер NKRO и дребезга свитчей (<35 мс)**. В закрытом виде 0% CPU и ноль клавиатурных хуков (безопасно для античитов).
 
-#### 3. Наушники, звук и заряд прямо в панели задач Windows
-- **Быстрый микшер Windows (WASAPI)**: плавная громкость и быстрый Mute для всех подключённых наушников, колонок и микрофонов.
-- **Отслеживание заряда Bluetooth и 2.4 GHz USB HID гарнитур**: программа читает процент заряда Bluetooth-наушников из Windows (проверено на *realme Buds T310*, работает с *Onikuma GT808* в BT-режиме и другими BT-гарнитурами) и беспроводных 2.4 GHz донглов через нативный USB HID (`usb_headset.rs`: SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer и стандартные HID Battery), включая статус зарядки.
-- **Уведомления о низком заряде**: нативные уведомления Windows при падении заряда ниже выбранного порога (`10%–30%`), с возможностью включить/выключить и кнопкой теста.
-- **Нативный виджет заряда возле часов + карточка с 12-часовым графиком (`taskbar_widget.rs`, `battery_history.rs`)**: лёгкий Win32-оверлей с UI Automation (работает и на стандартной Windows 11, и с Windhawk / док-панелью) для мышки, гарнитуры, других Bluetooth-устройств (геймпады, телефоны, колонки) и батареи ноутбука. При наведении/клике открывается карточка с уровнем заряда, типом подключения, прогнозом времени и 12-часовым графиком. Работает поверх borderless-игр, свободно перетаскивается мышкой (позиция сохраняется), поддерживает **5 режимов фона** (`Тёмный`, `Прозрачный`, `Светлый`, `Цвет темы`, `Авто`) и быстрое переключение по `Ctrl + Alt + B`.
+#### 3. Микшер по приложениям, переключение вывода, Mute микрофона и оверлеи
+- **Микшер громкости по приложениям (`audio.rs`)**: нативный WASAPI `IAudioSessionManager2` с отдельными ползунками и Mute для каждого приложения (заменяет EarTrumpet).
+- **Переключение вывода звука и глобальный Mute микрофона**: 1 клик или `Ctrl+Alt+A` переключает вывод (`Наушники ⇄ Колонки`) через `IPolicyConfig` COM (заменяет SoundSwitch). `Ctrl+Alt+M` глушит микрофон по всей системе и показывает красный значок **`MIC OFF`** в оверлее на панели задач и в играх.
+- **Заряд Bluetooth и 2.4 GHz USB HID гарнитур**: чтение заряда из Windows (`DEVPKEY_Bluetooth_Battery`) и нативных USB HID донглов (`usb_headset.rs`: SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer и стандартный HID Battery), статус зарядки и Toast-уведомления при низком заряде (`10%–30%`).
+- **Виджет заряда возле часов + карточка 12h (`taskbar_widget.rs`, `battery_history.rs`)**: Win32-оверлей с UI Automation (работает на стандартной Windows 11 и с Windhawk / док-панелью) для мышки, гарнитуры, Bluetooth-устройств и батареи ноутбука с 12-часовым графиком и прогнозом. Перетаскивается по X/Y, 5 тем фона (`Тёмный`, `Прозрачный`, `Светлый`, `Цвет темы`, `Авто`) и быстрый показ по `Ctrl+Alt+B`.
+- **Независимый оверлей температуры GPU, CPU и RAM (`telemetry.rs`)**: отдельный Win32-оверлей с опциональной **температурой NVIDIA GPU (°C)** через динамическую `nvml.dll` (без kernel-драйверов) и загрузкой **CPU / RAM %** (`GetSystemTimes` / `GlobalMemoryStatusEx`). Позиционируется полностью независимо от полоски заряда (например, в левом верхнем углу в borderless-играх) с теми же 5 темами фона.
 - **Цифровые иконки заряда в трее Windows**: опциональные иконки с цифрой заряда отдельно для гарнитуры и мышки в системном трее.
 
-#### 4. Единая вкладка Hub: Устройства, OpenRGB и синхронизация (`#navHub`)
+#### 4. Автопрофили под игры, честный Game Mode и яркость мониторов DDC/CI
+- **Автопрофили для игр (`game_profiles.rs`)**: событийный наблюдатель `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` (0% CPU в простое, без polling) со списком запущенных видимых окон. При запуске или фокусе на игре сам переключает RGB-профиль клавиатуры (`P1`/`P2`/`P3`), яркость внешнего монитора, схему питания Windows, аудиовывод и эмуляцию геймпада Xbox 360 / DS4, а после выхода возвращает обычные настройки.
+- **Честный Game Mode (`game_mode.rs`)**: нативный переключатель схем питания `powrprof.dll` (`Balanced`, `High Performance`, `Power Saver`, `Ultimate`) и отключение всплывающих окон **Sticky Keys / Filter Keys** в один клик (`SystemParametersInfoW`). Без фиктивных «ускорителей ОЗУ».
+- **Яркость и контрастность внешних мониторов по DDC/CI (`monitor.rs`)**: нативное управление через `dxva2.dll` (`VCP 0x10` / `VCP 0x12`) без лишних зависимостей (заменяет Twinkle Tray / Monitorian).
+
+#### 5. Единая вкладка Hub: Устройства, OpenRGB и синхронизация (`#navHub`)
 - **Устройства**, **OpenRGB** и **Геймпад** собраны в одну аккуратную вкладку верхней панели (**Hub & Tools**) с внутренним сегментированным переключателем подвкладок — плитки устройств не обрезаются и не теснятся.
 - Встроенный лёгкий клиент **OpenRGB SDK** (`127.0.0.1:6742`) — если поменяешь мышку, наушники или добавишь LED-ленту, программа подхватит их без переписывания кода.
 - **Режим Split 1 + 2**: для многозонных устройств OpenRGB можно покрасить левую половину в Цвет 1, а правую — в Цвет 2.
 - **Кнопка `SYNC ALL`**: синхронизирует подсветку всех подключённых устройств в один клик.
 - **Авто-детекция**: отключил мышку, гарнитуру или геймпад — вкладка/плитка исчезла; подключил обратно — сразу появилась.
 
-#### 5. Тестер геймпадов, калибровка, гироскоп и эмуляция Xbox 360 / DualShock 4
+#### 6. Тестер геймпадов, калибровка, гироскоп и эмуляция Xbox 360 / DualShock 4
 - **Чтение XInput и DirectInput (`joyGetPosEx`)** (`gamepad.rs`): поддержка Xbox, PlayStation, Switch Pro и любых универсальных USB/Bluetooth-геймпадов с пресетами раскладок DirectInput (`generic`, `ps_dinput`, `playstation`, `swapped_zr`, `swapped_z`).
 - **Эмуляция `ViGEmBus` на чистом Rust** (`vigem.rs`, без C++-зависимостей): превращает обычный или DirectInput-геймпад в виртуальный **Xbox 360** или **DualShock 4** (включая клик тачпада DS4), чтобы он без проблем работал в современных ПК-играх. При выходе виртуальный контроллер корректно отключается.
 - **Реалистичные SVG-контроллеры и тестер**: 3D-затенённые встроенные SVG-модели (Xbox Series X|S Carbon Black и PlayStation DualShock 4 / DualSense Jet Black с интерактивной подсветкой и 2-пальцевым тачпадом), 2D-холсты проверки дрифта/круговости стиков, простой режим и сворачиваемые расширенные настройки.
@@ -167,9 +184,14 @@ The project is actively evolving! Planned future updates include:
 
 | Устройство / подсистема | Статус | Примечание |
 | --- | --- | --- |
+| Автопрофили для игр и Game Mode (`game_profiles.rs`, `game_mode.rs`) | Проверено тестами; нативный Win32 | Событийный `SetWinEventHook`, схемы питания `powrprof.dll`, Sticky/Filter Keys (всего **73** команды Tauri IPC, **217** unit-тестов) |
+| Внешние мониторы DDC/CI (`monitor.rs`) | Проверено тестами; нативный Win32 | `dxva2.dll` яркость (`VCP 0x10`) и контрастность (`VCP 0x12`), без лишних зависимостей |
+| Raw Input тестер (`input_tester.rs`) | Проверено тестами; нативный Win32 | `WM_INPUT` 8000 Гц, дабл-клик (<80 мс), ANSI NKRO и дребезг (<35 мс); ноль клавиатурных хуков |
+| Оверлей телеметрии (`telemetry.rs`, `taskbar_widget.rs`) | Проверено тестами; нативный Win32 | Динамическая `nvml.dll` (GPU °C без драйверов ядра) + CPU/RAM %, независимая позиция |
+| Screen Sync Ambilight (`screen_sync.rs`) | Проверено тестами; нативный GDI | Сэмплер 16×9 (~15 FPS, <0.3% CPU, спит когда выключен) |
 | Нативное определение материнской платы (`system.rs`) | Проверено тестами; нативный Win32 | Читает `BaseBoardManufacturer` и `BaseBoardProduct` из `HKLM\HARDWARE\DESCRIPTION\System\BIOS`; интерактивная ATX-схема `#mbSvg` |
-| Клавиатура ASUS TUF (`\\.\ATKACPI`) | Проверено на железе | Прямой Win32 `DeviceIoControl` (цвет, яркость, режимы питания) |
-| Универсальные настройки мыши и сканер периферии (`win_mouse.rs`) | Проверено тестами; нативный Win32 | Скорость курсора, акселерация, прокрутка, двойной клик для любой мыши и инвентарь HID/ACPI (всего **48** команд Tauri IPC) |
+| Клавиатура ASUS TUF и лимит заряда (`\\.\ATKACPI`) | Проверено на железе | Прямой Win32 `DeviceIoControl` (цвет, яркость, режимы питания, лимит 60/80/100% через `DEVS 0x00120057`) |
+| Универсальные настройки мыши и сканер периферии (`win_mouse.rs`) | Проверено тестами; нативный Win32 | Скорость курсора, акселерация, прокрутка, двойной клик для любой мыши и инвентарь HID/ACPI |
 | Геймпад (`gamepad.rs`, `vigem.rs`) | Проверено тестами; часть контроллеров ожидает проверки на железе | XInput + DirectInput, ViGEmBus X360/DS4 на чистом Rust, гироскоп DS4/DualSense/Switch Pro, 2-пальцевый тачпад DS4/DualSense |
 | Модульные нативные RGB-драйверы (`src-tauri/src/drivers/`) | Проверено по спецификации OpenRGB / golden-byte тестам; ожидает проверки на железе | **84 PID** — **Logitech G** (26: 19 мышей, 7 гарнитур), **Razer** (37: 35 мышей, 2 гарнитуры), **Redragon** (12 мышей), **HyperX Pulsefire** (7 мышей), **SteelSeries Rival 3** (2 мыши); без OpenRGB |
 | USB RGB клавиатуры Motospeed / EVision (`0x0C45` / `0x320F`, `UsagePage 0xFF1C`) | Проверено по спецификации OpenRGB / тестам; ожидает проверки на железе | 15 режимов подсветки EVision, цвет/случайный, яркость (`0–4`), скорость (`0–5`), направление; Sinowealth `0x258A` намеренно исключён ради безопасности |
@@ -178,7 +200,7 @@ The project is actively evolving! Planned future updates include:
 | A4Tech Bloody (`VID 0x09DA`) | Проверено по спецификации/коду | Управление подсветкой через Feature Report `0x07` |
 | Bluetooth-гарнитуры (`DEVPKEY_Bluetooth_Battery`) | Проверено на железе | *realme Buds T310* (нативный Win32 SetupAPI без PowerShell) |
 | 2.4 GHz USB HID гарнитуры (`usb_headset.rs`) | Проверено по спецификации/коду | SteelSeries Arctis/Nova, Logitech G, HyperX Cloud Wireless, Corsair, Razer и стандартный HID Battery |
-| Аудио Windows / WASAPI Peak Meter | Проверено на железе | Нативный COM (громкость, Mute, `FormFactor`, Audio Pulse) |
+| Аудио Windows / микшер по приложениям / Peak Meter | Проверено на железе | Нативный COM WASAPI (громкость, Mute, сессии приложений, переключение вывода `IPolicyConfig`, глобальный Mute микрофона, Audio Pulse) |
 | OpenRGB SDK (`127.0.0.1:6742`) | Проверено по спецификации/коду | Парсер протокола покрыт тестами по фикстурам |
 
 ### Безопасность и нативный Win32-опрос

@@ -4,21 +4,35 @@ use crate::backends::attack_shark::{
     MouseLightingConfig, MouseStatus,
 };
 use crate::backends::audio::{
-    active_headset_name, AudioController, AudioDeviceInfo, AudioPeakMeter,
+    active_headset_name, cycle_default_audio_output as audio_cycle_default_output,
+    is_default_mic_muted, list_audio_app_sessions as audio_list_app_sessions,
+    set_audio_app_mute as audio_set_app_mute, set_audio_app_volume as audio_set_app_volume,
+    set_default_audio_output as audio_set_default_output, toggle_default_mic_mute, AudioAppSession,
+    AudioController, AudioDeviceInfo, AudioPeakMeter,
 };
 use crate::backends::battery::{
     read_headset_battery, send_windows_notification, HeadsetBatteryInfo,
 };
 use crate::backends::bloody::{BloodyController, BloodyStatus};
+use crate::backends::game_mode::{
+    get_game_mode_status as gm_get_status, set_power_plan as gm_set_power_plan,
+    set_sticky_filter_hotkeys_disabled as gm_set_sticky_filter_hotkeys_disabled, GameModeStatus,
+};
 use crate::backends::gamepad::{
     apply_gyro_to_stick, compute_gyro_mouse_delta, enumerate_gamepads, process_gamepad_state,
     read_gamepad_raw, send_gyro_mouse_delta, set_xinput_rumble, GamepadConfig, GamepadDeviceInfo,
     GamepadGyro, GamepadLivePacket, GamepadTouchpad, GyroSensor,
 };
+use crate::backends::input_tester::{InputTesterRuntime, MouseTesterSnapshot};
+use crate::backends::monitor::{
+    list_monitors as mon_list_monitors, set_monitor_brightness as mon_set_brightness,
+    set_monitor_contrast as mon_set_contrast, MonitorInfo,
+};
 use crate::backends::motospeed::{
     mode_to_byte as motospeed_mode_to_byte, MotospeedConfig, MotospeedController, MotospeedStatus,
 };
 use crate::backends::openrgb::{OpenRgbClient, OpenRgbStatus};
+use crate::backends::screen_sync::ScreenSyncSampler;
 use crate::backends::system::{
     battery_percent_to_color, check_github_updates, detect_motherboard, detect_system_model,
     download_and_install_update_verified, get_laptop_battery_status, is_autostart_enabled,
@@ -27,8 +41,17 @@ use crate::backends::system::{
 };
 use crate::backends::vigem::{is_vigem_installed, ViGEmTargetKind, VirtualGamepad};
 use crate::backends::win_mouse::{self, ConnectedPeripheral, WindowsMouseSettings};
-use crate::config::{AppConfig, ColorPreset, ConfigSaver, KeyboardConfig, TufPowerFlags};
+use crate::config::{
+    export_config_json as cfg_export_json, import_config_json as cfg_import_json,
+    sanitize_hotkey_bindings, AppConfig, ColorPreset, ConfigSaver, HotkeyBindings, KeyboardConfig,
+    TufPowerFlags,
+};
 use crate::drivers::{DriverRegistry, NativeRgbDevice, NativeRgbRequest};
+use crate::game_profiles::{
+    list_running_apps as gp_list_running_apps, sanitize_game_profile_rule, ActiveGameProfileEvent,
+    ForegroundWatcher, GameProfileRule, RunningAppInfo,
+};
+use crate::taskbar_widget::{TaskbarWidgetHandle, TelemetryOverlayHandle};
 use crate::traits::{Language, PollingRate, RgbColor, RgbController, RgbEffect, RgbSpeed, Theme};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -193,6 +216,7 @@ impl DualEffectEngine {
                 let mut last_sent: Option<RgbColor> = None;
                 let mut last_gen: Option<u64> = None;
                 let mut audio_meter: Option<AudioPeakMeter> = None;
+                let mut screen_sync = ScreenSyncSampler::new();
                 let mut last_warn_at: Option<Instant> = None;
 
                 loop {
@@ -204,6 +228,7 @@ impl DualEffectEngine {
                             last_gen = None;
                             // Drop cached COM meter while idle so zero audio resources are held.
                             audio_meter = None;
+                            screen_sync.reset();
                             guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
                         }
                         (guard.clone(), worker_gen.load(Ordering::Acquire))
@@ -228,29 +253,43 @@ impl DualEffectEngine {
                     let period = snap.speed.cycle_seconds().max(0.5);
                     let phase = (elapsed % period) / period;
 
-                    let (audio_peak, batt_pct, batt_plugged) = match snap.effect {
-                        RgbEffect::AudioReactive => {
-                            let peak = audio_meter
-                                .get_or_insert_with(AudioPeakMeter::new)
-                                .sample_peak();
-                            (peak, 100, true)
-                        }
-                        RgbEffect::BatteryLevel => {
-                            let (pct, plugged) = get_laptop_battery_status();
-                            (0.0, pct, plugged)
-                        }
-                        _ => (0.0, 100, true),
-                    };
+                    if snap.effect != RgbEffect::ScreenSync {
+                        screen_sync.reset();
+                    }
 
-                    let raw_color = compute_dual_color_for_effect(
-                        snap.effect,
-                        phase,
-                        snap.color1,
-                        snap.color2,
-                        batt_pct,
-                        batt_plugged,
-                        audio_peak,
-                    );
+                    let (raw_color, batt_pct, batt_plugged) =
+                        if snap.effect == RgbEffect::ScreenSync {
+                            let sampled = screen_sync
+                                .sample()
+                                .map(|(c_left, c_right)| RgbColor::lerp(c_left, c_right, 0.5))
+                                .unwrap_or(RgbColor::new(0, 0, 0));
+                            (sampled, 100, true)
+                        } else {
+                            let (audio_peak, batt_pct, batt_plugged) = match snap.effect {
+                                RgbEffect::AudioReactive => {
+                                    let peak = audio_meter
+                                        .get_or_insert_with(AudioPeakMeter::new)
+                                        .sample_peak();
+                                    (peak, 100, true)
+                                }
+                                RgbEffect::BatteryLevel => {
+                                    let (pct, plugged) = get_laptop_battery_status();
+                                    (0.0, pct, plugged)
+                                }
+                                _ => (0.0, 100, true),
+                            };
+
+                            let c = compute_dual_color_for_effect(
+                                snap.effect,
+                                phase,
+                                snap.color1,
+                                snap.color2,
+                                batt_pct,
+                                batt_plugged,
+                                audio_peak,
+                            );
+                            (c, batt_pct, batt_plugged)
+                        };
                     let next_color = raw_color.scale(scale);
 
                     if worker_gen.load(Ordering::Acquire) == my_gen && last_sent != Some(next_color)
@@ -277,6 +316,7 @@ impl DualEffectEngine {
 
                     let sleep_ms = match snap.effect {
                         RgbEffect::AudioReactive => 42,
+                        RgbEffect::ScreenSync => 65,
                         RgbEffect::BatteryLevel => {
                             let pulsing = batt_pct <= 20 || (batt_plugged && batt_pct < 100);
                             if pulsing {
@@ -341,6 +381,7 @@ impl DualEffectEngine {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct HotkeyStatus {
+    pub action: String,
     pub shortcut: String,
     pub registered: bool,
     pub error: Option<String>,
@@ -997,6 +1038,12 @@ pub struct AppState {
     pub config_saver: ConfigSaver,
     pub dual_engine: DualEffectEngine,
     pub gamepad_runtime: Arc<GamepadRuntime>,
+    pub input_tester: Arc<InputTesterRuntime>,
+    pub taskbar_widget: Mutex<Option<Arc<TaskbarWidgetHandle>>>,
+    pub telemetry_overlay: Mutex<Option<Arc<TelemetryOverlayHandle>>>,
+    pub active_game_profile: Arc<Mutex<ActiveGameProfileEvent>>,
+    pub game_watcher: Mutex<Option<ForegroundWatcher>>,
+    pub telemetry_notify: Arc<(Mutex<u64>, Condvar)>,
     /// Serializes keyboard hardware writes + `DualEffectEngine` transitions across commands/hotkeys.
     /// Never hold `config` while acquiring this lock.
     pub keyboard_apply_lock: Arc<Mutex<()>>,
@@ -1975,7 +2022,7 @@ pub async fn sync_all_rgb(
                     }
                     RgbEffect::ColorCycle | RgbEffect::DualFade => "neon",
                     RgbEffect::Strobe => "rainbow",
-                    RgbEffect::Static => "steady",
+                    RgbEffect::Static | RgbEffect::ScreenSync => "steady",
                 };
                 let mouse_color = if effect == RgbEffect::BatteryLevel {
                     batt_color
@@ -2017,7 +2064,7 @@ pub async fn sync_all_rgb(
                         }
                     }
                     RgbEffect::ColorCycle | RgbEffect::DualFade | RgbEffect::Strobe => "spectrum",
-                    RgbEffect::Static => "static",
+                    RgbEffect::Static | RgbEffect::ScreenSync => "static",
                 };
                 let ms_color = if effect == RgbEffect::BatteryLevel {
                     batt_color
@@ -2240,6 +2287,12 @@ pub async fn update_app_preferences(
     taskbar_strip_show_laptop: Option<bool>,
     taskbar_strip_bg: Option<String>,
     reset_taskbar_strip_pos: Option<bool>,
+    taskbar_strip_show_mic_mute: Option<bool>,
+    telemetry_overlay_enabled: Option<bool>,
+    taskbar_strip_show_cpu_ram: Option<bool>,
+    taskbar_strip_show_gpu_temp: Option<bool>,
+    telemetry_overlay_bg: Option<String>,
+    reset_telemetry_pos: Option<bool>,
     language: Option<String>,
     theme: Option<String>,
     preferred_headset_id: Option<String>,
@@ -2272,6 +2325,26 @@ pub async fn update_app_preferences(
         if reset_taskbar_strip_pos == Some(true) {
             cfg.taskbar_strip_pos = None;
         }
+        if let Some(v) = taskbar_strip_show_mic_mute {
+            cfg.taskbar_strip_show_mic_mute = v;
+        }
+        if let Some(v) = telemetry_overlay_enabled {
+            cfg.telemetry_overlay_enabled = v;
+        }
+        if let Some(v) = taskbar_strip_show_cpu_ram {
+            cfg.taskbar_strip_show_cpu_ram = v;
+        }
+        if let Some(v) = taskbar_strip_show_gpu_temp {
+            cfg.taskbar_strip_show_gpu_temp = v;
+        }
+        if let Some(bg) = telemetry_overlay_bg {
+            cfg.telemetry_overlay_bg = crate::taskbar_widget::StripBackground::from_str_lossy(&bg)
+                .as_str()
+                .to_string();
+        }
+        if reset_telemetry_pos == Some(true) {
+            cfg.telemetry_overlay_pos = None;
+        }
         let mut lang_changed = false;
         if let Some(lang) = language {
             let norm = Language::from_str_lossy(&lang).as_str().to_string();
@@ -2300,6 +2373,8 @@ pub async fn update_app_preferences(
     state.schedule_save(cfg_snapshot);
     crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
     crate::sync_taskbar_strip(&app);
+    crate::sync_telemetry_overlay(&app, None);
+    crate::wake_telemetry_worker(&app);
     if language_changed {
         if let Err(e) = app.emit("preferences-updated", ()) {
             log::warn!("Failed to emit preferences-updated event: {e}");
@@ -2482,6 +2557,315 @@ pub async fn calibrate_gamepad_gyro(state: State<'_, AppState>) -> Result<(), St
 #[tauri::command]
 pub fn open_vigem_download_url() -> Result<(), String> {
     open_vigem_releases_url()
+}
+
+// ---------------------------------------------------------------------------
+// Per-App Audio, Default Output Quick Switch & Microphone Mute
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn list_audio_app_sessions() -> Result<Vec<AudioAppSession>, String> {
+    tauri::async_runtime::spawn_blocking(audio_list_app_sessions)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_audio_app_volume(pid: u32, volume: u8) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || audio_set_app_volume(pid, volume))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_audio_app_mute(pid: u32, muted: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || audio_set_app_mute(pid, muted))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_default_audio_output(device_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || audio_set_default_output(&device_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn cycle_default_audio_output() -> Result<AudioDeviceInfo, String> {
+    tauri::async_runtime::spawn_blocking(audio_cycle_default_output)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_mic_mute_status() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(is_default_mic_muted)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn toggle_mic_mute(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    let muted = tauri::async_runtime::spawn_blocking(toggle_default_mic_mute)
+        .await
+        .map_err(|e| e.to_string())??;
+
+    if let Some(widget) = lock_unpoisoned(&state.taskbar_widget).clone() {
+        widget.set_mic_muted(muted);
+    }
+    if let Err(e) = app.emit("mic-mute-changed", muted) {
+        log::debug!("Failed to emit mic-mute-changed: {e}");
+    }
+    Ok(muted)
+}
+
+// ---------------------------------------------------------------------------
+// External Monitors (DDC/CI)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn list_monitors() -> Result<Vec<MonitorInfo>, String> {
+    tauri::async_runtime::spawn_blocking(mon_list_monitors)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_monitor_brightness(monitor_id: String, brightness: u8) -> Result<u8, String> {
+    tauri::async_runtime::spawn_blocking(move || mon_set_brightness(&monitor_id, brightness))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_monitor_contrast(monitor_id: String, contrast: u8) -> Result<u8, String> {
+    tauri::async_runtime::spawn_blocking(move || mon_set_contrast(&monitor_id, contrast))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+// ---------------------------------------------------------------------------
+// Raw Input Mouse Polling Rate & Double-Click Tester
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn set_input_tester_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    let app_clone = app.clone();
+    state.input_tester.set_enabled(enabled, move |snap| {
+        if let Err(e) = app_clone.emit("input-tester-tick", &snap) {
+            log::debug!("Failed to emit input-tester-tick: {e}");
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reset_input_tester(state: State<'_, AppState>) -> Result<MouseTesterSnapshot, String> {
+    state.input_tester.reset();
+    Ok(state.input_tester.snapshot())
+}
+
+#[tauri::command]
+pub fn set_input_tester_threshold(
+    state: State<'_, AppState>,
+    threshold_ms: u32,
+) -> Result<MouseTesterSnapshot, String> {
+    state.input_tester.set_threshold_ms(threshold_ms);
+    Ok(state.input_tester.snapshot())
+}
+
+// ---------------------------------------------------------------------------
+// ASUS Laptop Battery Charge Limit
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn set_asus_charge_limit(state: State<'_, AppState>, limit: u8) -> Result<u8, String> {
+    let clamped = tauri::async_runtime::spawn_blocking(move || {
+        AsusTufController::new().set_battery_charge_limit(limit)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.battery_charge_limit = Some(clamped);
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(clamped)
+}
+
+// ---------------------------------------------------------------------------
+// Game Mode (Power Plan + Sticky/Filter Keys)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn get_game_mode_status() -> Result<GameModeStatus, String> {
+    tauri::async_runtime::spawn_blocking(gm_get_status)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_power_plan(plan: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || gm_set_power_plan(&plan))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_sticky_filter_hotkeys_disabled(disabled: bool) -> Result<GameModeStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || gm_set_sticky_filter_hotkeys_disabled(disabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+// ---------------------------------------------------------------------------
+// Per-Game Auto-Profiles
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn list_running_apps() -> Result<Vec<RunningAppInfo>, String> {
+    tauri::async_runtime::spawn_blocking(gp_list_running_apps)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_game_profile(
+    state: State<'_, AppState>,
+    rule: GameProfileRule,
+) -> Result<Vec<GameProfileRule>, String> {
+    let clean = sanitize_game_profile_rule(rule)?;
+    let (profiles, cfg_snapshot) = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        if let Some(existing) = cfg.game_profiles.iter_mut().find(|r| r.id == clean.id) {
+            *existing = clean;
+        } else {
+            cfg.game_profiles.push(clean);
+        }
+        (cfg.game_profiles.clone(), cfg.clone())
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(profiles)
+}
+
+#[tauri::command]
+pub async fn delete_game_profile(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<GameProfileRule>, String> {
+    let (profiles, cfg_snapshot) = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.game_profiles.retain(|r| r.id != id);
+        (cfg.game_profiles.clone(), cfg.clone())
+    };
+    state.schedule_save(cfg_snapshot);
+    Ok(profiles)
+}
+
+#[tauri::command]
+pub fn get_active_game_profile(
+    state: State<'_, AppState>,
+) -> Result<ActiveGameProfileEvent, String> {
+    Ok(lock_unpoisoned(&state.active_game_profile).clone())
+}
+
+// ---------------------------------------------------------------------------
+// Live Configurable Global Hotkeys
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn update_hotkey_bindings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    bindings: HotkeyBindings,
+) -> Result<Vec<HotkeyStatus>, String> {
+    let clean = sanitize_hotkey_bindings(bindings);
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.hotkey_bindings = clean.clone();
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+
+    let statuses = crate::register_all_hotkeys(&app, &clean);
+    *lock_unpoisoned(&state.hotkey_status) = statuses.clone();
+    Ok(statuses)
+}
+
+#[tauri::command]
+pub fn reset_hotkey_bindings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(HotkeyBindings, Vec<HotkeyStatus>), String> {
+    let defaults = HotkeyBindings::default();
+    let cfg_snapshot = {
+        let mut cfg = lock_unpoisoned(&state.config);
+        cfg.hotkey_bindings = defaults.clone();
+        cfg.clone()
+    };
+    state.schedule_save(cfg_snapshot);
+
+    let statuses = crate::register_all_hotkeys(&app, &defaults);
+    *lock_unpoisoned(&state.hotkey_status) = statuses.clone();
+    Ok((defaults, statuses))
+}
+
+// ---------------------------------------------------------------------------
+// Config Export / Import
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn export_config_json(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = lock_unpoisoned(&state.config).clone();
+    cfg_export_json(&cfg)
+}
+
+#[tauri::command]
+pub async fn import_config_json(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    json: String,
+) -> Result<AppConfig, String> {
+    let imported = cfg_import_json(&json)?;
+    {
+        let mut cfg = lock_unpoisoned(&state.config);
+        *cfg = imported.clone();
+    }
+    state.schedule_save(imported.clone());
+
+    let statuses = crate::register_all_hotkeys(&app, &imported.hotkey_bindings);
+    *lock_unpoisoned(&state.hotkey_status) = statuses;
+
+    let batt = lock_unpoisoned(&state.battery_summary).clone();
+    crate::update_tray_displays(&app, &batt.headset, &batt.mouse);
+    crate::sync_taskbar_strip(&app);
+    crate::sync_telemetry_overlay(&app, None);
+    crate::wake_telemetry_worker(&app);
+
+    let kb = imported.keyboard.clone();
+    let engine = state.dual_engine.clone();
+    let kb_lock = Arc::clone(&state.keyboard_apply_lock);
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        if AsusTufController::new().is_connected() {
+            let _kb_guard = lock_unpoisoned(&kb_lock);
+            if let Err(e) = apply_keyboard_config(&engine, &kb) {
+                log::warn!("Failed to apply keyboard config after import: {e}");
+            }
+        }
+    })
+    .await;
+
+    if let Err(e) = app.emit("preferences-updated", ()) {
+        log::debug!("Failed to emit preferences-updated after import: {e}");
+    }
+    Ok(imported)
 }
 
 #[cfg(test)]

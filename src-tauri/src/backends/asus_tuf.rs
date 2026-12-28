@@ -26,6 +26,8 @@ const TUF_KB_BRIGHTNESS: u32 = 0x0005_0021;
 const TUF_KB: u32 = 0x0010_0056;
 const TUF_KB2: u32 = 0x0010_005A;
 const TUF_KB_STATE: u32 = 0x0010_0057;
+/// Documented ASUS WMI battery charge limit device ID (same as G-Helper / Linux `asus-nb-wmi`).
+const ASUS_WMI_DEVID_RSOC: u32 = 0x0012_0057;
 
 const POWER_BOOT: u32 = 0x03 << 16;
 const POWER_AWAKE: u32 = 0x0C << 16;
@@ -143,18 +145,7 @@ impl AsusTufController {
     }
 
     #[cfg(windows)]
-    fn call_method(method_id: u32, args: &[u8]) -> Result<i32, String> {
-        if args.len() > MAX_ACPI_ARGS {
-            return Err("ACPI args too large".into());
-        }
-
-        let args_len = args.len() as u32;
-        let mut in_buf = [0u8; 8 + MAX_ACPI_ARGS];
-        in_buf[0..4].copy_from_slice(&method_id.to_le_bytes());
-        in_buf[4..8].copy_from_slice(&args_len.to_le_bytes());
-        in_buf[8..8 + args.len()].copy_from_slice(args);
-        let payload = &in_buf[..8 + args.len()];
-
+    fn send_raw_ioctl(payload: &[u8]) -> Result<i32, String> {
         let mut guard = ACPI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             *guard = Some(Self::open_acpi()?);
@@ -173,6 +164,29 @@ impl AsusTufController {
                 Self::ioctl_call(fresh_handle, payload)
             }
         }
+    }
+
+    #[cfg(not(windows))]
+    fn send_raw_ioctl(_payload: &[u8]) -> Result<i32, String> {
+        Err("ASUS ATKACPI is only supported on Windows".into())
+    }
+
+    fn send_ioctl(&self, payload: &[u8]) -> Result<i32, String> {
+        Self::send_raw_ioctl(payload)
+    }
+
+    #[cfg(windows)]
+    fn call_method(method_id: u32, args: &[u8]) -> Result<i32, String> {
+        if args.len() > MAX_ACPI_ARGS {
+            return Err("ACPI args too large".into());
+        }
+
+        let args_len = args.len() as u32;
+        let mut in_buf = [0u8; 8 + MAX_ACPI_ARGS];
+        in_buf[0..4].copy_from_slice(&method_id.to_le_bytes());
+        in_buf[4..8].copy_from_slice(&args_len.to_le_bytes());
+        in_buf[8..8 + args.len()].copy_from_slice(args);
+        Self::send_raw_ioctl(&in_buf[..8 + args.len()])
     }
 
     #[cfg(not(windows))]
@@ -276,6 +290,26 @@ impl AsusTufController {
         }
         Ok(())
     }
+
+    /// Sets the ASUS laptop battery charge limit percentage (clamped to `40..=100`)
+    /// via `DEVS 0x00120057` (`ASUS_WMI_DEVID_RSOC`). Returns the clamped limit.
+    pub fn set_battery_charge_limit(&self, limit_pct: u8) -> Result<u8, String> {
+        let (payload, clamped) = build_charge_limit_payload(limit_pct);
+        self.send_ioctl(&payload)?;
+        Ok(clamped)
+    }
+}
+
+/// Builds the 16-byte `DEVS` ATKACPI payload `[DEVS, 8, ASUS_WMI_DEVID_RSOC, clamped]`
+/// in little-endian order, clamping `limit_pct` to `40..=100`.
+pub fn build_charge_limit_payload(limit_pct: u8) -> ([u8; 16], u8) {
+    let clamped = limit_pct.clamp(40, 100);
+    let mut payload = [0u8; 16];
+    payload[0..4].copy_from_slice(&DEVS.to_le_bytes());
+    payload[4..8].copy_from_slice(&8u32.to_le_bytes());
+    payload[8..12].copy_from_slice(&ASUS_WMI_DEVID_RSOC.to_le_bytes());
+    payload[12..16].copy_from_slice(&(clamped as u32).to_le_bytes());
+    (payload, clamped)
 }
 
 impl RgbController for AsusTufController {
@@ -308,5 +342,50 @@ impl RgbController for AsusTufController {
 
     fn apply_static_color(&self, color: RgbColor) -> Result<(), String> {
         self.set_rgb(RgbEffect::Static, color, RgbSpeed::Normal)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn charge_limit_payload_clamps_bounds() {
+        let (low_payload, low) = build_charge_limit_payload(10);
+        assert_eq!(low, 40);
+        assert_eq!(
+            low_payload,
+            [
+                0x44, 0x45, 0x56, 0x53, // "DEVS"
+                0x08, 0x00, 0x00, 0x00, // args len = 8
+                0x57, 0x00, 0x12, 0x00, // ASUS_WMI_DEVID_RSOC (0x0012_0057)
+                0x28, 0x00, 0x00, 0x00, // 40
+            ]
+        );
+
+        let (high_payload, high) = build_charge_limit_payload(250);
+        assert_eq!(high, 100);
+        assert_eq!(
+            high_payload,
+            [
+                0x44, 0x45, 0x56, 0x53, 0x08, 0x00, 0x00, 0x00, 0x57, 0x00, 0x12, 0x00, 0x64, 0x00,
+                0x00, 0x00, // 100
+            ]
+        );
+    }
+
+    #[test]
+    fn charge_limit_payload_golden_values() {
+        for (limit, byte) in [(60u8, 0x3Cu8), (80, 0x50), (100, 0x64)] {
+            let (payload, clamped) = build_charge_limit_payload(limit);
+            assert_eq!(clamped, limit);
+            assert_eq!(
+                payload,
+                [
+                    0x44, 0x45, 0x56, 0x53, 0x08, 0x00, 0x00, 0x00, 0x57, 0x00, 0x12, 0x00, byte,
+                    0x00, 0x00, 0x00,
+                ]
+            );
+        }
     }
 }

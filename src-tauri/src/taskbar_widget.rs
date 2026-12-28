@@ -1,3 +1,4 @@
+use crate::backends::telemetry::SystemTelemetry;
 use crate::battery_history::{BatteryDeviceKind, TaskbarBatteryItem, HISTORY_WINDOW_SECS};
 use crate::traits::{Language, Theme};
 use std::sync::{Arc, Mutex};
@@ -37,7 +38,6 @@ impl StripBackground {
     }
 }
 
-#[derive(Default)]
 struct WidgetSnapshot {
     enabled: bool,
     lang: Language,
@@ -45,6 +45,96 @@ struct WidgetSnapshot {
     theme: Theme,
     saved_pos: Option<(i32, i32)>,
     items: Vec<TaskbarBatteryItem>,
+    telemetry: SystemTelemetry,
+    mic_muted: bool,
+    show_cpu_ram: bool,
+    show_gpu_temp: bool,
+    show_mic_mute: bool,
+}
+
+impl Default for WidgetSnapshot {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            lang: Language::default(),
+            bg: StripBackground::default(),
+            theme: Theme::default(),
+            saved_pos: None,
+            items: Vec::new(),
+            telemetry: SystemTelemetry::default(),
+            mic_muted: false,
+            show_cpu_ram: false,
+            show_gpu_temp: false,
+            show_mic_mute: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum StripChip {
+    MicMuted,
+    Metric {
+        label: &'static str,
+        value: String,
+        value_rgb: (u8, u8, u8),
+    },
+}
+
+fn gpu_temp_rgb(temp_c: u8, light_theme: bool) -> (u8, u8, u8) {
+    if temp_c >= 83 {
+        (255, 68, 68)
+    } else if temp_c >= 70 {
+        (255, 165, 36)
+    } else if light_theme {
+        (16, 124, 16)
+    } else {
+        (52, 211, 120)
+    }
+}
+
+fn build_extra_chips(
+    telemetry: &SystemTelemetry,
+    mic_muted: bool,
+    show_cpu_ram: bool,
+    show_gpu_temp: bool,
+    show_mic_mute: bool,
+    light_theme: bool,
+) -> Vec<StripChip> {
+    let mut chips = Vec::new();
+    if show_mic_mute && mic_muted {
+        chips.push(StripChip::MicMuted);
+    }
+    if show_cpu_ram {
+        let val_rgb = if light_theme {
+            (24u8, 24u8, 24u8)
+        } else {
+            (245u8, 245u8, 245u8)
+        };
+        if let Some(cpu) = telemetry.cpu_percent {
+            chips.push(StripChip::Metric {
+                label: "CPU",
+                value: format!("{cpu}%"),
+                value_rgb: val_rgb,
+            });
+        }
+        if let Some(ram) = telemetry.ram_percent {
+            chips.push(StripChip::Metric {
+                label: "RAM",
+                value: format!("{ram}%"),
+                value_rgb: val_rgb,
+            });
+        }
+    }
+    if show_gpu_temp {
+        if let Some(temp) = telemetry.gpu_temp_c {
+            chips.push(StripChip::Metric {
+                label: "GPU",
+                value: format!("{temp}°"),
+                value_rgb: gpu_temp_rgb(temp, light_theme),
+            });
+        }
+    }
+    chips
 }
 
 pub type PosChangedCallback = Arc<dyn Fn(Option<(i32, i32)>) + Send + Sync>;
@@ -91,6 +181,16 @@ impl TaskbarWidgetHandle {
         }
     }
 
+    fn notify_sync(&self) {
+        #[cfg(windows)]
+        {
+            let raw = self.strip_hwnd.load(Ordering::Acquire);
+            if raw != 0 {
+                win32_impl::post_sync(raw);
+            }
+        }
+    }
+
     pub fn update(
         &self,
         enabled: bool,
@@ -109,9 +209,160 @@ impl TaskbarWidgetHandle {
             guard.saved_pos = saved_pos;
             guard.items = items;
         }
+        self.notify_sync();
+    }
+
+    /// Updates cached system telemetry and repaints only if a visible metric changed.
+    pub fn set_telemetry(&self, telemetry: SystemTelemetry) {
+        let changed = {
+            let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.telemetry == telemetry {
+                false
+            } else {
+                guard.telemetry = telemetry;
+                guard.show_cpu_ram || guard.show_gpu_temp
+            }
+        };
+        if changed {
+            self.notify_sync();
+        }
+    }
+
+    /// Updates microphone mute state and repaints only when visible state changes.
+    pub fn set_mic_muted(&self, muted: bool) {
+        let changed = {
+            let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.mic_muted == muted {
+                false
+            } else {
+                guard.mic_muted = muted;
+                guard.show_mic_mute
+            }
+        };
+        if changed {
+            self.notify_sync();
+        }
+    }
+
+    /// Toggles optional CPU/RAM, GPU temp, and mic-muted chips in the taskbar strip.
+    pub fn set_extra_flags(&self, show_cpu_ram: bool, show_gpu_temp: bool, show_mic_mute: bool) {
+        let changed = {
+            let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.show_cpu_ram == show_cpu_ram
+                && guard.show_gpu_temp == show_gpu_temp
+                && guard.show_mic_mute == show_mic_mute
+            {
+                false
+            } else {
+                guard.show_cpu_ram = show_cpu_ram;
+                guard.show_gpu_temp = show_gpu_temp;
+                guard.show_mic_mute = show_mic_mute;
+                true
+            }
+        };
+        if changed {
+            self.notify_sync();
+        }
+    }
+
+    pub fn shutdown(&self) {
         #[cfg(windows)]
         {
             let raw = self.strip_hwnd.load(Ordering::Acquire);
+            if raw != 0 {
+                win32_impl::post_quit(raw);
+            }
+        }
+    }
+}
+
+struct TelemetryOverlaySnapshot {
+    enabled: bool,
+    show_cpu_ram: bool,
+    show_gpu_temp: bool,
+    telemetry: SystemTelemetry,
+    bg: StripBackground,
+    theme: Theme,
+    saved_pos: Option<(i32, i32)>,
+}
+
+impl Default for TelemetryOverlaySnapshot {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            show_cpu_ram: false,
+            show_gpu_temp: false,
+            telemetry: SystemTelemetry::default(),
+            bg: StripBackground::Dark,
+            theme: Theme::Fusion,
+            saved_pos: None,
+        }
+    }
+}
+
+/// Handle to the standalone, freely draggable Win32 telemetry OSD overlay
+/// (`GPU XX°`, `CPU XX%`, `RAM XX%`). Operates completely independently of the
+/// taskbar battery strip.
+pub struct TelemetryOverlayHandle {
+    snapshot: Arc<Mutex<TelemetryOverlaySnapshot>>,
+    #[cfg(windows)]
+    overlay_hwnd: Arc<AtomicIsize>,
+}
+
+impl TelemetryOverlayHandle {
+    pub fn spawn<F>(on_pos_changed: F) -> Self
+    where
+        F: Fn(Option<(i32, i32)>) + Send + Sync + 'static,
+    {
+        let snapshot = Arc::new(Mutex::new(TelemetryOverlaySnapshot::default()));
+        #[cfg(windows)]
+        {
+            let overlay_hwnd = Arc::new(AtomicIsize::new(0));
+            let snap_clone = Arc::clone(&snapshot);
+            let hwnd_clone = Arc::clone(&overlay_hwnd);
+            let cb: PosChangedCallback = Arc::new(on_pos_changed);
+            std::thread::Builder::new()
+                .name("devicehub-telemetry-overlay".into())
+                .spawn(move || {
+                    win32_impl::run_telemetry_overlay_loop(snap_clone, hwnd_clone, cb);
+                })
+                .ok();
+            Self {
+                snapshot,
+                overlay_hwnd,
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = on_pos_changed;
+            Self { snapshot }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(
+        &self,
+        enabled: bool,
+        show_cpu_ram: bool,
+        show_gpu_temp: bool,
+        telemetry: SystemTelemetry,
+        bg_mode: &str,
+        theme: &str,
+        custom_pos: Option<(i32, i32)>,
+    ) {
+        {
+            let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            guard.enabled = enabled;
+            guard.show_cpu_ram = show_cpu_ram;
+            guard.show_gpu_temp = show_gpu_temp;
+            guard.telemetry = telemetry;
+            guard.bg = StripBackground::from_str_lossy(bg_mode);
+            guard.theme = Theme::from_str_lossy(theme);
+            guard.saved_pos = custom_pos;
+        }
+        #[cfg(windows)]
+        {
+            let raw = self.overlay_hwnd.load(Ordering::Acquire);
             if raw != 0 {
                 win32_impl::post_sync(raw);
             }
@@ -121,7 +372,7 @@ impl TaskbarWidgetHandle {
     pub fn shutdown(&self) {
         #[cfg(windows)]
         {
-            let raw = self.strip_hwnd.load(Ordering::Acquire);
+            let raw = self.overlay_hwnd.load(Ordering::Acquire);
             if raw != 0 {
                 win32_impl::post_quit(raw);
             }
@@ -253,6 +504,11 @@ mod win32_impl {
         card_hwnd: HWND,
         items: Vec<TaskbarBatteryItem>,
         item_rects: Vec<(i32, i32)>, // (x0, x1) in strip client px
+        telemetry: SystemTelemetry,
+        mic_muted: bool,
+        show_cpu_ram: bool,
+        show_gpu_temp: bool,
+        show_mic_mute: bool,
         enabled: bool,
         lang: Language,
         bg: StripBackground,
@@ -752,8 +1008,78 @@ mod win32_impl {
         }
     }
 
+    /// Draws a compact muted-microphone glyph with a diagonal slash.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_mic_off_glyph_argb(
+        buf: &mut [u8],
+        w: i32,
+        h: i32,
+        cx: i32,
+        cy: i32,
+        dpi: u32,
+        r: u8,
+        g: u8,
+        b: u8,
+    ) {
+        let s = |v: i32| scale(v, dpi);
+        let t = s(1).max(1);
+        let rect = |buf: &mut [u8], x0: i32, y0: i32, x1: i32, y1: i32, alpha: u8| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    blend_px(buf, w, h, x, y, r, g, b, alpha);
+                }
+            }
+        };
+        // Capsule mic head
+        let mw = s(4).max(2);
+        let mh = s(7).max(4);
+        let mx0 = cx - mw / 2;
+        let my0 = cy - s(5);
+        fill_round_rect_argb(
+            buf,
+            w,
+            h,
+            mx0,
+            my0,
+            mx0 + mw,
+            my0 + mh,
+            mw / 2,
+            r,
+            g,
+            b,
+            240,
+        );
+        // Cradle U-arc and stem
+        rect(buf, cx - s(4), cy - s(1), cx - s(4) + t, cy + s(2), 230);
+        rect(buf, cx + s(4) - t, cy - s(1), cx + s(4), cy + s(2), 230);
+        rect(buf, cx - s(4), cy + s(2) - t, cx + s(4), cy + s(2), 230);
+        rect(buf, cx - t / 2, cy + s(2), cx - t / 2 + t, cy + s(5), 235);
+        rect(buf, cx - s(3), cy + s(5) - t, cx + s(3), cy + s(5), 235);
+        // Diagonal slash across the icon
+        let half = s(5).max(4);
+        for d in -half..=half {
+            let sx = cx + d;
+            let sy = cy + d;
+            rect(buf, sx, sy, sx + t, sy + t, 255);
+        }
+    }
+
     fn render_strip(st: &mut StripState) {
-        if !st.enabled || st.items.is_empty() {
+        let sys_light = is_taskbar_light_theme();
+        st.light_theme = match st.bg {
+            StripBackground::Light => true,
+            StripBackground::Dark | StripBackground::Accent | StripBackground::Transparent => false,
+            StripBackground::Auto => sys_light,
+        };
+        let extra_chips = build_extra_chips(
+            &st.telemetry,
+            st.mic_muted,
+            st.show_cpu_ram,
+            st.show_gpu_temp,
+            st.show_mic_mute,
+            st.light_theme,
+        );
+        if !st.enabled || (st.items.is_empty() && extra_chips.is_empty()) {
             if st.visible {
                 // SAFETY: Valid HWNDs owned by this thread.
                 unsafe {
@@ -778,12 +1104,6 @@ mod win32_impl {
         let layout = find_taskbar_layout(st.uia.as_ref());
         let dpi = layout.as_ref().map(|l| l.dpi).unwrap_or(st.dpi.max(96));
         st.dpi = dpi;
-        let sys_light = is_taskbar_light_theme();
-        st.light_theme = match st.bg {
-            StripBackground::Light => true,
-            StripBackground::Dark | StripBackground::Accent | StripBackground::Transparent => false,
-            StripBackground::Auto => sys_light,
-        };
 
         let is_transparent = st.bg == StripBackground::Transparent;
         let draw_capsule = !is_transparent;
@@ -802,8 +1122,14 @@ mod win32_impl {
         let gap = scale(4, dpi);
         let glyph_w = scale(15, dpi);
         let glyph_gap = scale(6, dpi);
+        let chip_pad_x = scale(7, dpi);
+        let chip_inner_gap = scale(4, dpi);
+        let sep_w = scale(1, dpi);
+        let sep_gap = scale(6, dpi);
 
         let font = create_font(w!("Segoe UI Variable Text"), -scale(13, dpi), false);
+        let font_bold = create_font(w!("Segoe UI Variable Text"), -scale(12, dpi), true);
+        let font_small = create_font(w!("Segoe UI Variable Text"), -scale(10, dpi), true);
 
         // Compute exact per-item widths using GDI text measurement so text never overlaps
         let mut labels: Vec<String> = Vec::with_capacity(st.items.len());
@@ -821,6 +1147,45 @@ mod win32_impl {
             labels.push(label);
             cursor_x += iw + gap;
         }
+
+        let sep_x = if !st.items.is_empty() && !extra_chips.is_empty() {
+            let sx = cursor_x + sep_gap / 2;
+            cursor_x += sep_gap + sep_w + sep_gap;
+            Some(sx)
+        } else {
+            None
+        };
+
+        struct ExtraChipLayout {
+            x0: i32,
+            x1: i32,
+            label_w: i32,
+        }
+        let mut extra_layouts: Vec<ExtraChipLayout> = Vec::with_capacity(extra_chips.len());
+        let mic_glyph_w = scale(12, dpi);
+        for chip in &extra_chips {
+            let (cw, label_w) = match chip {
+                StripChip::MicMuted => {
+                    let tw = measure_text_width(font_bold, "MIC");
+                    (
+                        chip_pad_x + mic_glyph_w + chip_inner_gap + tw + chip_pad_x,
+                        tw,
+                    )
+                }
+                StripChip::Metric { label, value, .. } => {
+                    let lw = measure_text_width(font_small, label);
+                    let vw = measure_text_width(font_bold, value);
+                    (chip_pad_x + lw + chip_inner_gap + vw + chip_pad_x, lw)
+                }
+            };
+            extra_layouts.push(ExtraChipLayout {
+                x0: cursor_x,
+                x1: cursor_x + cw,
+                label_w,
+            });
+            cursor_x += cw + gap;
+        }
+
         let strip_w = (cursor_x - gap + outer_pad).max(scale(56, dpi));
         let strip_h = item_h;
 
@@ -1020,6 +1385,135 @@ mod win32_impl {
                         );
                     }
 
+                    if let Some(sx) = sep_x {
+                        let sep_pad_y = scale(7, dpi);
+                        let (sr, sg, sb, sa) = if st.light_theme {
+                            (0u8, 0u8, 0u8, 42u8)
+                        } else {
+                            (255u8, 255u8, 255u8, 42u8)
+                        };
+                        for py in sep_pad_y..(strip_h - sep_pad_y) {
+                            for px in sx..(sx + sep_w) {
+                                blend_px(pixels, strip_w, strip_h, px, py, sr, sg, sb, sa);
+                            }
+                        }
+                    }
+
+                    let muted_label_rgb = if st.light_theme {
+                        (96u8, 102u8, 114u8)
+                    } else {
+                        (164u8, 170u8, 184u8)
+                    };
+                    let chip_pill_y = scale(4, dpi);
+                    let chip_pill_r = ((strip_h - chip_pill_y * 2) / 2).max(2);
+
+                    for (chip, lo) in extra_chips.iter().zip(extra_layouts.iter()) {
+                        match chip {
+                            StripChip::MicMuted => {
+                                fill_round_rect_argb(
+                                    pixels,
+                                    strip_w,
+                                    strip_h,
+                                    lo.x0,
+                                    chip_pill_y,
+                                    lo.x1,
+                                    strip_h - chip_pill_y,
+                                    chip_pill_r,
+                                    255,
+                                    59,
+                                    92,
+                                    226,
+                                );
+                                let gcx = lo.x0 + chip_pad_x + mic_glyph_w / 2;
+                                let gcy = strip_h / 2;
+                                draw_mic_off_glyph_argb(
+                                    pixels, strip_w, strip_h, gcx, gcy, dpi, 255, 255, 255,
+                                );
+                                let tx0 = lo.x0 + chip_pad_x + mic_glyph_w + chip_inner_gap;
+                                draw_text_argb(
+                                    pixels,
+                                    strip_w,
+                                    strip_h,
+                                    "MIC",
+                                    font_bold,
+                                    tx0,
+                                    0,
+                                    lo.x1 - chip_pad_x + scale(2, dpi),
+                                    strip_h,
+                                    255,
+                                    255,
+                                    255,
+                                );
+                            }
+                            StripChip::Metric {
+                                label,
+                                value,
+                                value_rgb: (vr, vg, vb),
+                            } => {
+                                let lx0 = lo.x0 + chip_pad_x;
+                                let vx0 = lx0 + lo.label_w + chip_inner_gap;
+                                if is_transparent {
+                                    draw_text_argb(
+                                        pixels,
+                                        strip_w,
+                                        strip_h,
+                                        label,
+                                        font_small,
+                                        lx0 + 1,
+                                        1,
+                                        vx0 + 1,
+                                        strip_h + 1,
+                                        0,
+                                        0,
+                                        0,
+                                    );
+                                    draw_text_argb(
+                                        pixels,
+                                        strip_w,
+                                        strip_h,
+                                        value,
+                                        font_bold,
+                                        vx0 + 1,
+                                        1,
+                                        lo.x1 - chip_pad_x + scale(3, dpi),
+                                        strip_h + 1,
+                                        0,
+                                        0,
+                                        0,
+                                    );
+                                }
+                                draw_text_argb(
+                                    pixels,
+                                    strip_w,
+                                    strip_h,
+                                    label,
+                                    font_small,
+                                    lx0,
+                                    0,
+                                    vx0,
+                                    strip_h,
+                                    muted_label_rgb.0,
+                                    muted_label_rgb.1,
+                                    muted_label_rgb.2,
+                                );
+                                draw_text_argb(
+                                    pixels,
+                                    strip_w,
+                                    strip_h,
+                                    value,
+                                    font_bold,
+                                    vx0,
+                                    0,
+                                    lo.x1 - chip_pad_x + scale(2, dpi),
+                                    strip_h,
+                                    *vr,
+                                    *vg,
+                                    *vb,
+                                );
+                            }
+                        }
+                    }
+
                     let pt_dst = POINT { x, y };
                     let sz = SIZE {
                         cx: strip_w,
@@ -1051,6 +1545,8 @@ mod win32_impl {
             let _ = DeleteDC(mem_dc);
             let _ = ReleaseDC(HWND::default(), screen_dc);
             let _ = DeleteObject(font);
+            let _ = DeleteObject(font_bold);
+            let _ = DeleteObject(font_small);
         }
 
         st.last_bounds = (x, y, strip_w, strip_h);
@@ -1464,7 +1960,19 @@ mod win32_impl {
             WM_APP_SYNC => {
                 STATE.with(|cell| {
                     if let Some(st) = cell.borrow_mut().as_mut() {
-                        let (enabled, lang, bg, theme, saved_pos, items) = {
+                        let (
+                            enabled,
+                            lang,
+                            bg,
+                            theme,
+                            saved_pos,
+                            items,
+                            telemetry,
+                            mic_muted,
+                            show_cpu_ram,
+                            show_gpu_temp,
+                            show_mic_mute,
+                        ) = {
                             let guard = st.snapshot.lock().unwrap_or_else(|e| e.into_inner());
                             (
                                 guard.enabled,
@@ -1473,6 +1981,11 @@ mod win32_impl {
                                 guard.theme,
                                 guard.saved_pos,
                                 guard.items.clone(),
+                                guard.telemetry.clone(),
+                                guard.mic_muted,
+                                guard.show_cpu_ram,
+                                guard.show_gpu_temp,
+                                guard.show_mic_mute,
                             )
                         };
                         st.enabled = enabled;
@@ -1483,6 +1996,11 @@ mod win32_impl {
                             st.user_pos_override = saved_pos;
                         }
                         st.items = items;
+                        st.telemetry = telemetry;
+                        st.mic_muted = mic_muted;
+                        st.show_cpu_ram = show_cpu_ram;
+                        st.show_gpu_temp = show_gpu_temp;
+                        st.show_mic_mute = show_mic_mute;
                         render_strip(st);
                     }
                 });
@@ -1785,6 +2303,11 @@ mod win32_impl {
                     card_hwnd,
                     items: Vec::new(),
                     item_rects: Vec::new(),
+                    telemetry: SystemTelemetry::default(),
+                    mic_muted: false,
+                    show_cpu_ram: false,
+                    show_gpu_temp: false,
+                    show_mic_mute: true,
                     enabled: false,
                     lang: Language::Uk,
                     bg: StripBackground::Dark,
@@ -1824,6 +2347,538 @@ mod win32_impl {
             }
         }
     }
+
+    const DEFAULT_TELEM_X: i32 = 18;
+    const DEFAULT_TELEM_Y: i32 = 18;
+    const TIMER_TELEM_ZORDER_ID: usize = 3;
+
+    struct TelemetryState {
+        snapshot: Arc<Mutex<TelemetryOverlaySnapshot>>,
+        on_pos_changed: PosChangedCallback,
+        hwnd: HWND,
+        enabled: bool,
+        show_cpu_ram: bool,
+        show_gpu_temp: bool,
+        telemetry: SystemTelemetry,
+        bg: StripBackground,
+        theme: Theme,
+        dpi: u32,
+        light_theme: bool,
+        visible: bool,
+        last_bounds: (i32, i32, i32, i32),
+        user_pos_override: Option<(i32, i32)>,
+        dragging: bool,
+        drag_moved: bool,
+        drag_start_cursor: (i32, i32),
+        drag_start_win: (i32, i32),
+    }
+
+    thread_local! {
+        static TELEM_STATE: RefCell<Option<TelemetryState>> = const { RefCell::new(None) };
+    }
+
+    fn render_telemetry_overlay(st: &mut TelemetryState) {
+        let sys_light = is_taskbar_light_theme();
+        st.light_theme = match st.bg {
+            StripBackground::Light => true,
+            StripBackground::Dark | StripBackground::Accent | StripBackground::Transparent => false,
+            StripBackground::Auto => sys_light,
+        };
+        let chips = build_extra_chips(
+            &st.telemetry,
+            false,
+            st.show_cpu_ram,
+            st.show_gpu_temp,
+            false,
+            st.light_theme,
+        );
+        if !st.enabled || chips.is_empty() {
+            if st.visible {
+                // SAFETY: Valid overlay HWND owned by this thread.
+                unsafe {
+                    let _ = ShowWindow(st.hwnd, SW_HIDE);
+                }
+                st.visible = false;
+            }
+            return;
+        }
+
+        // SAFETY: `st.hwnd` is a valid HWND owned by this thread; fallback to 96 DPI.
+        let dpi = unsafe { GetDpiForWindow(st.hwnd) };
+        let dpi = if dpi == 0 { st.dpi.max(96) } else { dpi };
+        st.dpi = dpi;
+
+        // SAFETY: Standard Win32 screen dimension queries.
+        let (scr_w, scr_h) = unsafe {
+            (
+                GetSystemMetrics(SM_CXSCREEN).max(640),
+                GetSystemMetrics(SM_CYSCREEN).max(480),
+            )
+        };
+
+        let is_transparent = st.bg == StripBackground::Transparent;
+        let draw_capsule = !is_transparent;
+
+        let outer_pad = if draw_capsule {
+            scale(8, dpi)
+        } else {
+            scale(4, dpi)
+        };
+        let chip_pad_x = scale(7, dpi);
+        let chip_inner_gap = scale(4, dpi);
+        let gap = scale(6, dpi);
+        let strip_h = scale(30, dpi);
+
+        let font_bold = create_font(w!("Segoe UI Variable Text"), -scale(12, dpi), true);
+        let font_small = create_font(w!("Segoe UI Variable Text"), -scale(10, dpi), true);
+
+        struct ChipLayout {
+            x0: i32,
+            x1: i32,
+            label_w: i32,
+        }
+        let mut layouts: Vec<ChipLayout> = Vec::with_capacity(chips.len());
+        let mut cursor_x = outer_pad;
+        for chip in &chips {
+            if let StripChip::Metric { label, value, .. } = chip {
+                let lw = measure_text_width(font_small, label);
+                let vw = measure_text_width(font_bold, value);
+                let cw = chip_pad_x + lw + chip_inner_gap + vw + chip_pad_x;
+                layouts.push(ChipLayout {
+                    x0: cursor_x,
+                    x1: cursor_x + cw,
+                    label_w: lw,
+                });
+                cursor_x += cw + gap;
+            }
+        }
+
+        let strip_w = (cursor_x - gap + outer_pad).max(scale(64, dpi));
+        let (raw_x, raw_y) = st
+            .user_pos_override
+            .unwrap_or((DEFAULT_TELEM_X, DEFAULT_TELEM_Y));
+        let max_x = (scr_w - strip_w - scale(4, dpi)).max(scale(4, dpi));
+        let max_y = (scr_h - strip_h - scale(4, dpi)).max(scale(4, dpi));
+        let x = raw_x.clamp(scale(4, dpi), max_x);
+        let y = raw_y.clamp(scale(4, dpi), max_y);
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: strip_w,
+                biHeight: -strip_h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let muted_label_rgb = if st.light_theme {
+            (96u8, 102u8, 114u8)
+        } else {
+            (164u8, 170u8, 184u8)
+        };
+
+        // SAFETY: Creating offscreen 32bpp DIB, rendering ARGB pixels, and calling `UpdateLayeredWindow`.
+        unsafe {
+            let screen_dc = GetDC(HWND::default());
+            let mem_dc = CreateCompatibleDC(screen_dc);
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            if let Ok(bmp) = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+                if !bmp.is_invalid() && !bits.is_null() {
+                    let old_bmp = SelectObject(mem_dc, bmp);
+                    let pixels = std::slice::from_raw_parts_mut(
+                        bits as *mut u8,
+                        (strip_w * strip_h * 4) as usize,
+                    );
+                    pixels.fill(0);
+
+                    if draw_capsule {
+                        let (br, bg_c, bb, ba) = match st.bg {
+                            StripBackground::Light => (242u8, 243u8, 247u8, 232u8),
+                            StripBackground::Accent => match st.theme {
+                                Theme::Fusion => (54u8, 26u8, 12u8, 228u8),
+                                Theme::Cyber => (10u8, 42u8, 52u8, 228u8),
+                                Theme::Crimson => (56u8, 14u8, 24u8, 228u8),
+                                Theme::Violet => (38u8, 20u8, 58u8, 228u8),
+                            },
+                            StripBackground::Auto if sys_light => (242u8, 243u8, 247u8, 232u8),
+                            _ => (24u8, 25u8, 30u8, 224u8),
+                        };
+                        fill_round_rect_argb(
+                            pixels,
+                            strip_w,
+                            strip_h,
+                            0,
+                            0,
+                            strip_w,
+                            strip_h,
+                            strip_h / 2,
+                            br,
+                            bg_c,
+                            bb,
+                            ba,
+                        );
+                    } else {
+                        // Subtle hit-testable alpha so left-click drag always works in transparent mode.
+                        let drag_alpha = if st.dragging { 72u8 } else { 1u8 };
+                        fill_round_rect_argb(
+                            pixels,
+                            strip_w,
+                            strip_h,
+                            0,
+                            0,
+                            strip_w,
+                            strip_h,
+                            strip_h / 2,
+                            20,
+                            20,
+                            24,
+                            drag_alpha,
+                        );
+                    }
+
+                    // Subtle vertical divider between chips
+                    let sep_pad_y = scale(7, dpi);
+                    let (sr, sg, sb, sa) = if st.light_theme {
+                        (0u8, 0u8, 0u8, 38u8)
+                    } else {
+                        (255u8, 255u8, 255u8, 38u8)
+                    };
+                    for (idx, (chip, lo)) in chips.iter().zip(layouts.iter()).enumerate() {
+                        if idx > 0 {
+                            let sx = lo.x0 - gap / 2;
+                            for py in sep_pad_y..(strip_h - sep_pad_y) {
+                                blend_px(pixels, strip_w, strip_h, sx, py, sr, sg, sb, sa);
+                            }
+                        }
+                        if let StripChip::Metric {
+                            label,
+                            value,
+                            value_rgb: (vr, vg, vb),
+                        } = chip
+                        {
+                            let lx0 = lo.x0 + chip_pad_x;
+                            let vx0 = lx0 + lo.label_w + chip_inner_gap;
+                            if is_transparent {
+                                draw_text_argb(
+                                    pixels,
+                                    strip_w,
+                                    strip_h,
+                                    label,
+                                    font_small,
+                                    lx0 + 1,
+                                    1,
+                                    vx0 + 1,
+                                    strip_h + 1,
+                                    0,
+                                    0,
+                                    0,
+                                );
+                                draw_text_argb(
+                                    pixels,
+                                    strip_w,
+                                    strip_h,
+                                    value,
+                                    font_bold,
+                                    vx0 + 1,
+                                    1,
+                                    lo.x1 - chip_pad_x + scale(3, dpi),
+                                    strip_h + 1,
+                                    0,
+                                    0,
+                                    0,
+                                );
+                            }
+                            draw_text_argb(
+                                pixels,
+                                strip_w,
+                                strip_h,
+                                label,
+                                font_small,
+                                lx0,
+                                0,
+                                vx0,
+                                strip_h,
+                                muted_label_rgb.0,
+                                muted_label_rgb.1,
+                                muted_label_rgb.2,
+                            );
+                            draw_text_argb(
+                                pixels,
+                                strip_w,
+                                strip_h,
+                                value,
+                                font_bold,
+                                vx0,
+                                0,
+                                lo.x1 - chip_pad_x + scale(2, dpi),
+                                strip_h,
+                                *vr,
+                                *vg,
+                                *vb,
+                            );
+                        }
+                    }
+
+                    let pt_dst = POINT { x, y };
+                    let sz = SIZE {
+                        cx: strip_w,
+                        cy: strip_h,
+                    };
+                    let pt_src = POINT { x: 0, y: 0 };
+                    let blend = BLENDFUNCTION {
+                        BlendOp: AC_SRC_OVER as u8,
+                        BlendFlags: 0,
+                        SourceConstantAlpha: 255,
+                        AlphaFormat: AC_SRC_ALPHA as u8,
+                    };
+                    let _ = UpdateLayeredWindow(
+                        st.hwnd,
+                        screen_dc,
+                        Some(&pt_dst),
+                        Some(&sz),
+                        mem_dc,
+                        Some(&pt_src),
+                        COLORREF(0),
+                        Some(&blend),
+                        ULW_ALPHA,
+                    );
+
+                    SelectObject(mem_dc, old_bmp);
+                    let _ = DeleteObject(bmp);
+                }
+            }
+            let _ = DeleteDC(mem_dc);
+            let _ = ReleaseDC(HWND::default(), screen_dc);
+            let _ = DeleteObject(font_bold);
+            let _ = DeleteObject(font_small);
+        }
+
+        st.last_bounds = (x, y, strip_w, strip_h);
+        let flags = if st.visible {
+            SWP_NOACTIVATE
+        } else {
+            st.visible = true;
+            SWP_NOACTIVATE | SWP_SHOWWINDOW
+        };
+        // SAFETY: Reposition/show topmost non-activating telemetry overlay window.
+        unsafe {
+            let _ = SetWindowPos(st.hwnd, HWND_TOPMOST, x, y, strip_w, strip_h, flags);
+        }
+    }
+
+    unsafe extern "system" fn telemetry_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_APP_SYNC => {
+                TELEM_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        let (enabled, show_cpu_ram, show_gpu_temp, telemetry, bg, theme, saved_pos) = {
+                            let g = st.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+                            (
+                                g.enabled,
+                                g.show_cpu_ram,
+                                g.show_gpu_temp,
+                                g.telemetry.clone(),
+                                g.bg,
+                                g.theme,
+                                g.saved_pos,
+                            )
+                        };
+                        st.enabled = enabled;
+                        st.show_cpu_ram = show_cpu_ram;
+                        st.show_gpu_temp = show_gpu_temp;
+                        st.telemetry = telemetry;
+                        st.bg = bg;
+                        st.theme = theme;
+                        if !st.dragging {
+                            st.user_pos_override = saved_pos;
+                        }
+                        render_telemetry_overlay(st);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_APP_QUIT => {
+                // SAFETY: Destroying thread-owned overlay window on shutdown.
+                unsafe {
+                    let _ = KillTimer(hwnd, TIMER_TELEM_ZORDER_ID);
+                    let _ = DestroyWindow(hwnd);
+                }
+                LRESULT(0)
+            }
+            WM_TIMER if wparam.0 == TIMER_TELEM_ZORDER_ID => {
+                TELEM_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        if st.visible {
+                            let (x, y, w, h) = st.last_bounds;
+                            // SAFETY: Keeps topmost z-order over borderless windows without activating.
+                            unsafe {
+                                let _ =
+                                    SetWindowPos(st.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
+                            }
+                        }
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_LBUTTONDOWN => {
+                TELEM_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        let mut pt = POINT::default();
+                        // SAFETY: Captures mouse pointer for smooth X/Y drag-to-move.
+                        unsafe {
+                            let _ = GetCursorPos(&mut pt);
+                            SetCapture(hwnd);
+                        }
+                        st.dragging = true;
+                        st.drag_moved = false;
+                        st.drag_start_cursor = (pt.x, pt.y);
+                        st.drag_start_win = (st.last_bounds.0, st.last_bounds.1);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_MOUSEMOVE => {
+                TELEM_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        if st.dragging {
+                            let mut pt = POINT::default();
+                            // SAFETY: Query cursor coordinates while holding capture during drag.
+                            if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+                                let dx = pt.x - st.drag_start_cursor.0;
+                                let dy = pt.y - st.drag_start_cursor.1;
+                                if dx.abs() >= 3 || dy.abs() >= 3 {
+                                    st.drag_moved = true;
+                                }
+                                if st.drag_moved {
+                                    st.user_pos_override =
+                                        Some((st.drag_start_win.0 + dx, st.drag_start_win.1 + dy));
+                                    render_telemetry_overlay(st);
+                                }
+                            }
+                        }
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                TELEM_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        if st.dragging {
+                            // SAFETY: Releases capture acquired in `WM_LBUTTONDOWN`.
+                            unsafe {
+                                let _ = ReleaseCapture();
+                            }
+                            let was_drag = st.drag_moved;
+                            st.dragging = false;
+                            st.drag_moved = false;
+                            if was_drag {
+                                let final_pos = (st.last_bounds.0, st.last_bounds.1);
+                                st.user_pos_override = Some(final_pos);
+                                (st.on_pos_changed)(Some(final_pos));
+                            }
+                            render_telemetry_overlay(st);
+                        }
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                // SAFETY: Signals this thread's message loop to exit cleanly.
+                unsafe { PostQuitMessage(0) };
+                LRESULT(0)
+            }
+            // SAFETY: Default window procedure for unhandled messages.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    pub fn run_telemetry_overlay_loop(
+        snapshot: Arc<Mutex<TelemetryOverlaySnapshot>>,
+        hwnd_out: Arc<AtomicIsize>,
+        on_pos_changed: PosChangedCallback,
+    ) {
+        // SAFETY: Registers private class and creates a layered topmost tool window on
+        // this dedicated Win32 GUI thread.
+        unsafe {
+            let hinst = GetModuleHandleW(PCWSTR::null()).unwrap_or_default();
+            let class_name = w!("DeviceHUB_TelemetryOverlay_v1");
+
+            let wc = WNDCLASSW {
+                style: CS_HREDRAW | CS_VREDRAW,
+                lpfnWndProc: Some(telemetry_wnd_proc),
+                hInstance: hinst.into(),
+                lpszClassName: class_name,
+                ..Default::default()
+            };
+            RegisterClassW(&wc);
+
+            let Ok(hwnd) = CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+                class_name,
+                w!("DeviceHUB Telemetry Overlay"),
+                WS_POPUP,
+                DEFAULT_TELEM_X,
+                DEFAULT_TELEM_Y,
+                1,
+                1,
+                HWND::default(),
+                None,
+                hinst,
+                None,
+            ) else {
+                log::warn!("Failed to create telemetry overlay window");
+                return;
+            };
+
+            hwnd_out.store(hwnd.0 as isize, Ordering::Release);
+
+            TELEM_STATE.with(|cell| {
+                *cell.borrow_mut() = Some(TelemetryState {
+                    snapshot,
+                    on_pos_changed,
+                    hwnd,
+                    enabled: false,
+                    show_cpu_ram: false,
+                    show_gpu_temp: false,
+                    telemetry: SystemTelemetry::default(),
+                    bg: StripBackground::Dark,
+                    theme: Theme::Fusion,
+                    dpi: 96,
+                    light_theme: false,
+                    visible: false,
+                    last_bounds: (DEFAULT_TELEM_X, DEFAULT_TELEM_Y, 1, 1),
+                    user_pos_override: None,
+                    dragging: false,
+                    drag_moved: false,
+                    drag_start_cursor: (0, 0),
+                    drag_start_win: (DEFAULT_TELEM_X, DEFAULT_TELEM_Y),
+                });
+            });
+
+            let _ = SetTimer(hwnd, TIMER_TELEM_ZORDER_ID, 2000, None);
+            let _ = PostMessageW(hwnd, WM_APP_SYNC, WPARAM(0), LPARAM(0));
+
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+
+            hwnd_out.store(0, Ordering::Release);
+            TELEM_STATE.with(|cell| {
+                *cell.borrow_mut() = None;
+            });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1839,5 +2894,49 @@ mod tests {
         );
         assert_eq!(format_eta(Language::Ru, 90, true), "Заряжается · ~1 ч 30 м");
         assert_eq!(format_eta(Language::En, 26 * 60, false), "~1d 2h left");
+    }
+
+    #[test]
+    fn extra_chips_respect_flags_and_gpu_temp_colors() {
+        let telem = SystemTelemetry {
+            cpu_percent: Some(24),
+            ram_percent: Some(58),
+            ram_used_gb_tenths: Some(92),
+            ram_total_gb_tenths: Some(160),
+            gpu_temp_c: Some(74),
+        };
+
+        assert!(build_extra_chips(&telem, false, false, false, true, false).is_empty());
+
+        let mic_only = build_extra_chips(&telem, true, false, false, true, false);
+        assert_eq!(mic_only, vec![StripChip::MicMuted]);
+
+        let all = build_extra_chips(&telem, true, true, true, true, false);
+        assert_eq!(
+            all,
+            vec![
+                StripChip::MicMuted,
+                StripChip::Metric {
+                    label: "CPU",
+                    value: "24%".into(),
+                    value_rgb: (245, 245, 245),
+                },
+                StripChip::Metric {
+                    label: "RAM",
+                    value: "58%".into(),
+                    value_rgb: (245, 245, 245),
+                },
+                StripChip::Metric {
+                    label: "GPU",
+                    value: "74°".into(),
+                    value_rgb: (255, 165, 36),
+                },
+            ]
+        );
+
+        assert_eq!(gpu_temp_rgb(69, false), (52, 211, 120));
+        assert_eq!(gpu_temp_rgb(70, false), (255, 165, 36));
+        assert_eq!(gpu_temp_rgb(82, false), (255, 165, 36));
+        assert_eq!(gpu_temp_rgb(83, false), (255, 68, 68));
     }
 }

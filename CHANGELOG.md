@@ -5,6 +5,37 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-28
+
+### Added
+- **Per-Game Auto-Profiles** (`src-tauri/src/game_profiles.rs`):
+  - Event-driven `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` foreground watcher (0% idle CPU, zero polling) with a picker for currently running visible apps.
+  - Automatically switches keyboard RGB profile (`P1`/`P2`/`P3`), external monitor brightness (DDC/CI), Windows Power Plan, default audio output, and Xbox 360 / DualShock 4 gamepad emulation when a matching game gains focus, and restores your desktop settings on exit.
+- **Per-App Audio Mixer, Quick Output Switch & Global Mic Mute** (`src-tauri/src/backends/audio.rs`):
+  - Native WASAPI `IAudioSessionManager2` per-application volume sliders and mute controls (replaces EarTrumpet).
+  - 1-click and global hotkey (`Ctrl+Alt+A`) default audio output switcher (`Headphones ⇄ Speakers`) via Windows `IPolicyConfig` COM (replaces SoundSwitch).
+  - Global Mic Mute hotkey (`Ctrl+Alt+M`) with a live red **`MIC OFF`** badge in the taskbar and in-game overlay.
+- **External Monitor Brightness & Contrast via DDC/CI** (`src-tauri/src/backends/monitor.rs`):
+  - Native `dxva2.dll` DDC/CI control for brightness (`VCP 0x10`) and contrast (`VCP 0x12`) across connected monitors (replaces Twinkle Tray / Monitorian with zero extra crates).
+- **Raw Input Hardware Tester** (`src-tauri/src/backends/input_tester.rs`):
+  - Win32 `WM_INPUT` mouse polling rate tester up to **8000 Hz** (live / peak / avg) and **double-click (<80 ms) detector** with actionable Debounce guidance (0% CPU when closed; zero keyboard hooks, anti-cheat safe).
+  - Interactive ANSI **Keyboard NKRO & Switch Chatter (<35 ms) Tester**.
+- **Independent Draggable Temperature & Telemetry Overlay** (`src-tauri/src/backends/telemetry.rs`, `src-tauri/src/taskbar_widget.rs`):
+  - Standalone Win32 layered overlay for opt-in **NVIDIA GPU Temperature (°C)** (dynamic `nvml.dll`, zero kernel drivers) and **CPU / RAM %** (`GetSystemTimes` / `GlobalMemoryStatusEx`).
+  - Runs independently from the Battery Strip with its own X/Y draggable position (e.g. top-left corner in borderless games) and 5 background themes (including Transparent).
+- **Screen Sync / Ambilight RGB** (`src-tauri/src/backends/screen_sync.rs`):
+  - 16×9 GDI downscaled screen color sampler (~15 FPS, <0.3% CPU, sleeps completely when inactive) with exponential smoothing and saturation boost.
+- **Honest Game Mode & ASUS Battery Charge Limit** (`src-tauri/src/backends/game_mode.rs`, `src-tauri/src/backends/asus_tuf.rs`):
+  - Native `powrprof.dll` Power Plan switcher (`Balanced`, `High Performance`, `Power Saver`, `Ultimate`) and 1-click **Sticky Keys / Filter Keys** popup killer (`SystemParametersInfoW`).
+  - ASUS laptop **Battery Charge Limit (`60% / 80% / 100%`)** via `\\.\ATKACPI` (`DEVS 0x00120057`), replacing MyASUS charge-limit bloat.
+- **Live Configurable Global Hotkeys & Config Backup / Restore**:
+  - Rebind or disable all 6 global hotkeys live in Settings without restarting (`update_hotkey_bindings`, `reset_hotkey_bindings`).
+  - 1-click JSON config export and import (`export_config_json`, `import_config_json`).
+- **25 new Tauri IPC commands** (**73 total**): per-app audio & mic mute (7), DDC/CI monitor control (3), input tester (3), ASUS charge limit (1), Game Mode (3), per-game auto-profiles (4), and configurable hotkeys / config backup (4).
+
+### Changed
+- **Quality & Metrics**: **217 Rust unit tests** (`215` lib + `2` bin), **0** Clippy warnings (`-D warnings -W clippy::undocumented_unsafe_blocks`), **73** Tauri IPC commands, zero new external crates added, ~**4.5 MB** single portable `.exe`.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added
