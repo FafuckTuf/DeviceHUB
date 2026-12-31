@@ -2,7 +2,7 @@
 
 > Полный технический справочник для AI-агентов, coding-харнесов и разработчиков.
 > Точки автоподхвата харнесами: [AGENTS.md](./AGENTS.md) и [CLAUDE.md](./CLAUDE.md) (оба автоматически подключают этот файл).
-> Актуально для **DeviceHUB v1.1.1** (Windows + Full Linux + macOS Stage 1 + аудит OCR, ранее **ASUSlightHub**).
+> Актуально для **DeviceHUB v2.0.0** (Device Control Center & Compact Mode по [`docs/DeviceHUB_UI_UX_REDESIGN_PLAN.md`](./docs/DeviceHUB_UI_UX_REDESIGN_PLAN.md), Windows + Full Linux + macOS Stage 1, ранее **ASUSlightHub**).
 
 ---
 
@@ -11,7 +11,7 @@
 | Параметр | Значение |
 |---|---|
 | Название / crate | `DeviceHUB` (`device-hub`, bin `DeviceHUB`, lib `device_hub_lib`) |
-| Версия | `1.1.1` (единственный источник: `src-tauri/Cargo.toml`) |
+| Версия | `2.0.0` (единственный источник: `src-tauri/Cargo.toml`) |
 | Платформа | **Windows** (полная Win32/COM/ACPI/ViGEmBus), **Linux** (sysfs/PipeWire/PulseAudio/ddcutil/`/dev/uinput`/AppImage/deb + `docs/99-devicehub.rules`), **macOS** (Apple Silicon Stage 1 preview: USB HID, OpenRGB, Core/osascript audio, LaunchAgent) |
 | Стек | Rust (`edition = "2021"`, `rust-version = "1.88"`) + Tauri v2 + Vanilla HTML/CSS/JS (без бандлера для десктоп-UI) |
 | Лицензия | `GPL-3.0-only` |
@@ -19,11 +19,11 @@
 | Репозиторий | `https://github.com/FafuckTuf/DeviceHUB` (OTA-валидатор также принимает legacy `FafuckTuf/ASUSlightHub`) |
 | Артефакт | Один портативный `src-tauri/target/release/DeviceHUB.exe` — ~**4.5 MB** |
 | Release profile | `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` |
-| IPC-команды | **73** `#[tauri::command]` эндпоинта |
-| Покрытие тестами | **249** Rust unit-тестов (`cargo test --locked`: **247** lib + **2** bin в `src/main.rs`), 0 failures |
+| IPC-команды | **73** `#[tauri::command]` эндпоинта (без breaking-изменений в v2.0.0) |
+| Покрытие тестами | **249** Rust unit-тестов (`cargo test --locked`: **247** lib + **2** bin в `src/main.rs`), 0 failures; **14/14** автопроверок симуляции `T01–T14` для UI |
 | Static analysis | 0 предупреждений Clippy под `-D warnings -W clippy::undocumented_unsafe_blocks` (Windows, Linux, macOS) |
-| Локализация | 3 языка (`uk`, `ru`, `en`), по **756** ключей в `ui/i18n/{uk,ru,en}.json` (0 diff, 0 Cyrillic в `en.json` и `app.js`, 0 неиспользуемых ключей) |
-| Гигиена UI | **0** `innerHTML` в `ui/app.js`, **0** `var`, **0** `transition: all` в `ui/styles.css` |
+| Локализация | 3 языка (`uk`, `ru`, `en`), по **978** ключей в `ui/i18n/{uk,ru,en}.json` (0 diff, 0 Cyrillic в `en.json`, `state.js` и `app.js`, 0 неиспользуемых ключей) |
+| Гигиена UI | **0** `innerHTML` в `ui/`, **0** `var`, **0** `transition: all` в `ui/styles.css` |
 
 ### Ключевые правила для агентов и харнесов
 - **Не изменять** сырые байты HID/ACPI/OpenRGB/ViGEm-пакетов без реального захвата трафика с устройства и синхронного обновления golden-byte тестов.
@@ -63,7 +63,7 @@
   - `windows: ["main"]`, `permissions: ["core:default"]` (неиспользуемое `global-shortcut:default` удалено — глобальные хоткеи обрабатываются полностью на стороне Rust).
 
 ### Frontend и Landing
-- Десктоп-приложение (`ui/`): чистый **Vanilla JS + HTML5 + CSS3** (`ui/index.html`, `ui/app.js`, `ui/styles.css`), без сборщиков, npm и фреймворков. Проверка синтаксиса JS: `node --check ui/app.js`.
+- Десктоп-приложение (`ui/`): чистый **Vanilla JS + HTML5 + CSS3** (`ui/index.html`, `ui/state.js`, `ui/app.js`, `ui/styles.css`), без сборщиков, npm и фреймворков. Проверка синтаксиса JS: `node --check ui/state.js` и `node --check ui/app.js`.
 - Веб-лендинг (`landing/`): **Vite 6 + React** + plain CSS (`landing/src/`), локализован на EN / UA / RU, деплоится на GitHub Pages через `.github/workflows/deploy-landing.yml`.
 
 ---
@@ -119,10 +119,12 @@
 ### Frontend, Landing, CI/Release и документация
 | Файл | Строк | Назначение |
 |---|---:|---|
-| `ui/index.html` | 2790 | Единая вкладка **Hub & Tools** (`#navHub`) с 6 сегментированными подвкладками (`Devices`, `Monitors`, `Tester`, `Games`, `OpenRGB`, автоскрываемый `Gamepad`), портретный ATX Motherboard SVG (`#mbSvg`, `380×440`) с переключателем `Motherboard | Keyboard` на ASUS TUF, 3D-затенённые SVG-контроллеры, 2D-холсты стиков (`role="img"`), валидный phrasing `<span class="pref-copy">` в `<label class="pref-row">`, локализованные `data-i18n-aria-label`. |
-| `ui/app.js` | 5751 | Состояние UI, i18n-загрузчик с `FALLBACK_I18N` и защитой от stale fetch в `applyLanguage`, единая гидратация `applyLoadedConfigToUI` (вкл. gamepad/mouse/motospeed), сброс `recordingHotkeyAction` и `kbTestState.pressed` при смене вкладок/blur, отмена `brightDebounce`, 0 `innerHTML`, 0 `var`, 0 кириллицы, 6 s polling `get_presence`, 60 Гц тестер геймпада, тихая OTA-проверка через 4 s. |
-| `ui/styles.css` | 3542 | 4 темы (`fusion`, `cyber`, `crimson`, `violet`) с полностью темизированными акцентами (`var(--fusion)` / `color-mix`), корректный каскад `@media (max-width: 1020px)` для геймпада, `.device-strip` с `justify-content: safe center`, `content-visibility: auto`, `tabular-nums`, 0 `transition: all`, `:focus-visible`, `prefers-reduced-motion`. |
-| `ui/i18n/{en,ru,uk}.json` | 758×3 | Словари локализации — ровно **756** ключей в каждом файле, 0 diff между языками, 0 неиспользуемых ключей. |
+| `ui/index.html` | 3210 | Device Control Center (7 постоянных разделов: `Overview`, `Devices`, `RGB Studio`, `Audio`, `Game Profiles`, `Test Lab`, `Settings`), компактный режим (`overview/compact`), `<dialog>` подтверждения (`#modalSyncAll`, `#modalDraftGuard`, `#modalImportPreview`, `#modalConfirmAction`), 654 уникальных ID, skip-link `#ccMainWorkspace`, портретный ATX Motherboard SVG (`#mbSvg`, `380×440`), 3D-затенённые SVG-контроллеры, плюс legacy shell для отката (`__DEVICEHUB_CONTROL_CENTER__`). |
+| `ui/state.js` | 670 | Ядро Device Control Center: типизированные конструкторы `Support` / `Reading` / `EditState` / `RequestState`, `PlatformCapabilities`, `RequestCoordinator` (`connectionGeneration`, блокировки по ресурсам), `RouteCoordinator` (слоистый `Escape` и история `Back`), `evaluateSyncResult`, несохраняемый флаг отката `CONTROL_CENTER_ENABLED` и адаптер `__DEVICEHUB_ADAPTER__`. |
+| `ui/app.js` | 9489 | Контроллер UI: логика Control Center + Compact Mode, safe-write черновики (`#tufApplyBar`, квантование DPI `777 → 750`, изоляция `devices/pointer`, `preferences-updated` с сохранением несохранённых черновиков, отмена `brightDebounce`), i18n-загрузчик с `FALLBACK_I18N` и защитой от stale fetch, **0** `innerHTML`, **0** `var`, **0** кириллицы, 6 s polling `get_presence`, 60 Гц тестер геймпада, тихая OTA-проверка через 4 s. |
+| `ui/styles.css` | 5110 | Матовая графитовая палитра (`#151516 / #19191A / #202022 / #2F2F31`), 4 темы (`fusion`, `cyber`, `crimson`, `violet`) с контрастом `>= 7.64:1` тёмного текста (`#171717`) на акцентах, брейкпоинты до `840×580` и `<640px`, `@media (forced-colors: active)`, `@media (pointer: coarse)`, `prefers-reduced-motion`, `tabular-nums`, **0** `transition: all`. |
+| `ui/i18n/{en,ru,uk}.json` | 980×3 | Словари локализации — ровно **978** ключей в каждом файле, 0 diff между языками, 0 неиспользуемых ключей. |
+| `docs/DeviceHUB_UI_UX_REDESIGN_PLAN.md` | 614 | Полное ТЗ и архитектурный план переработки UI/UX в Device Control Center и компактный режим (Phases B0 → E0/E1 → F1–F5 → Q1 → R1). |
 | `landing/src/*`, `landing/index.html`, `landing/INFO.md` | 2986 + 33 | Веб-лендинг на Vite + React + plain CSS (`src/App.jsx` 933 — `inert` на `#mobile-menu`, строгий regex `safeReleaseUrl`, карточка macOS с бейджем, `src/data.js` 879, `src/styles.css` 1015, `index.html` 148), 7 скриншотов в `landing/public/shots/*.png` и `landing/public/og.png`. |
 | `.github/workflows/ci.yml` | 152 | Мульти-ОС CI (`windows-latest`, `ubuntu-22.04`, `macos-latest`): `permissions: contents: read`, `concurrency`, `timeout-minutes` (25 / 10), SHA-pinned `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `rustsec/audit-check`; `cargo fmt`, `cargo test --locked`, `cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsafe_blocks`, `node --check ui/app.js`. |
 | `.github/workflows/release.yml` | 175 | Мульти-ОС релизы по тегам `v*`: `concurrency`, `timeout-minutes: 30`, SHA-pinned `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `softprops/action-gh-release`; Windows `.exe`, Linux `.AppImage`/`.deb`, macOS `.dmg` (Apple Silicon) + `.sha256` контрольные суммы. |
@@ -245,10 +247,10 @@ pub struct AppState {
 
 ## 8. Локализация (i18n) и конвенции frontend
 
-- 3 словаря `ui/i18n/{en,ru,uk}.json`: ровно по **756** ключей, **0** diff, **0** неиспользуемых ключей.
-- Кириллица: **0** в `ui/i18n/en.json` и `ui/app.js`; ровно **2** строки в `ui/index.html` (`<select id="prefLanguage">`).
-- `FALLBACK_I18N` (English) встроен в `ui/app.js`; `applyLanguage` защищён от stale fetch гонок.
-- Доступность и CSS: валидный phrasing `<span class="pref-copy">` в `<label class="pref-row">`, локализованные `data-i18n-aria-label`, `role="region"` на `#tab-settings`, `role="group"` на `#kbTesterGrid`, `role="img"` на стиках, корректный каскад `@media (max-width: 1020px)`, 4 темы без захардкоженного оранжевого, **0** `transition: all`, `:focus-visible`, `prefers-reduced-motion`.
+- 3 словаря `ui/i18n/{en,ru,uk}.json`: ровно по **978** ключей, **0** diff, **0** неиспользуемых ключей.
+- Кириллица: **0** в `ui/i18n/en.json`, `ui/state.js` и `ui/app.js`; языковые названия в `<select id="prefLanguage">` в `ui/index.html`.
+- `FALLBACK_I18N` (English) встроен в `ui/app.js`; `applyLanguage` защищён от stale fetch гонок и сохраняет несохранённые черновики при `preferences-updated`.
+- Доступность и CSS: `<nav>` + `<main>` + skip-link `#ccMainWorkspace`, `aria-current="page"`, слоистый `Escape`, `Cancel`-фокус в `<dialog>`, `@media (forced-colors: active)`, `@media (prefers-reduced-motion: reduce)`, `@media (pointer: coarse)`, **0** `innerHTML`, **0** `var`, **0** `transition: all`.
 
 ---
 
@@ -262,6 +264,7 @@ cargo clippy --all-targets --locked -- -D warnings -W clippy::undocumented_unsaf
 cargo build --release --locked
 
 # Из корня репозитория:
+node --check ui/state.js
 node --check ui/app.js
 ```
 
@@ -308,6 +311,7 @@ node --check ui/app.js
 ## 10. Матрица аппаратной верификации и открытые задачи
 
 ### Требует ручной проверки на реальном железе (`🔬`)
+- `🔬` Живой стендовый прогон новых сценариев **DeviceHUB v2.0.0** Control Center и Compact Mode в нативных окнах (`WebView2` на Windows, `WebKitGTK` на Linux, `WKWebView` на macOS) + экранные дикторы (`NVDA` / `Orca` / `VoiceOver`), так как автоматика `T01–T14` пройдена в DOM/VM-симуляции (`Node.js`).
 - `🔬` Sleep/Hibernate Resume (переоткрытие `AcpiHandle`, `sync_mouse_battery_led_if_enabled`).
 - `🔬` Toast-уведомления на «чистой» Windows (AUMID `'DeviceHUB'`).
 - `🔬` Живые прогоны Attack Shark `0xA0`, OpenRGB (`v4`/`v5` + split-zone), нативных RGB-драйверов (**84** PID, особенно Logitech HID++ 2.0 `0x11` и multi-device), DDC/CI мониторов, 8000 Hz Raw Input тестера, NVML GPU Temp и автопрофилей игр.

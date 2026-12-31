@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a class="cc-skip-link" href="#ccMainWorkspace" data-i18n="cc_skip_to_content">Skip to main content</a>
   <div class="fusion-shell">
     <!-- TOP BAR -->
     <header class="topbar">
@@ -106,9 +107,217 @@
     </header>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <div id="alertBanner" class="cc-alert-banner hidden" role="alert" aria-live="assertive"></div>
+
+    <!-- CONTROL CENTER SIDEBAR (visible when data-shell="control-center") -->
+    <div id="ccDrawerBackdrop" class="cc-drawer-backdrop hidden" aria-hidden="true"></div>
+    <aside id="ccSidebar" class="cc-sidebar" aria-label="Primary navigation" data-i18n-aria-label="cc_nav_aria">
+      <div class="cc-sidebar-head">
+        <div class="cc-brand">
+          <img id="ccBrandLogoImg" src="logo.png" alt="" width="20" height="20" class="cc-brand-logo" />
+          <span class="cc-brand-name" translate="no">Device<span class="cc-accent-text">HUB</span></span>
+        </div>
+        <button type="button" class="cc-icon-btn cc-rail-toggle" id="btnToggleSidebarRail" aria-expanded="false" aria-label="Expand navigation labels" data-i18n-aria-label="cc_nav_expand_aria" title="Toggle labels" data-i18n-title="cc_nav_expand_aria">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 3l5 5-5 5" />
+          </svg>
+        </button>
+        <button type="button" class="cc-icon-btn cc-drawer-close" id="btnCloseNavDrawer" aria-label="Close navigation menu" data-i18n-aria-label="cc_nav_close_aria">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="cc-nav-list" id="ccNavList" aria-label="Sections" data-i18n-aria-label="cc_nav_aria">
+        <button type="button" class="cc-nav-item active" id="ccNavOverview" data-section="overview" data-route="overview" aria-current="page">
+          <span class="cc-nav-marker" aria-hidden="true"></span>
+          <svg class="cc-nav-ico" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="2" width="5" height="5" rx="1" />
+            <rect x="9" y="2" width="5" height="5" rx="1" />
+            <rect x="2" y="9" width="5" height="5" rx="1" />
+            <rect x="9" y="9" width="5" height="5" rx="1" />
+          </svg>
+          <span class="cc-nav-label" data-i18n="cc_nav_overview">Overview</span>
+        </button>
+
+        <button type="button" class="cc-nav-item" id="ccNavDevices" data-section="devices" data-route="devices">
+          <span class="cc-nav-marker" aria-hidden="true"></span>
+          <svg class="cc-nav-ico" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.5" y="3" width="11" height="7" rx="1.2" />
+            <path d="M5.5 13h5M8 10v3" />
+          </svg>
+          <span class="cc-nav-label" data-i18n="cc_nav_devices">Devices</span>
+        </button>
+
+        <button type="button" class="cc-nav-item" id="ccNavRgb" data-section="rgb" data-route="rgb/tuf">
+          <span class="cc-nav-marker" aria-hidden="true"></span>
+          <svg class="cc-nav-ico" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.5" />
+            <circle cx="8" cy="8" r="2" />
+          </svg>
+          <span class="cc-nav-label" data-i18n="cc_nav_rgb">RGB Studio</span>
+        </button>
+
+        <button type="button" class="cc-nav-item" id="ccNavAudio" data-section="audio" data-route="audio/outputs">
+          <span class="cc-nav-marker" aria-hidden="true"></span>
+          <svg class="cc-nav-ico" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 9.5V8a5 5 0 0 1 10 0v1.5" />
+            <rect x="2" y="8.5" width="2.5" height="4.5" rx="1" />
+            <rect x="11.5" y="8.5" width="2.5" height="4.5" rx="1" />
+          </svg>
+          <span class="cc-nav-label" data-i18n="cc_nav_audio">Audio</span>
+        </button>
+
+        <button type="button" class="cc-nav-item" id="ccNavProfiles" data-section="profiles" data-route="profiles">
+          <span class="cc-nav-marker" aria-hidden="true"></span>
+          <svg class="cc-nav-ico" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 4.5h10M3 8h6M3 11.5h10" />
+            <circle cx="12" cy="8" r="1.5" />
+          </svg>
+          <span class="cc-nav-label" data-i18n="cc_nav_profiles">Game Profiles</span>
+        </button>
+
+        <button type="button" class="cc-nav-item" id="ccNavLab" data-section="lab" data-route="lab/mouse">
+          <span class="cc-nav-marker" aria-hidden="true"></span>
+          <svg class="cc-nav-ico" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 8h2.5l2-4.5 3 9 2-4.5H14" />
+          </svg>
+          <span class="cc-nav-label" data-i18n="cc_nav_lab">Test Lab</span>
+        </button>
+
+        <div class="cc-nav-spacer" aria-hidden="true"></div>
+
+        <button type="button" class="cc-nav-item cc-nav-settings" id="ccNavSettings" data-section="settings" data-route="settings/general">
+          <span class="cc-nav-marker" aria-hidden="true"></span>
+          <svg class="cc-nav-ico" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="2.2" />
+            <path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" />
+          </svg>
+          <span class="cc-nav-label" data-i18n="cc_nav_settings">Settings</span>
+          <span class="cc-nav-update-dot hidden" id="ccSettingsUpdateDot" aria-hidden="true"></span>
+        </button>
+      </nav>
+    </aside>
 
     <!-- MAIN WORKSPACE -->
-    <main class="workspace">
+    <main class="workspace" id="ccMainWorkspace" tabindex="-1">
+      <!-- CONTEXTUAL SECTION SUB-NAV BAR (hidden on Overview & legacy mode) -->
+      <div class="cc-section-header hidden" id="ccSectionHeader">
+        <div class="cc-section-top">
+          <div class="cc-section-title-group">
+            <button type="button" class="cc-btn cc-btn-ghost cc-mobile-nav-btn" id="btnOpenNavDrawerSection" aria-label="Open navigation menu" data-i18n-aria-label="cc_nav_open_aria">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+              </svg>
+            </button>
+            <button type="button" class="cc-btn cc-btn-ghost hidden" id="btnCcBack" data-i18n="cc_back_btn">← Back</button>
+            <h1 class="cc-section-title" id="ccSectionTitle">Devices</h1>
+          </div>
+        </div>
+        <div class="cc-subnav" id="ccSubNav" role="navigation" aria-label="Section views" data-i18n-aria-label="cc_subnav_aria"></div>
+      </div>
+
+      <!-- TAB 0: CONTROL CENTER OVERVIEW (FULL & COMPACT) -->
+      <section class="tab-panel" id="tab-overview" role="region" aria-labelledby="ovPageTitle">
+        <div class="ov-header">
+          <div class="ov-header-left">
+            <button type="button" class="cc-btn cc-btn-ghost cc-mobile-nav-btn" id="btnOpenNavDrawer" aria-label="Open navigation menu" data-i18n-aria-label="cc_nav_open_aria">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+              </svg>
+            </button>
+            <h1 class="cc-page-title" id="ovPageTitle" data-i18n="cc_nav_overview">Overview</h1>
+          </div>
+          <div class="ov-header-actions">
+            <button type="button" class="cc-btn cc-btn-outline" id="btnToggleCompact" aria-pressed="false" data-i18n="ov_compact_btn">Compact</button>
+          </div>
+        </div>
+
+        <div class="ov-status-row" id="ovStatusRow" role="group" aria-label="Connected status summary" data-i18n-aria-label="ov_status_row_aria">
+          <button type="button" class="ov-status-chip" id="ovStatMouse" data-route="devices/mouse">
+            <span class="ov-status-dot" id="ovStatMouseDot" aria-hidden="true"></span>
+            <span class="ov-status-text num-readout" id="ovStatMouseText">Mouse</span>
+          </button>
+          <button type="button" class="ov-status-chip" id="ovStatKeyboard" data-route="rgb/tuf">
+            <span class="ov-status-dot" id="ovStatKeyboardDot" aria-hidden="true"></span>
+            <span class="ov-status-text" id="ovStatKeyboardText">Keyboard</span>
+          </button>
+          <button type="button" class="ov-status-chip" id="ovStatHeadset" data-route="audio/headset">
+            <span class="ov-status-dot" id="ovStatHeadsetDot" aria-hidden="true"></span>
+            <span class="ov-status-text num-readout" id="ovStatHeadsetText">Headset</span>
+          </button>
+          <button type="button" class="ov-status-chip" id="ovStatMic" data-route="audio/inputs">
+            <span class="ov-status-dot" id="ovStatMicDot" aria-hidden="true"></span>
+            <span class="ov-status-text" id="ovStatMicText">Mic on</span>
+          </button>
+        </div>
+
+        <div class="ov-grid" id="ovGrid">
+          <div class="ov-col ov-devices-col" id="ovDevicesCol">
+            <div class="ov-col-head">
+              <h2 class="cc-col-title" data-i18n="ov_devices_heading">Devices</h2>
+              <button type="button" class="cc-link-btn" id="btnOvAllDevices" data-i18n="ov_all_devices">All →</button>
+            </div>
+            <div class="cc-inline-notice hidden" id="ovDevicesError" role="alert">
+              <span id="ovDevicesErrorText"></span>
+              <button type="button" class="cc-btn cc-btn-outline cc-btn-sm" id="btnOvRetryDevices" data-i18n="cc_check_again">Check again</button>
+            </div>
+            <div class="ov-devices-list" id="ovDevicesList"></div>
+            <div class="ov-empty-state hidden" id="ovDevicesEmpty">
+              <strong data-i18n="ov_empty_title">No supported devices found</strong>
+              <p class="cc-meta-text" data-i18n="ov_empty_desc">Connect a supported peripheral or use system audio and pointer controls. Click Refresh to scan again.</p>
+              <button type="button" class="cc-btn cc-btn-outline" id="btnOvRefreshEmpty" data-i18n="ov_refresh_plain">Refresh</button>
+            </div>
+          </div>
+
+          <div class="ov-col ov-actions-col" id="ovActionsCol">
+            <div class="ov-col-head">
+              <h2 class="cc-col-title" data-i18n="ov_quick_actions_heading">Quick Actions</h2>
+            </div>
+
+            <div class="ov-action-card" id="ovActionsSurface">
+              <div class="ov-action-group" id="ovAudioOutputGroup">
+                <label class="ov-field-label" for="ovAudioOutputSelect" data-i18n="ov_audio_output_label">Default audio output</label>
+                <select id="ovAudioOutputSelect" class="cc-select" aria-label="Default audio output" data-i18n-aria-label="ov_audio_output_label"></select>
+                <div class="cc-inline-notice hidden" id="ovAudioOutputError" role="status"></div>
+              </div>
+
+              <div class="ov-action-group ov-action-inline" id="ovMicGroup">
+                <span class="ov-field-label" data-i18n="ov_mic_label">Default microphone</span>
+                <button type="button" id="ovMicMuteBtn" class="cc-btn cc-btn-outline" aria-pressed="false" data-i18n="ov_mic_on">Mic on</button>
+              </div>
+
+              <div class="ov-action-group hidden" id="ovTufBrightWrap">
+                <div class="ov-slider-head">
+                  <label class="ov-field-label" for="ovTufBrightSlider" data-i18n="ov_tuf_bright_label">ASUS TUF brightness</label>
+                  <output id="ovTufBrightVal" class="ov-slider-val num-readout" for="ovTufBrightSlider">100%</output>
+                </div>
+                <input type="range" id="ovTufBrightSlider" min="0" max="100" step="1" value="100" aria-label="ASUS TUF brightness" data-i18n-aria-label="ov_tuf_bright_label" />
+              </div>
+
+              <div class="ov-action-group" id="ovTufRgbFallback">
+                <button type="button" id="btnOvOpenRgbStudio" class="cc-btn cc-btn-outline cc-full-btn" data-i18n="ov_open_rgb_studio">Open RGB Studio</button>
+              </div>
+
+              <div class="ov-action-group" id="ovSyncGroup">
+                <button type="button" id="btnOvSyncAll" class="cc-btn cc-btn-outline cc-full-btn" data-i18n="ov_sync_lighting_btn">Sync lighting…</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ov-rule-bar" id="ovRuleBar">
+          <div class="ov-rule-summary" id="ovRuleSummary">
+            <span class="ov-rule-item" id="ovRuleProfileText" data-i18n="ov_no_active_rule">No active rule</span>
+            <span class="ov-rule-sep" aria-hidden="true">·</span>
+            <span class="ov-rule-item" id="ovRuleRgbText">Static</span>
+            <span class="ov-rule-sep" aria-hidden="true">·</span>
+            <span class="ov-rule-item" id="ovRulePowerText">Balanced</span>
+          </div>
+          <button type="button" class="cc-btn cc-btn-outline cc-btn-sm" id="btnOvProfiles" data-i18n="ov_profiles_btn">Profiles</button>
+        </div>
+      </section>
       <!-- TAB 1: KEYBOARD (3-COLUMN STUDIO) -->
       <section class="tab-panel active" id="tab-keyboard" role="tabpanel" aria-labelledby="tileTuf">
         <div class="fusion-grid">
@@ -177,6 +386,7 @@
                   <button type="button" class="stage-view-btn" data-view="keyboard" data-i18n="stage_view_kb">Keyboard</button>
                 </div>
                 <div class="stage-live-readout num-readout" id="kbPreviewMode">STATIC · NORMAL · 100%</div>
+                <button type="button" class="f-btn ghost cc-rgb-sync-btn" id="btnRgbSyncOpen" data-i18n="ov_sync_lighting_btn">Sync lighting…</button>
               </div>
             </div>
 
@@ -713,6 +923,7 @@
               <span class="zone-pill" data-i18n="zone_pill_1">1-ZONE HARDWARE</span>
               <span><span data-i18n="zone_note_prefix">ASUS TUF keyboards have a physical 1-zone matrix — dual-color software effects include </span><strong data-i18n="zone_note_effects">Dual Fade / Dual Pulse</strong>, <strong data-i18n="zone_note_audio">Audio Pulse</strong>, <strong data-i18n="zone_note_battery">Battery</strong><span data-i18n="zone_note_and"> and </span><strong data-i18n="zone_note_split">Split-Zone</strong><span data-i18n="zone_note_suffix"> for OpenRGB devices.</span></span>
             </div>
+            <div class="cc-effect-note" id="kbEffectContextNote" role="note"></div>
 
             <!-- Power states + Presets -->
             <div class="stage-bottom">
@@ -820,6 +1031,21 @@
             </div>
           </aside>
         </div>
+
+        <!-- Explicit Draft & Apply Bar (Control Center mode) -->
+        <div class="cc-apply-bar" id="tufApplyBar">
+          <div class="cc-inline-notice cc-notice-warn hidden" id="tufConflictBanner" role="status" aria-live="polite">
+            <span id="tufConflictText"></span>
+            <button type="button" class="cc-btn cc-btn-outline cc-btn-sm" id="btnTufUseCurrent" data-i18n="tuf_use_current_btn">Use current</button>
+          </div>
+          <div class="cc-apply-bar-row">
+            <span class="cc-apply-status" id="tufApplyStatus" role="status" aria-live="polite" data-i18n="tuf_no_pending">No pending changes</span>
+            <div class="cc-apply-actions">
+              <button type="button" class="cc-btn cc-btn-outline" id="btnTufResetDraft" disabled data-i18n="tuf_reset_btn">Reset</button>
+              <button type="button" class="cc-btn cc-btn-accent" id="btnTufApplyDraft" disabled data-i18n="tuf_apply_btn">Apply to ASUS TUF</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- TAB 1B: MOTOSPEED / EVISION USB HID RGB KEYBOARD -->
@@ -897,11 +1123,11 @@
               </div>
               <input type="range" id="motoBrightness" min="0" max="4" step="1" value="4" aria-label="Keyboard RGB brightness" data-i18n-aria-label="moto_brightness_aria" />
               <div class="moto-scale-labels num-readout" aria-hidden="true">
-                <span data-i18n="moto_brightness_off">Off</span>
-                <span>25%</span>
-                <span>50%</span>
-                <span>75%</span>
-                <span>100%</span>
+                <span data-i18n="moto_brightness_step0">0/4 (Off)</span>
+                <span>1/4</span>
+                <span>2/4</span>
+                <span>3/4</span>
+                <span>4/4</span>
               </div>
             </div>
 
@@ -912,12 +1138,13 @@
               </div>
               <input type="range" id="motoSpeed" min="0" max="5" step="1" value="3" aria-label="Keyboard RGB effect speed" data-i18n-aria-label="moto_speed_aria" />
               <div class="moto-scale-labels" aria-hidden="true">
-                <span data-i18n="moto_speed_slow">Slow</span>
-                <span data-i18n="moto_speed_fast">Fast</span>
+                <span data-i18n="moto_speed_slow">Slow (0/5)</span>
+                <span data-i18n="moto_speed_fast">Fast (5/5)</span>
               </div>
             </div>
           </div>
 
+          <p class="muted-text" id="motoDiscreteNote" data-i18n="moto_discrete_note">Discrete hardware levels only: brightness 0–4 and speed 0–5 (stepped levels, not continuous 0–100%).</p>
           <button type="button" class="f-btn primary full" id="btnMotoApply" data-i18n="moto_apply_btn">APPLY TO KEYBOARD</button>
           <p class="muted-text" data-i18n="moto_note">Supports EVision-based USB RGB keyboards (VID 0x0C45 / 0x320F, UsagePage 0xFF1C). Sinowealth (0x258A) devices are intentionally excluded for hardware safety.</p>
         </div>
@@ -934,13 +1161,14 @@
             <h2><span id="lblWinMouseHeaderName" data-i18n="win_mouse_detected_default">Windows Pointer</span> <span class="model-tag num-readout" id="lblWinMouseHeaderVidPid" translate="no">WINDOWS NATIVE</span></h2>
             <span class="stage-status online" data-i18n="mouse_universal_subtitle">Universal Windows Pointer controls active for any mouse brand</span>
           </div>
-          <div class="inline-form">
+          <div class="inline-form wrap-row">
             <span class="badge-pill num-readout as-only" id="badgeBattery" data-i18n="mouse_batt_waiting_pill">🔋 Waiting…</span>
+            <button type="button" class="cc-btn cc-btn-outline cc-btn-sm cc-pointer-entry" id="btnOpenWinPointerFromMouse" data-i18n="win_pointer_link_btn">Windows Pointer Settings ↗</button>
             <button type="button" class="f-btn ghost" id="btnRefreshMouse" data-i18n="refresh_btn" aria-label="Refresh mouse status" data-i18n-aria-label="refresh_mouse_aria">↻ Refresh</button>
           </div>
         </div>
 
-        <!-- UNIVERSAL WINDOWS POINTER CARD (MOVED TO #bloodyWinMouseMount WHEN BLOODY-ONLY) -->
+        <!-- UNIVERSAL WINDOWS POINTER CARD (ISOLATED ON devices/pointer IN CONTROL CENTER MODE) -->
         <div id="mouseWinMouseMount">
         <div class="fusion-panel win-mouse-card" id="cardWinMouse">
           <div class="mini-head wrap-head">
@@ -953,13 +1181,13 @@
 
           <div class="pref-row switch-row" id="winMouseAccelRow">
             <div class="pref-copy">
-              <strong data-i18n="win_mouse_disable_accel">Disable Mouse Acceleration (Raw Input / Enhance Pointer Precision OFF)</strong>
-              <span data-i18n="win_mouse_disable_accel_sub">Recommended for gaming: consistent 1:1 cursor travel regardless of swipe speed</span>
+              <strong data-i18n="win_mouse_accel_positive_label">Enhance pointer precision</strong>
+              <span data-i18n="win_mouse_accel_positive_sub">Off = 1:1 raw cursor travel (recommended for gaming); On = Windows pointer acceleration</span>
             </div>
             <div class="inline-form">
               <span class="accel-pill" id="badgeWinMouseAccel" data-i18n="win_mouse_accel_off_badge">Raw Input (OFF)</span>
               <label class="switch">
-                <input type="checkbox" id="winMouseDisableAccel" aria-label="Disable Mouse Acceleration" data-i18n-aria-label="aria_win_mouse_disable_accel" />
+                <input type="checkbox" id="winMouseDisableAccel" aria-label="Enhance pointer precision" data-i18n-aria-label="aria_win_mouse_accel_positive" />
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
             </div>
@@ -1005,24 +1233,32 @@
             </div>
           </div>
 
+          <div class="cc-inline-notice hidden" id="winMouseErrorNotice" role="alert"></div>
           <button type="button" class="f-btn primary full" id="btnWinMouseApply" data-i18n="win_mouse_apply_btn">APPLY POINTER SETTINGS</button>
         </div>
         </div>
 
-        <!-- ATTACK SHARK X11 ONLY CARDS (COLLAPSED WHEN NOT CONNECTED) -->
-        <div class="fusion-panel as-only" id="mouseCardBattery">
-          <div class="mini-head">
-            <span class="panel-title no-margin" data-i18n="mouse_batt_title">🔋 ATTACK SHARK X11 BATTERY</span>
-            <span class="stage-status" id="mouseBattState" data-i18n="mouse_batt_monitoring">Continuous HID monitoring</span>
+        <!-- ATTACK SHARK X11 ONLY CARDS (DPI & SENSOR FIRST) -->
+        <div class="cc-inline-notice cc-notice-warn as-only hidden" id="mouseDisconnectedNotice" role="status" aria-live="polite" data-i18n="mouse_disc_draft_notice">Mouse disconnected — changes remain in draft until reconnected.</div>
+        <div class="cc-inline-notice as-only hidden" id="mouseModelSwapNotice" role="alert"></div>
+
+        <div class="fusion-panel as-only" id="mouseCardDpi">
+          <div class="mini-head wrap-head">
+            <span class="panel-title no-margin" data-i18n="dpi_title">DPI STAGES (50 — 26,000 DPI)</span>
+            <button type="button" class="f-btn primary" id="btnApplyMouseDpi" data-i18n="save_dpi">APPLY DPI</button>
           </div>
-          <div id="mouseBattDetail" class="muted-text" data-i18n="mouse_batt_waiting_detail">Waiting for battery report from 2.4GHz dongle (move the mouse or press the DPI button)…</div>
+          <div class="cc-inline-notice cc-notice-warn hidden" id="mouseDpiDiffNote" role="status" aria-live="polite"></div>
+          <div class="dpi-grid" id="dpiStagesGrid"></div>
         </div>
 
         <div class="grid-2 as-only" id="mouseCardSensorRow">
           <div class="fusion-panel">
             <div class="panel-title" data-i18n="mouse_sensor_title">SENSOR &amp; POLLING RATE</div>
             <div class="slider-block">
-              <div class="slider-head"><span data-i18n="mouse_polling_label">POLLING RATE</span></div>
+              <div class="slider-head">
+                <span data-i18n="mouse_polling_label">POLLING RATE</span>
+                <button type="button" class="cc-btn cc-btn-outline cc-btn-sm cc-polling-apply-btn" id="btnApplyMousePolling" data-i18n="mouse_apply_polling_btn">Apply polling rate</button>
+              </div>
               <div class="segmented" id="mousePollingGroup">
                 <button type="button" class="seg-btn num-readout" data-val="125">125 Hz</button>
                 <button type="button" class="seg-btn num-readout" data-val="250">250 Hz</button>
@@ -1095,20 +1331,20 @@
           </div>
         </div>
 
-        <div class="fusion-panel as-only" id="mouseCardDpi">
-          <div class="mini-head">
-            <span class="panel-title no-margin" data-i18n="dpi_title">DPI STAGES (50 — 26,000 DPI)</span>
-            <button type="button" class="f-btn primary" id="btnApplyMouseDpi" data-i18n="save_dpi">APPLY DPI</button>
-          </div>
-          <div class="dpi-grid" id="dpiStagesGrid"></div>
-        </div>
-
         <div class="fusion-panel as-only" id="mouseCardButtons">
           <div class="mini-head">
             <span class="panel-title no-margin" data-i18n="mouse_buttons_title">MOUSE BUTTON REMAPPING</span>
             <button type="button" class="f-btn primary" id="btnApplyMouseButtons" data-i18n="save_buttons">SAVE BUTTONS</button>
           </div>
           <div class="dpi-grid" id="mouseButtonsGrid"></div>
+        </div>
+
+        <div class="fusion-panel as-only" id="mouseCardBattery">
+          <div class="mini-head">
+            <span class="panel-title no-margin" data-i18n="mouse_batt_title">🔋 ATTACK SHARK X11 BATTERY</span>
+            <span class="stage-status" id="mouseBattState" data-i18n="mouse_batt_monitoring">Continuous HID monitoring</span>
+          </div>
+          <div id="mouseBattDetail" class="muted-text" data-i18n="mouse_batt_waiting_detail">Waiting for battery report from 2.4GHz dongle (move the mouse or press the DPI button)…</div>
         </div>
       </section>
 
@@ -1119,7 +1355,10 @@
             <h2><span id="bloodyModelTitle" translate="no">A4Tech Bloody</span> <span class="model-tag num-readout" id="bloodyPidTag" translate="no">VID 09DA</span></h2>
             <span class="stage-status" id="badgeBloody" data-i18n="bloody_searching">Searching for device…</span>
           </div>
-          <button type="button" class="f-btn ghost" id="btnRefreshBloody" data-i18n="refresh_btn" aria-label="Refresh Bloody mouse status" data-i18n-aria-label="bloody_refresh_aria">↻ Refresh</button>
+          <div class="inline-form wrap-row">
+            <button type="button" class="cc-btn cc-btn-outline cc-btn-sm cc-pointer-entry" id="btnOpenWinPointerFromBloody" data-i18n="win_pointer_link_btn">Windows Pointer Settings ↗</button>
+            <button type="button" class="f-btn ghost" id="btnRefreshBloody" data-i18n="refresh_btn" aria-label="Refresh Bloody mouse status" data-i18n-aria-label="bloody_refresh_aria">↻ Refresh</button>
+          </div>
         </div>
 
         <div class="fusion-panel">
@@ -1160,6 +1399,7 @@
             <button type="button" class="f-btn primary" id="btnCycleAudioOutput" data-i18n="audio_quick_switch_btn" aria-label="Cycle default audio output device" data-i18n-aria-label="audio_quick_switch_aria">⇄ Switch Output (Headphones ⇄ Speakers)</button>
             <button type="button" class="f-btn ghost mic-toggle-btn" id="btnToggleMicMute" aria-pressed="false" data-i18n="audio_mic_mute_btn" aria-label="Toggle default microphone mute" data-i18n-aria-label="audio_mic_toggle_aria">🎙 Mic On</button>
           </div>
+          <div class="cc-inline-notice hidden" id="audioOutputError" role="alert"></div>
         </div>
 
         <div class="fusion-panel" id="appAudioMixerCard">
@@ -1167,11 +1407,16 @@
             <span class="panel-title no-margin" data-i18n="audio_mixer_title">PER-APP VOLUME MIXER</span>
             <button type="button" class="f-btn ghost" id="btnRefreshAppAudio" data-i18n="refresh_btn" aria-label="Refresh active app audio sessions" data-i18n-aria-label="audio_mixer_refresh_aria">↻ Refresh</button>
           </div>
+          <div class="cc-inline-notice hidden" id="appAudioMixerError" role="alert"></div>
           <div class="audio-mixer-list" id="appAudioMixerList"></div>
           <div class="muted-text hidden" id="appAudioMixerEmpty" data-i18n="audio_mixer_empty">No active app audio sessions detected right now.</div>
         </div>
 
-        <div class="fusion-panel">
+        <div class="fusion-panel hidden" id="audioAppsMacosNote">
+          <div class="cc-inline-notice cc-notice-warn" role="status" data-i18n="audio_macos_unsupported_note">Per-app audio mixer and default output switching are not available on macOS in Stage 1. Use macOS Sound settings to switch output devices.</div>
+        </div>
+
+        <div class="fusion-panel audio-headset-card">
           <div class="mini-head wrap-head">
             <span class="panel-title no-margin" data-i18n="audio_batt_panel_title">HEADSET BATTERY &amp; NOTIFICATIONS</span>
             <div class="inline-form">
@@ -1202,7 +1447,7 @@
           <span><span data-i18n="gt808_banner_prefix">On </span><strong translate="no">Onikuma GT808</strong><span data-i18n="gt808_banner_mid"> headsets, RGB lighting is controlled by the physical button on the earcup (double-click). OpenRGB-compatible headsets appear automatically in the </span><strong translate="no">OpenRGB</strong>.</span>
         </div>
 
-        <div class="grid-2">
+        <div class="grid-2 audio-endpoints-grid">
           <div class="fusion-panel">
             <div class="panel-title" data-i18n="audio_outputs_title">🔊 AUDIO OUTPUT (HEADPHONES / SPEAKERS)</div>
             <div class="audio-list" id="audioOutputsList"></div>
@@ -1261,6 +1506,25 @@
             </div>
           </div>
 
+          <div class="cc-devices-toolbar" id="devicesToolbar">
+            <div class="cc-filter-group" id="devicesFilterGroup" role="group" aria-label="Filter devices" data-i18n-aria-label="devices_filter_aria">
+              <button type="button" class="cc-filter-btn active" data-filter="all" aria-pressed="true" data-i18n="devices_filter_all">All</button>
+              <button type="button" class="cc-filter-btn" data-filter="controllable" aria-pressed="false" data-i18n="devices_filter_controllable">Controllable</button>
+              <button type="button" class="cc-filter-btn" data-filter="info" aria-pressed="false" data-i18n="devices_filter_info">Info only</button>
+            </div>
+            <div class="cc-search-wrap">
+              <input type="search" id="devicesSearchInput" class="cc-search-input" autocomplete="off" spellcheck="false" placeholder="Search devices…" data-i18n-placeholder="devices_search_ph" aria-label="Search devices" data-i18n-aria-label="devices_search_aria" />
+            </div>
+          </div>
+
+          <div class="fusion-panel cc-unified-panel hidden" id="cardUnifiedTargets">
+            <div class="mini-head wrap-head">
+              <span class="panel-title no-margin" data-i18n="devices_managed_title">Managed Devices &amp; Outputs</span>
+              <span class="badge-pill num-readout" id="badgeManagedCount">0</span>
+            </div>
+            <div class="cc-unified-list" id="unifiedDevicesList"></div>
+          </div>
+
           <div class="fusion-panel native-rgb-panel" id="cardNativeRgb">
             <div class="mini-head wrap-head">
               <div class="native-rgb-heading">
@@ -1316,9 +1580,13 @@
               <h2 data-i18n="tester_title">Mouse &amp; Keyboard Hardware Tester</h2>
               <span class="stage-status" data-i18n="tester_subtitle">Native Raw Input polling rate (up to 8000 Hz), double-click check, and anti-cheat-safe NKRO tester</span>
             </div>
+            <div class="inline-form wrap-row">
+              <span class="badge-pill" id="badgeInputTesterCapture" role="status" aria-live="polite" data-i18n="tester_capture_stopped">Capture stopped</span>
+              <button type="button" class="f-btn primary" id="btnInputTesterToggle" aria-pressed="false" data-i18n="tester_start_btn">Start test</button>
+            </div>
           </div>
 
-          <div class="fusion-panel">
+          <div class="fusion-panel" id="testerMousePanel">
             <div class="mini-head wrap-head">
               <span class="panel-title no-margin" data-i18n="tester_mouse_panel_title">MOUSE POLLING RATE &amp; DOUBLE-CLICK TESTER</span>
               <button type="button" class="f-btn ghost" id="btnResetInputTester" data-i18n="tester_reset_btn">↺ Reset</button>
@@ -1375,7 +1643,7 @@
             <div class="tester-buttons-grid" id="testerButtonsGrid"></div>
           </div>
 
-          <div class="fusion-panel">
+          <div class="fusion-panel" id="testerKeyboardPanel">
             <div class="mini-head wrap-head">
               <span class="panel-title no-margin" data-i18n="tester_kb_panel_title">KEYBOARD NKRO &amp; CHATTERING TESTER</span>
               <button type="button" class="f-btn ghost" id="btnResetKbTester" data-i18n="tester_reset_btn">↺ Reset</button>
@@ -1447,6 +1715,7 @@
 
           <div class="fusion-panel" id="gameProfilesCard">
             <div class="panel-title" data-i18n="games_profiles_panel_title">PER-GAME AUTO-PROFILES</div>
+            <div class="cc-inline-notice cc-notice-warn hidden" id="gamesMacosUnsupportedNote" role="status" data-i18n="games_macos_unsupported_note">Automatic active-window game switching is not available on macOS in Stage 1. You can still manage saved rules here.</div>
 
             <div class="gp-rule-form">
               <div class="gp-rule-grid">
@@ -1470,7 +1739,7 @@
                 <div class="slider-block">
                   <div class="slider-head"><label for="gpRuleKbProfile" data-i18n="games_rule_kb_label">KEYBOARD PROFILE</label></div>
                   <select id="gpRuleKbProfile">
-                    <option value="" data-i18n="games_rule_none">— No change —</option>
+                    <option value="" data-i18n="games_rule_none">Don't change</option>
                     <option value="0">P1</option>
                     <option value="1">P2</option>
                     <option value="2">P3</option>
@@ -1478,12 +1747,12 @@
                 </div>
                 <div class="slider-block">
                   <div class="slider-head"><label for="gpRuleBrightness" data-i18n="games_rule_bright_label">MONITOR BRIGHTNESS</label></div>
-                  <input type="number" id="gpRuleBrightness" min="0" max="100" step="1" placeholder="0–100 (optional)" data-i18n-placeholder="games_rule_bright_ph" inputmode="numeric" />
+                  <input type="number" id="gpRuleBrightness" min="0" max="100" step="1" placeholder="Don't change (or 0–100%)" data-i18n-placeholder="games_rule_bright_ph" inputmode="numeric" />
                 </div>
                 <div class="slider-block">
                   <div class="slider-head"><label for="gpRulePowerPlan" data-i18n="games_rule_plan_label">POWER PLAN</label></div>
                   <select id="gpRulePowerPlan">
-                    <option value="" data-i18n="games_rule_none">— No change —</option>
+                    <option value="" data-i18n="games_rule_none">Don't change</option>
                     <option value="high_performance" data-i18n="games_plan_high_perf">High Performance</option>
                     <option value="balanced" data-i18n="games_plan_balanced">Balanced</option>
                     <option value="power_saver" data-i18n="games_plan_power_saver">Power Saver</option>
@@ -1493,7 +1762,7 @@
                 <div class="slider-block">
                   <div class="slider-head"><label for="gpRuleGamepadEmu" data-i18n="games_rule_emu_label">GAMEPAD EMULATION</label></div>
                   <select id="gpRuleGamepadEmu">
-                    <option value="" data-i18n="games_rule_none">— No change —</option>
+                    <option value="" data-i18n="games_rule_none">Don't change</option>
                     <option value="off" data-i18n="gp_emu_off">Off</option>
                     <option value="x360" data-i18n="gp_emu_x360">As Xbox 360</option>
                     <option value="ds4" data-i18n="gp_emu_ds4">As DualShock 4</option>
@@ -1502,11 +1771,19 @@
                 <div class="slider-block">
                   <div class="slider-head"><label for="gpRuleAudioOutput" data-i18n="games_rule_audio_label">AUDIO OUTPUT</label></div>
                   <select id="gpRuleAudioOutput">
-                    <option value="" data-i18n="games_rule_none">— No change —</option>
+                    <option value="" data-i18n="games_rule_none">Don't change</option>
                   </select>
                 </div>
               </div>
+              <div class="cc-inline-notice cc-notice-warn hidden" id="gpDuplicateRuleWarning" role="status" aria-live="polite"></div>
+              <div class="cc-inline-notice hidden" id="gpRuleFormError" role="alert"></div>
+              <div class="cc-effect-note" id="gpRuleScopeDisclosure">
+                <span data-i18n="games_rule_scope_disclosure">When activated, monitor brightness applies to all supported monitors. On exit, monitor brightness and audio output may remain changed.</span>
+                <button type="button" class="cc-link-btn cc-inline-link" id="btnGpLinkMonitors" data-i18n="hub_sub_monitors">Monitors</button>
+                <button type="button" class="cc-link-btn cc-inline-link" id="btnGpLinkAudio" data-i18n="cc_nav_audio">Audio</button>
+              </div>
               <div class="inline-form justify-end">
+                <button type="button" class="f-btn ghost hidden" id="btnCancelEditGameProfile" data-i18n="games_cancel_edit_btn">Cancel edit</button>
                 <button type="button" class="f-btn primary" id="btnSaveGameProfile" data-i18n="games_save_rule_btn">+ Save Rule</button>
               </div>
             </div>
@@ -1533,6 +1810,7 @@
               <input type="number" id="openrgbPort" name="openrgbPort" inputmode="numeric" value="6742" min="1" max="65535" class="port-input num-readout" aria-label="OpenRGB server port" data-i18n-aria-label="openrgb_port_aria" />
               <button type="button" class="f-btn primary" id="btnScanOpenRgb" data-i18n="openrgb_scan_btn">SCAN</button>
             </div>
+            <div class="cc-inline-notice cc-notice-warn hidden" id="openrgbStaleNotice" role="status" aria-live="polite" data-i18n="openrgb_stale_notice">Address changed or server restarted — rescan OpenRGB before applying colors.</div>
             <div class="openrgb-list" id="openrgbList"></div>
           </div>
         </div>
@@ -1556,7 +1834,9 @@
           <div class="fusion-panel gp-hero-panel">
             <div class="mini-head wrap-head">
               <span class="panel-title no-margin" data-i18n="gp_live_panel_title">LIVE CONTROLLER &amp; TEST</span>
-              <div class="gp-skin-toggle" id="gpSkinToggle" role="group" aria-label="Controller visual style" data-i18n-aria-label="gp_skin_toggle_aria">
+              <div class="inline-form wrap-row">
+                <span class="cc-meta-text" id="gpSkinVisualNote" data-i18n="gp_skin_visual_only">Visual layout only</span>
+                <div class="gp-skin-toggle" id="gpSkinToggle" role="group" aria-label="Controller visual style (visual only)" data-i18n-aria-label="gp_skin_toggle_aria">
                 <button type="button" class="gp-skin-btn active" data-skin="xbox">
                   <svg class="gp-mini-ico" viewBox="0 0 20 20" aria-hidden="true">
                     <circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6" />
@@ -1573,6 +1853,7 @@
                   </svg>
                   <span data-i18n="gp_skin_ps">PlayStation</span>
                 </button>
+              </div>
               </div>
             </div>
 
@@ -2205,6 +2486,7 @@
                 <button type="button" class="f-btn primary" id="btnGpRumbleBoth" data-i18n="gp_rumble_both">Test Both</button>
                 <span class="muted-text hidden" id="gpRumbleUnsupported" data-i18n="gp_rumble_unsupported">Selected device may not support rumble</span>
               </div>
+              <span class="cc-meta-text" id="gpRumbleNote" data-i18n="gp_rumble_note">Rumble runs only when you press a test button.</span>
             </div>
           </div>
 
@@ -2277,14 +2559,14 @@
           </div>
 
           <!-- CARD 3: SIMPLE EVERYDAY TUNING (STICK DRIFT, FEEL & GYRO) -->
-          <div class="fusion-panel">
+          <div class="fusion-panel" id="gpTuningCard">
             <div class="mini-head wrap-head">
               <span class="panel-title no-margin" data-i18n="gp_simple_tuning_title">QUICK SETUP (STICKS &amp; GYRO)</span>
-              <div class="inline-form wrap-row">
-                <button type="button" class="f-btn ghost" id="gpBtnCircularity" data-i18n="gp_circ_start">◎ Circularity Test</button>
-                <button type="button" class="f-btn ghost" id="gpBtnCircularityReset" data-i18n="gp_circ_reset">↺ Reset</button>
-                <button type="button" class="f-btn ghost" id="btnGpResetConfig" data-i18n="gp_reset_config_btn">RESET DEFAULTS</button>
-                <button type="button" class="f-btn primary" id="btnGpApplyConfig" data-i18n="gp_apply_config_btn">APPLY &amp; SAVE</button>
+              <div class="inline-form wrap-row gp-tuning-actions">
+                <button type="button" class="f-btn ghost gp-lab-only" id="gpBtnCircularity" data-i18n="gp_circ_start">◎ Circularity Test</button>
+                <button type="button" class="f-btn ghost gp-lab-only" id="gpBtnCircularityReset" data-i18n="gp_circ_reset">↺ Reset</button>
+                <button type="button" class="f-btn ghost gp-config-only" id="btnGpResetConfig" data-i18n="gp_reset_config_btn">RESET DEFAULTS</button>
+                <button type="button" class="f-btn primary gp-config-only" id="btnGpApplyConfig" data-i18n="gp_apply_config_btn">APPLY &amp; SAVE</button>
               </div>
             </div>
 
@@ -2375,7 +2657,10 @@
                   </label>
                   <span class="gp-gyro-pill" id="gpGyroStatusPill" data-i18n="gp_gyro_status_unavailable">No Gyro Sensor (requires DS4 / DualSense / Switch Pro)</span>
                 </div>
-                <button type="button" class="f-btn ghost" id="gpBtnCalibrateGyro" data-i18n="gp_gyro_cal_short">◎ Calibrate Zero</button>
+                <div class="inline-form wrap-row gp-lab-only">
+                  <span class="cc-meta-text" id="gpGyroCalNote" data-i18n="gp_gyro_cal_note">Keep controller still on a flat surface.</span>
+                  <button type="button" class="f-btn ghost" id="gpBtnCalibrateGyro" data-i18n="gp_gyro_cal_short">◎ Calibrate Zero</button>
+                </div>
               </div>
 
               <div class="gp-gyro-selects">
@@ -2592,7 +2877,7 @@
             <h2 data-i18n="settings_title">DEVICEHUB SETTINGS</h2>
             <span class="stage-status" data-i18n="settings_subtitle">Language, theme, autostart, system tray, preferred headset, hotkeys, and updates</span>
           </div>
-          <div class="inline-form wrap-row">
+          <div class="inline-form wrap-row settings-about-actions">
             <span class="model-tag num-readout hidden" id="lblAppVersion" translate="no"></span>
             <button type="button" class="f-btn ghost" id="btnOpenLogs" data-i18n="open_logs">📂 Open Logs Folder</button>
             <button type="button" class="f-btn ghost" id="btnCheckUpdates" data-i18n="check_updates">↻ Check Updates</button>
@@ -2601,10 +2886,15 @@
           </div>
         </div>
 
-        <div class="fusion-panel">
-          <div id="updateStatusMsg" class="muted-text hidden" role="status" aria-live="polite"></div>
+        <div id="updateStatusMsg" class="muted-text hidden" role="status" aria-live="polite"></div>
 
-          <div class="row-2">
+        <div class="fusion-panel" id="settingsAboutPanel">
+          <div class="panel-title" data-i18n="settings_about_panel_title">ABOUT &amp; UPDATES</div>
+          <p class="muted-text" data-i18n="settings_about_desc">Check GitHub Releases for updates or open the local logs folder for troubleshooting.</p>
+        </div>
+
+        <div class="fusion-panel" id="settingsMainPanel">
+          <div class="row-2 settings-sec-general">
             <div class="slider-block">
               <div class="slider-head"><label for="prefLanguage" data-i18n="lang_label">INTERFACE LANGUAGE</label></div>
               <select id="prefLanguage" aria-label="Interface language" data-i18n-aria-label="lang_label">
@@ -2624,14 +2914,14 @@
             </div>
           </div>
 
-          <div class="slider-block">
+          <div class="slider-block settings-sec-general">
             <div class="slider-head"><label for="settingPreferredHeadset" data-i18n="preferred_headset_label">PREFERRED HEADSET</label></div>
             <select id="settingPreferredHeadset" aria-label="Preferred headset" data-i18n-aria-label="preferred_headset_label">
               <option value="" data-i18n="preferred_headset_auto">Auto</option>
             </select>
           </div>
 
-          <div class="slider-block">
+          <div class="slider-block settings-sec-shortcuts">
             <div class="mini-head wrap-head">
               <span data-i18n="hotkey_status_title">GLOBAL HOTKEY STATUS</span>
               <button type="button" class="f-btn ghost" id="btnResetHotkeys" data-i18n="hotkey_reset_btn">↺ Reset Defaults</button>
@@ -2641,21 +2931,21 @@
           </div>
 
           <div class="prefs-list">
-            <label class="pref-row">
+            <label class="pref-row settings-sec-general">
               <span class="pref-copy">
                 <strong data-i18n="pref_autostart">Start with Windows</strong>
                 <span data-i18n="pref_autostart_sub">Launch DeviceHUB automatically on Windows login</span>
               </span>
               <input type="checkbox" id="prefAutostart" />
             </label>
-            <label class="pref-row" id="prefTaskbarStripRow">
+            <label class="pref-row settings-sec-tray" id="prefTaskbarStripRow">
               <span class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip">Taskbar Battery Strip + 12h Hover Card (near clock)</strong>
                 <span data-i18n="pref_taskbar_strip_sub">Native Windows 11/10 strip next to the clock with device icons, percentages, and a 12-hour chart card on hover</span>
               </span>
               <input type="checkbox" id="prefTaskbarStrip" checked />
             </label>
-            <div class="pref-row" id="prefTaskbarStripBgRow">
+            <div class="pref-row settings-sec-tray" id="prefTaskbarStripBgRow">
               <div class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_bg">Battery overlay background &amp; position</strong>
                 <span data-i18n="pref_taskbar_strip_bg_sub">Drag the overlay anywhere with LMB; position is saved automatically</span>
@@ -2671,56 +2961,56 @@
                 <button type="button" class="f-btn ghost" id="btnResetStripPos" data-i18n="strip_reset_pos">↺ Reset</button>
               </div>
             </div>
-            <label class="pref-row" id="prefTaskbarStripBtRow">
+            <label class="pref-row settings-sec-tray" id="prefTaskbarStripBtRow">
               <span class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_bt">Show extra Bluetooth devices on strip</strong>
                 <span data-i18n="pref_taskbar_strip_bt_sub">Include gamepads, phones, speakers, and other Bluetooth devices reporting battery</span>
               </span>
               <input type="checkbox" id="prefTaskbarStripBtExtras" checked />
             </label>
-            <label class="pref-row" id="prefTaskbarStripLaptopRow">
+            <label class="pref-row settings-sec-tray" id="prefTaskbarStripLaptopRow">
               <span class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_laptop">Show laptop battery on strip</strong>
                 <span data-i18n="pref_taskbar_strip_laptop_sub">Display the system laptop battery alongside your wireless peripherals</span>
               </span>
               <input type="checkbox" id="prefTaskbarStripLaptop" checked />
             </label>
-            <label class="pref-row" id="prefTaskbarStripMicMuteRow">
+            <label class="pref-row settings-sec-tray" id="prefTaskbarStripMicMuteRow">
               <span class="pref-copy">
                 <strong data-i18n="pref_taskbar_strip_mic_mute">Show MIC OFF badge when microphone is muted</strong>
                 <span data-i18n="pref_taskbar_strip_mic_mute_sub">Displays a red MIC OFF indicator on the battery strip while the default microphone is muted</span>
               </span>
               <input type="checkbox" id="prefTaskbarStripMicMute" checked />
             </label>
-            <label class="pref-row" id="prefShowWidgetRow">
+            <label class="pref-row settings-sec-tray" id="prefShowWidgetRow">
               <span class="pref-copy">
                 <strong data-i18n="pref_tray_icons">Windows Taskbar Battery Icons (near clock)</strong>
                 <span data-i18n="pref_tray_icons_sub">Separate numeric battery icons for headset and mouse in the system tray</span>
               </span>
               <input type="checkbox" id="prefShowWidget" checked />
             </label>
-            <label class="pref-row">
+            <label class="pref-row settings-sec-general">
               <span class="pref-copy">
                 <strong data-i18n="pref_hide_disc">Hide disconnected devices (auto-detect)</strong>
                 <span data-i18n="pref_hide_disc_sub">Automatically hides mouse/keyboard tabs when unplugged (Windows Pointer stays available)</span>
               </span>
               <input type="checkbox" id="prefHideDisconnected" checked />
             </label>
-            <label class="pref-row">
+            <label class="pref-row settings-sec-general">
               <span class="pref-copy">
                 <strong data-i18n="pref_min_tray">Minimize to system tray on close</strong>
                 <span data-i18n="pref_min_tray_sub">0% idle CPU usage in background with active global hotkeys</span>
               </span>
               <input type="checkbox" id="prefMinimizeTray" checked />
             </label>
-            <label class="pref-row">
+            <label class="pref-row settings-sec-general">
               <span class="pref-copy">
                 <strong data-i18n="pref_restore">Restore lighting on startup</strong>
                 <span data-i18n="pref_restore_sub">Automatically applies your active RGB profile on launch</span>
               </span>
               <input type="checkbox" id="prefRestoreStartup" checked />
             </label>
-            <label class="pref-row">
+            <label class="pref-row settings-sec-general">
               <span class="pref-copy">
                 <strong data-i18n="pref_check_updates_startup">Automatically check for updates on startup</strong>
                 <span data-i18n="pref_check_updates_startup_sub">Silently checks GitHub Releases shortly after launch and shows a badge on Settings</span>
@@ -2776,7 +3066,7 @@
         </div>
 
         <!-- BACKUP & RESTORE -->
-        <div class="fusion-panel">
+        <div class="fusion-panel" id="settingsBackupCard">
           <div class="panel-title" data-i18n="backup_title">BACKUP &amp; RESTORE</div>
           <p class="muted-text" data-i18n="backup_desc">Export your lighting profiles, hotkeys, preferences, and game rules to a JSON file, or restore a saved backup.</p>
           <div class="inline-form wrap-row">
@@ -2784,11 +3074,137 @@
             <button type="button" class="f-btn ghost" id="btnImportConfig" data-i18n="btn_import_config">⬆ Import Config (.json)</button>
             <input type="file" id="importConfigFile" accept=".json,application/json" class="hidden" aria-hidden="true" tabindex="-1" />
           </div>
+          <div class="cc-inline-notice hidden" id="configImportStatus" role="alert" aria-live="polite"></div>
         </div>
       </section>
     </main>
   </div>
 
+  <!-- P0 GLOBAL SYNC CONFIRMATION DIALOG -->
+  <dialog id="modalSyncAll" class="cc-dialog" aria-labelledby="syncDialogTitle" aria-describedby="syncDialogDesc">
+    <div class="cc-dialog-header">
+      <h2 id="syncDialogTitle" class="cc-dialog-title" data-i18n="sync_dialog_title">Sync lighting across all compatible devices?</h2>
+      <button type="button" class="cc-icon-btn" id="btnSyncDialogClose" aria-label="Close" data-i18n-aria-label="sync_dialog_close_aria">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="cc-dialog-body">
+      <p id="syncDialogDesc" class="cc-dialog-desc" data-i18n="sync_dialog_desc">This writes the selected effect and colors to every compatible lighting controller connected right now and updates the active ASUS TUF profile bank.</p>
+
+      <div class="cc-dialog-notice cc-notice-warn hidden" id="syncBatterySourceNote" role="note" data-i18n="sync_dialog_battery_note">Battery-level mode uses the laptop battery percentage as the color source, not the Attack Shark X11 mouse battery.</div>
+
+      <div class="cc-dialog-scope" id="syncScopeSummary">
+        <div class="cc-scope-row">
+          <span class="cc-scope-label" data-i18n="sync_dialog_mode_label">Mode &amp; Color</span>
+          <span class="cc-scope-val" id="syncScopeModeVal">Static</span>
+        </div>
+        <div class="cc-scope-row">
+          <span class="cc-scope-label" data-i18n="sync_dialog_bank_label">Active bank</span>
+          <span class="cc-scope-val num-readout" id="syncScopeBankVal">P1</span>
+        </div>
+        <div class="cc-scope-row">
+          <span class="cc-scope-label" data-i18n="sync_dialog_targets_label">Compatible targets</span>
+          <ul class="cc-scope-targets" id="syncScopeTargetsList"></ul>
+        </div>
+        <p class="cc-meta-text" id="syncScopeSdkNote" data-i18n="sync_dialog_sdk_note">If OpenRGB SDK is running on the configured host/port, connected OpenRGB zones may also update. Effects are mapped per driver capabilities.</p>
+      </div>
+
+      <div class="cc-dialog-notice cc-notice-warn hidden" id="syncPresenceChangedNotice" role="alert" data-i18n="sync_dialog_presence_changed">Connected devices changed while this dialog was open. Review the updated target list before applying.</div>
+
+      <div class="cc-dialog-result hidden" id="syncResultBox" role="status" aria-live="polite">
+        <strong id="syncResultHeading"></strong>
+        <ul class="cc-scope-targets" id="syncResultLines"></ul>
+        <details class="cc-details hidden" id="syncResultDetailsWrap">
+          <summary data-i18n="sync_dialog_details_label">Raw driver details</summary>
+          <pre id="syncResultDetails" class="cc-dialog-details"></pre>
+        </details>
+      </div>
+    </div>
+
+    <div class="cc-dialog-footer">
+      <button type="button" class="cc-btn cc-btn-outline" id="btnSyncDialogCancel" data-i18n="sync_dialog_cancel">Cancel</button>
+      <button type="button" class="cc-btn cc-btn-accent" id="btnSyncDialogConfirm" data-i18n="sync_dialog_confirm">Apply to all compatible devices</button>
+    </div>
+  </dialog>
+
+  <!-- UNSAVED DRAFT NAVIGATION GUARD DIALOG -->
+  <dialog id="modalDraftGuard" class="cc-dialog" aria-labelledby="draftGuardTitle" aria-describedby="draftGuardDesc">
+    <div class="cc-dialog-header">
+      <h2 id="draftGuardTitle" class="cc-dialog-title" data-i18n="draft_guard_title">Unsaved changes</h2>
+      <button type="button" class="cc-icon-btn" id="btnDraftGuardClose" aria-label="Close" data-i18n-aria-label="sync_dialog_close_aria">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
+    <div class="cc-dialog-body">
+      <p id="draftGuardDesc" class="cc-dialog-desc"></p>
+      <div class="cc-inline-notice hidden" id="draftGuardError" role="alert"></div>
+    </div>
+    <div class="cc-dialog-footer">
+      <button type="button" class="cc-btn cc-btn-outline" id="btnDraftGuardStay" data-i18n="draft_guard_stay">Stay</button>
+      <button type="button" class="cc-btn cc-btn-outline" id="btnDraftGuardDiscard" data-i18n="draft_guard_discard">Discard changes</button>
+      <button type="button" class="cc-btn cc-btn-accent" id="btnDraftGuardApply">Apply</button>
+    </div>
+  </dialog>
+
+  <!-- REUSABLE SAFETY CONFIRMATION DIALOG (PRIMARY CLICK REMOVAL & WINDOWS POINTER DIFF) -->
+  <dialog id="modalConfirmAction" class="cc-dialog" aria-labelledby="confirmActionTitle" aria-describedby="confirmActionDesc">
+    <div class="cc-dialog-header">
+      <h2 id="confirmActionTitle" class="cc-dialog-title"></h2>
+      <button type="button" class="cc-icon-btn" id="btnConfirmActionClose" aria-label="Close" data-i18n-aria-label="sync_dialog_close_aria">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
+    <div class="cc-dialog-body">
+      <p id="confirmActionDesc" class="cc-dialog-desc"></p>
+      <ul id="confirmActionList" class="cc-scope-targets hidden"></ul>
+    </div>
+    <div class="cc-dialog-footer">
+      <button type="button" class="cc-btn cc-btn-outline" id="btnConfirmActionCancel" data-i18n="sync_dialog_cancel">Cancel</button>
+      <button type="button" class="cc-btn cc-btn-outline hidden" id="btnConfirmActionSecondary"></button>
+      <button type="button" class="cc-btn cc-btn-accent" id="btnConfirmActionProceed"></button>
+    </div>
+  </dialog>
+
+  <!-- CONFIG IMPORT PREVIEW & CONFIRMATION DIALOG -->
+  <dialog id="modalImportPreview" class="cc-dialog" aria-labelledby="importPreviewTitle" aria-describedby="importPreviewDesc">
+    <div class="cc-dialog-header">
+      <h2 id="importPreviewTitle" class="cc-dialog-title" data-i18n="import_preview_title">Replace configuration from backup?</h2>
+      <button type="button" class="cc-icon-btn" id="btnImportPreviewClose" aria-label="Close" data-i18n-aria-label="sync_dialog_close_aria">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
+    <div class="cc-dialog-body">
+      <p id="importPreviewDesc" class="cc-dialog-desc" data-i18n="import_preview_desc">Review the backup file and the sections that will replace your current settings.</p>
+      <div class="cc-dialog-scope">
+        <div class="cc-scope-row">
+          <span class="cc-scope-label" data-i18n="import_preview_file_label">Backup file</span>
+          <span class="cc-scope-val num-readout" id="importPreviewFileName"></span>
+        </div>
+        <div class="cc-scope-row">
+          <span class="cc-scope-label" data-i18n="import_preview_sections_label">Sections to replace</span>
+          <ul class="cc-scope-targets" id="importPreviewSections"></ul>
+        </div>
+      </div>
+      <div class="cc-dialog-notice cc-notice-warn" id="importPreviewWarning" role="note" data-i18n="import_preview_hw_warning">Connected hardware devices may not all respond immediately when imported settings are applied.</div>
+      <div class="cc-inline-notice hidden" id="importPreviewStatus" role="status" aria-live="polite"></div>
+    </div>
+    <div class="cc-dialog-footer">
+      <button type="button" class="cc-btn cc-btn-outline" id="btnImportBackupFirst" data-i18n="import_preview_backup_btn">Export current backup first</button>
+      <button type="button" class="cc-btn cc-btn-outline" id="btnImportCancel" data-i18n="sync_dialog_cancel">Cancel</button>
+      <button type="button" class="cc-btn cc-btn-accent" id="btnImportConfirm" data-i18n="import_preview_confirm_btn">Import and replace settings</button>
+    </div>
+  </dialog>
+
+  <script src="state.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

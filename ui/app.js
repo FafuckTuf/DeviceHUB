@@ -1,5 +1,39 @@
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+const {
+  invoke,
+  listen,
+  Support,
+  Reading,
+  EditState,
+  RequestState,
+  PlatformCapabilities,
+  createRequestCoordinator,
+  createRouteCoordinator,
+  resolveRouteMeta,
+  diffDpiStages,
+} = window.DeviceHubCore;
+
+const CONTROL_CENTER_ENABLED =
+  typeof window.__DEVICEHUB_CONTROL_CENTER__ === "boolean"
+    ? window.__DEVICEHUB_CONTROL_CENTER__
+    : true;
+
+const reqCoord = createRequestCoordinator();
+const routeCoord = createRouteCoordinator("overview");
+
+function syncShellMode() {
+  const isCc = Boolean(CONTROL_CENTER_ENABLED);
+  document.body.dataset.shell = isCc ? "control-center" : "legacy";
+  const topbar = document.querySelector(".topbar");
+  const sidebar = document.getElementById("ccSidebar");
+  if (topbar) {
+    topbar.setAttribute("aria-hidden", isCc ? "true" : "false");
+    topbar.inert = isCc;
+  }
+  if (sidebar) {
+    sidebar.setAttribute("aria-hidden", isCc ? "false" : "true");
+    sidebar.inert = !isCc;
+  }
+}
 
 // Minimal embedded English fallback used only if fetching ./i18n/<lang>.json fails
 const FALLBACK_I18N = {
@@ -238,14 +272,15 @@ async function applyLanguage(lang, rerenderDynamic = true) {
 
   if (rerenderDynamic) {
     updateAccentUI();
+    renderTufApplyBar();
     renderPresets();
     renderHotkeyStatus(state.hotkeyStatus);
     syncSettingsUpdateBadge();
     syncPresenceUI(state.presence);
     if (state.systemModel) renderSystemModel(state.systemModel);
-    if (state.winMouse) renderWindowsMouseUI(state.winMouse);
-    if (state.mouse) renderMouseUI(state.mouse);
-    if (state.mouseButtons.length) renderMouseButtons(state.mouseButtons);
+    if (state.winMouse && !state.winMouseDirty) renderWindowsMouseUI(state.winMouse);
+    if (state.mouse) renderMouseUI(state.mouse, { preserveDirtyDraft: true });
+    if (state.mouseButtons.length) renderMouseButtons(state.mouseButtons, { preserveDirty: true });
     if (state.mouseBattery) renderMouseBattery(state.mouseBattery);
     if (state.headsetBattery) renderHeadsetBattery(state.headsetBattery);
     if (state.bloodyStatus) renderBloodyUI(state.bloodyStatus);
@@ -272,30 +307,42 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     if (state.appAudioSessions.length) renderAppAudioSessions(state.appAudioSessions);
     if (state.monitors.length) renderMonitorsUI(state.monitors);
     renderInputTesterSnapshot(state.inputTesterLast);
+    updateInputTesterCaptureUI();
     updateKbTesterCounters();
     renderGameModeUI();
     renderGameProfilesList();
     renderActiveGameProfileBanner();
     populateGameRuleAudioOutputs();
+    updateGameRuleEditorButtons();
+    updateDuplicateRuleWarning();
     updateSidebarHotkeysUI();
+    renderOverview();
+    renderUnifiedDevicesInventory();
+    renderSectionHeader();
+    refreshSyncDialogTextIfOpen();
+    refreshImportPreviewIfOpen();
   }
   applyPlatformUI();
 }
 
 function applyPlatformUI() {
-  const platform = state.platform || "windows";
+  const platform = state.platform || "unknown";
   document.body.dataset.platform = platform;
+  const caps = PlatformCapabilities(platform, {
+    tufConnected: Boolean(state.presence?.tuf_connected),
+  });
+  state.capabilities = caps;
 
   const isMac = platform === "macos";
   const isLinux = platform === "linux";
-  const isNonWin = isMac || isLinux;
+  const isNonWin = isMac || isLinux || platform === "unknown";
 
   const toggleHidden = (id, hide) => {
     const el = $(id);
     if (el) el.classList.toggle("hidden", Boolean(hide));
   };
 
-  toggleHidden("powerStatesCard", isMac && !state.presence?.tuf_connected);
+  toggleHidden("powerStatesCard", caps.tufPowerStates.kind !== "writable");
   renderAsusChargeLimitUI();
 
   toggleHidden("prefTaskbarStripRow", isNonWin);
@@ -304,12 +351,33 @@ function applyPlatformUI() {
   toggleHidden("prefTaskbarStripLaptopRow", isNonWin);
   toggleHidden("prefTaskbarStripMicMuteRow", isNonWin);
   toggleHidden("telemetryOverlaySection", isNonWin);
-  toggleHidden("prefShowWidgetRow", isMac);
-  toggleHidden("stickyKeysRow", isNonWin);
+  toggleHidden("prefShowWidgetRow", caps.trayBatteryWidget.kind !== "writable");
+  toggleHidden("stickyKeysRow", caps.stickyKeys.kind !== "writable");
 
-  toggleHidden("gpEmulationCard", isMac);
-  toggleHidden("gpEmulationGroup", isMac);
+  toggleHidden("btnCycleAudioOutput", caps.audioOutputSwitch.kind !== "writable");
+  toggleHidden("appAudioMixerCard", caps.perAppMixer.kind !== "writable");
+  toggleHidden("audioAppsMacosNote", !isMac);
+  toggleHidden("gamesMacosUnsupportedNote", !isMac);
+  toggleHidden("btnGpLinkMonitors", caps.monitorsDdc.kind !== "writable");
+  if (state.audioDevices.length) {
+    renderAudioDevices(state.audioDevices);
+  }
+
+  toggleHidden("gpEmulationCard", caps.gamepadEmulation.kind !== "writable");
+  toggleHidden("gpEmulationGroup", caps.gamepadEmulation.kind !== "writable");
   renderGamepadEmulationUI();
+
+  const canWinPointer = caps.pointerSettings.kind === "writable";
+  toggleHidden("btnOpenWinPointerFromMouse", !canWinPointer);
+  toggleHidden("btnOpenWinPointerFromBloody", !canWinPointer);
+  if (CONTROL_CENTER_ENABLED) {
+    toggleHidden("cardWinMouse", !canWinPointer);
+  }
+
+  const ovAudioGroup = $("ovAudioOutputGroup");
+  if (ovAudioGroup) {
+    ovAudioGroup.classList.toggle("hidden", caps.audioOutputSwitch.kind !== "writable");
+  }
 }
 
 function applyTheme(theme) {
@@ -317,7 +385,21 @@ function applyTheme(theme) {
 }
 
 const state = {
-  platform: "windows",
+  platform: "unknown",
+  capabilities: PlatformCapabilities("unknown"),
+  overviewInitialLoading: true,
+  overviewErrors: { overview: null, peripherals: null, audio: null },
+  devicesFilter: "all",
+  devicesSearch: "",
+  syncDialogContext: null,
+  tufEdit: EditState.clean({
+    color: { r: 255, g: 100, b: 0 },
+    color2: { r: 0, g: 229, b: 255 },
+    effect: "static",
+    speed: "normal",
+    brightness: 100,
+  }),
+  tufLastApplyFeedback: null,
   kb: {
     color: { r: 255, g: 100, b: 0 },
     color2: { r: 0, g: 229, b: 255 },
@@ -352,9 +434,17 @@ const state = {
   motospeedDirection: 0,
   winMouse: null,
   winMouseLoadedOnce: false,
+  winMouseDirty: false,
   mouse: null,
+  mouseConfirmed: null,
   mouseLoadedOnce: false,
   mouseButtons: [],
+  mouseButtonsConfirmed: [],
+  mousePollingDraft: null,
+  mouseDpiDirty: false,
+  mouseLightDirty: false,
+  mouseButtonsDirty: false,
+  mouseLastModel: null,
   mouseBattery: null,
   headsetBattery: null,
   bloodyStatus: null,
@@ -380,18 +470,22 @@ const state = {
   appAudioSessions: [],
   monitors: [],
   monitorsLoaded: false,
+  inputTesterCapturing: false,
   inputTesterEnabled: false,
   inputTesterLast: null,
   gameMode: { power_plan: "balanced", sticky_keys_hotkey: false, filter_keys_hotkey: false },
   gameProfiles: [],
+  editingGameRuleId: null,
   runningApps: [],
   activeGameProfile: { active: false, rule_id: null, rule_name: null, exe_name: null },
   config: null,
+  pendingImportConfig: null,
+  isApplyingImportedConfig: false,
   updateAvailable: false,
   latestVersion: "",
   latestReleaseUrl: "https://github.com/FafuckTuf/DeviceHUB/releases",
   latestDownloadUrl: null,
-  openrgb: { host: "127.0.0.1", port: 6742, connected: false, devices: [] },
+  openrgb: { host: "127.0.0.1", port: 6742, connected: false, devices: [], stale: false, lastScannedHostPort: "" },
   gamepad: {
     devices: [],
     config: { ...DEFAULT_GAMEPAD_CONFIG },
@@ -434,6 +528,15 @@ function showToast(msg) {
   el.classList.remove("hidden");
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => el.classList.add("hidden"), 2600);
+}
+
+function showAlert(msg) {
+  const el = $("alertBanner");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(showAlert._t);
+  showAlert._t = setTimeout(() => el.classList.add("hidden"), 4800);
 }
 
 function rgbToHex({ r, g, b }) {
@@ -492,13 +595,176 @@ function rgbToHsv({ r, g, b }) {
   return { h, s, v: max };
 }
 
+function cloneRgb(c) {
+  return {
+    r: Math.max(0, Math.min(255, Number(c?.r ?? 255) || 0)),
+    g: Math.max(0, Math.min(255, Number(c?.g ?? 100) || 0)),
+    b: Math.max(0, Math.min(255, Number(c?.b ?? 0) || 0)),
+  };
+}
+
+function rgbEqual(a, b) {
+  return Boolean(a && b && a.r === b.r && a.g === b.g && a.b === b.b);
+}
+
+function createTufSnapshot(kb) {
+  return {
+    color: cloneRgb(kb?.color),
+    color2: cloneRgb(kb?.color2 || kb?.color),
+    effect: String(kb?.effect || "static"),
+    speed: String(kb?.speed || "normal"),
+    brightness: Math.max(0, Math.min(100, Number(kb?.brightness ?? 100))),
+  };
+}
+
+function computeTufDirtyFields(base, draft) {
+  const fields = [];
+  if (!rgbEqual(base.color, draft.color) || !rgbEqual(base.color2, draft.color2)) {
+    fields.push("color");
+  }
+  if (base.effect !== draft.effect) fields.push("effect");
+  if (base.speed !== draft.speed) fields.push("speed");
+  if (base.brightness !== draft.brightness) fields.push("brightness");
+  return fields;
+}
+
+function getTufStudioKb() {
+  if (
+    CONTROL_CENTER_ENABLED &&
+    (state.tufEdit.kind === "dirty" || state.tufEdit.kind === "conflict") &&
+    state.tufEdit.draft
+  ) {
+    return state.tufEdit.draft;
+  }
+  return state.kb;
+}
+
+function isTufDraftDirty() {
+  return (
+    CONTROL_CENTER_ENABLED &&
+    (state.tufEdit.kind === "dirty" || state.tufEdit.kind === "conflict")
+  );
+}
+
+function renderTufApplyBar() {
+  const bar = $("tufApplyBar");
+  if (!bar) return;
+  const conflictBanner = $("tufConflictBanner");
+  const conflictText = $("tufConflictText");
+  const statusEl = $("tufApplyStatus");
+  const resetBtn = $("btnTufResetDraft");
+  const applyBtn = $("btnTufApplyDraft");
+
+  const isConflict = state.tufEdit.kind === "conflict";
+  const isDirty = state.tufEdit.kind === "dirty" || isConflict;
+  const isPending = reqCoord.isPending("tuf") || reqCoord.isPending("rgb-global");
+  const tufOn = Boolean(state.presence?.tuf_connected);
+
+  if (conflictBanner && conflictText) {
+    conflictBanner.classList.toggle("hidden", !isConflict);
+    if (isConflict) {
+      conflictText.textContent = t("tuf_conflict_brightness", {
+        current: state.tufEdit.current?.brightness ?? state.kb.brightness,
+        draft: state.tufEdit.draft?.brightness ?? state.kb.brightness,
+      });
+    }
+  }
+
+  if (statusEl) {
+    statusEl.classList.remove("is-error", "is-ok");
+    if (state.tufLastApplyFeedback?.kind === "error") {
+      statusEl.textContent = state.tufLastApplyFeedback.text;
+      statusEl.classList.add("is-error");
+    } else if (isDirty) {
+      const labelMap = {
+        color: t("tuf_field_color"),
+        effect: t("tuf_field_effect"),
+        speed: t("tuf_field_speed"),
+        brightness: t("tuf_field_brightness"),
+      };
+      const names = (state.tufEdit.dirtyFields || []).map((k) => labelMap[k] || k);
+      const summary = names.length
+        ? t("tuf_unsaved_fields", { fields: names.join(", ") })
+        : t("tuf_no_pending");
+      statusEl.textContent = tufOn ? summary : `${summary} · ${t("tuf_status_disconnected")}`;
+    } else if (state.tufLastApplyFeedback) {
+      statusEl.textContent = state.tufLastApplyFeedback.text;
+      if (state.tufLastApplyFeedback.kind === "ok") statusEl.classList.add("is-ok");
+    } else {
+      statusEl.textContent = t("tuf_no_pending");
+    }
+  }
+
+  if (resetBtn) resetBtn.disabled = !isDirty || isPending;
+  if (applyBtn) {
+    applyBtn.disabled = !isDirty || isPending || !tufOn;
+    if (!reqCoord.isPending("tuf")) {
+      applyBtn.textContent = t("tuf_apply_btn");
+    }
+  }
+}
+
+function syncTufEditFromConfirmed() {
+  state.tufEdit = EditState.clean(createTufSnapshot(state.kb));
+  state.tufLastApplyFeedback = null;
+  renderTufApplyBar();
+}
+
+function updateTufDraft(mutator) {
+  const base = state.tufEdit.base || createTufSnapshot(state.kb);
+  const draft = createTufSnapshot(
+    state.tufEdit.kind === "dirty" || state.tufEdit.kind === "conflict"
+      ? state.tufEdit.draft
+      : base
+  );
+  mutator(draft);
+  const dirtyFields = computeTufDirtyFields(base, draft);
+  state.tufLastApplyFeedback = null;
+
+  if (dirtyFields.length === 0) {
+    if (state.tufEdit.kind === "conflict") {
+      state.tufEdit = EditState.clean(createTufSnapshot(state.kb));
+    } else {
+      state.tufEdit = EditState.clean(base);
+    }
+  } else if (state.tufEdit.kind === "conflict") {
+    state.tufEdit = EditState.conflict(base, draft, state.tufEdit.current, dirtyFields);
+  } else {
+    state.tufEdit = EditState.dirty(base, draft, dirtyFields);
+  }
+
+  const activeKb = getTufStudioKb();
+  setActiveInGroup("kbEffectGroup", activeKb.brightness === 0 ? "off" : activeKb.effect);
+  setActiveInGroup("kbSpeedGroup", activeKb.speed);
+  updateAccentUI();
+  renderTufApplyBar();
+}
+
+function resetTufDraft() {
+  state.tufEdit = EditState.clean(createTufSnapshot(state.kb));
+  state.tufLastApplyFeedback = null;
+  setActiveInGroup("kbEffectGroup", state.kb.brightness === 0 ? "off" : state.kb.effect);
+  setActiveInGroup("kbSpeedGroup", state.kb.speed);
+  updateAccentUI();
+  renderTufApplyBar();
+}
+
 function activeColor() {
-  return state.activeSlot === 2 ? state.kb.color2 : state.kb.color;
+  const kb = getTufStudioKb();
+  return state.activeSlot === 2 ? kb.color2 : kb.color;
 }
 
 function setActiveColor(rgb) {
-  if (state.activeSlot === 2) state.kb.color2 = rgb;
-  else state.kb.color = rgb;
+  const next = cloneRgb(rgb);
+  if (CONTROL_CENTER_ENABLED) {
+    updateTufDraft((d) => {
+      if (state.activeSlot === 2) d.color2 = next;
+      else d.color = next;
+    });
+    return;
+  }
+  if (state.activeSlot === 2) state.kb.color2 = next;
+  else state.kb.color = next;
 }
 
 function getMouseProfile() {
@@ -596,6 +862,9 @@ let wheelLastSentAt = 0;
 let wheelPendingApply = false;
 
 function scheduleLiveWheelApply(immediate = false) {
+  if (CONTROL_CENTER_ENABLED) {
+    return;
+  }
   if (immediate) {
     if (wheelThrottleTimer !== null) {
       clearTimeout(wheelThrottleTimer);
@@ -677,9 +946,20 @@ wheelCanvas.addEventListener("pointerup", finishWheelDrag);
 wheelCanvas.addEventListener("pointercancel", finishWheelDrag);
 
 // --- UI Sync ---
+function resolveKbEffectContextKey(effect, isOff) {
+  const eff = isOff ? "off" : String(effect || "static");
+  if (eff === "strobe") return "kb_ctx_strobe";
+  if (eff === "audio-reactive") return "kb_ctx_audio";
+  if (eff === "screen-sync") return "kb_ctx_screen";
+  if (eff === "battery-level") return "kb_ctx_battery";
+  if (eff === "dual-fade" || eff === "dual-pulse") return "kb_ctx_dual";
+  return "kb_ctx_hardware";
+}
+
 function updateAccentUI() {
-  const c1 = rgbToHex(state.kb.color);
-  const c2 = rgbToHex(state.kb.color2);
+  const kb = getTufStudioKb();
+  const c1 = rgbToHex(kb.color);
+  const c2 = rgbToHex(kb.color2);
   const cur = activeColor();
   const curHex = rgbToHex(cur);
 
@@ -688,21 +968,23 @@ function updateAccentUI() {
   $("inR").value = cur.r;
   $("inG").value = cur.g;
   $("inB").value = cur.b;
-  $("kbHexInput").value = curHex;
+  if (document.activeElement !== $("kbHexInput")) {
+    $("kbHexInput").value = curHex;
+  }
   updateWheelCursor(cur);
 
   const isDual =
-    state.kb.effect === "dual-fade" ||
-    state.kb.effect === "dual-pulse" ||
-    state.kb.effect === "audio-reactive";
-  const pct = Math.max(0, Math.min(100, Number(state.kb.brightness) || 0));
+    kb.effect === "dual-fade" ||
+    kb.effect === "dual-pulse" ||
+    kb.effect === "audio-reactive";
+  const pct = Math.max(0, Math.min(100, Number(kb.brightness) || 0));
   const off = pct === 0;
   const norm = pct / 100;
 
-function resolveLedStopColor(off, isDual, c1, c2) {
-  if (off) return "#222";
-  return isDual ? c2 : c1;
-}
+  function resolveLedStopColor(isZero, dual, hex1, hex2) {
+    if (isZero) return "#222";
+    return dual ? hex2 : hex1;
+  }
 
   $("gradStop1").setAttribute("stop-color", off ? "#222" : c1);
   $("gradStop2").setAttribute("stop-color", resolveLedStopColor(off, isDual, c1, c2));
@@ -739,7 +1021,12 @@ function resolveLedStopColor(off, isDual, c1, c2) {
   });
   $("kbPreviewMode").textContent = off
     ? t("preview_off")
-    : `${state.kb.effect.toUpperCase()} · ${state.kb.speed.toUpperCase()} · ${pct}%`;
+    : `${kb.effect.toUpperCase()} · ${kb.speed.toUpperCase()} · ${pct}%`;
+
+  const ctxNote = $("kbEffectContextNote");
+  if (ctxNote) {
+    ctxNote.textContent = t(resolveKbEffectContextKey(kb.effect, off));
+  }
 }
 
 function setActiveInGroup(groupId, val) {
@@ -814,7 +1101,7 @@ function setActiveHubSub(sub, options = {}) {
   }
 
   if (nextSub !== "tester") {
-    clearKbTesterPressed();
+    stopInputTesterCapture({ silentSync: true });
   }
 
   syncGamepadStream();
@@ -854,7 +1141,8 @@ function setActiveTab(target, options = {}) {
 
   const btn = document.querySelector(`.dev-tile[data-tab="${target}"]`);
   const panel = $(`tab-${target}`) || $(`panel-${target}`);
-  if (!btn || !panel) return;
+  if (!panel) return;
+  if (!btn && target !== "overview") return;
 
   if (target !== "settings") {
     state.lastNonSettingsTab = target;
@@ -864,7 +1152,7 @@ function setActiveTab(target, options = {}) {
     }
   }
   if (target !== "hub") {
-    clearKbTesterPressed();
+    stopInputTesterCapture({ silentSync: true });
   }
   state.activeTab = target;
 
@@ -886,8 +1174,45 @@ function setActiveTab(target, options = {}) {
     p.classList.toggle("active", p === panel);
   });
 
-  if (options.focusTab) {
+  if (options.focusTab && btn) {
     btn.focus();
+  }
+
+  if (CONTROL_CENTER_ENABLED && !options.fromRouter) {
+    const derivedRoute =
+      target === "overview"
+        ? routeCoord.getSnapshot().compactMode
+          ? "overview/compact"
+          : "overview"
+        : target === "hub"
+          ? requestedHubSub === "devices"
+            ? "devices"
+            : requestedHubSub === "monitors"
+              ? "devices/monitors"
+              : requestedHubSub === "tester"
+                ? "lab/mouse"
+                : requestedHubSub === "games"
+                  ? "profiles"
+                  : requestedHubSub === "openrgb"
+                    ? "rgb/openrgb"
+                    : requestedHubSub === "gamepad"
+                      ? "lab/gamepad"
+                      : "devices"
+          : target === "keyboard"
+            ? "rgb/tuf"
+            : target === "motospeed"
+              ? "rgb/motospeed"
+              : target === "mouse"
+                ? "devices/mouse"
+                : target === "bloody"
+                  ? "devices/bloody"
+                  : target === "audio"
+                    ? "audio/outputs"
+                    : target === "settings"
+                      ? "settings/general"
+                      : "overview";
+    routeCoord.navigate(derivedRoute, { pushHistory: false });
+    syncControlCenterNavChrome();
   }
 
   if (target === "hub") {
@@ -905,22 +1230,29 @@ function setActiveTab(target, options = {}) {
     loadMotospeedStatus();
   } else if (target === "mouse") {
     const tasks = [];
-    if (!state.winMouseLoadedOnce) tasks.push(loadWindowsMouseSettings());
+    if (!state.winMouseLoadedOnce && state.capabilities?.pointerSettings?.kind === "writable") {
+      tasks.push(loadWindowsMouseSettings());
+    }
     if (state.presence.mouse_connected && !state.mouseLoadedOnce) {
       tasks.push(loadAttackSharkStatus(false));
     }
     if (tasks.length) Promise.allSettled(tasks);
   } else if (target === "bloody") {
     const tasks = [loadBloodyStatus()];
-    if (!state.winMouseLoadedOnce) tasks.push(loadWindowsMouseSettings());
+    if (!state.winMouseLoadedOnce && state.capabilities?.pointerSettings?.kind === "writable") {
+      tasks.push(loadWindowsMouseSettings());
+    }
     Promise.allSettled(tasks);
   } else if (target === "audio") {
-    Promise.allSettled([
+    const audioTasks = [
       loadAudioDevices(),
-      loadAppAudioSessions(),
       refreshMicMuteStatus(),
       refreshHeadsetBatterySilent(),
-    ]);
+    ];
+    if (state.capabilities?.perAppMixer?.kind === "writable") {
+      audioTasks.push(loadAppAudioSessions());
+    }
+    Promise.allSettled(audioTasks);
   } else if (target === "settings") {
     loadAudioDevices();
   }
@@ -989,16 +1321,69 @@ if (tabStrip) {
   });
 }
 
-// Escape cancels hotkey recording or closes Settings view and restores focus cleanly
+// Layered Escape handling: hotkey recording -> modal dialog -> nav drawer -> settings -> back
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && state.recordingHotkeyAction) {
+  if (e.key !== "Escape") return;
+  const confirmDlg = $("modalConfirmAction");
+  if (confirmDlg && confirmDlg.open) {
+    e.preventDefault();
+    closeConfirmActionDialog();
+    return;
+  }
+  const importDlg = $("modalImportPreview");
+  if (importDlg && importDlg.open) {
+    e.preventDefault();
+    closeImportPreviewDialog();
+    return;
+  }
+  if (state.inputTesterCapturing && !state.recordingHotkeyAction) {
+    e.preventDefault();
+    stopInputTesterCapture();
+    return;
+  }
+  if (CONTROL_CENTER_ENABLED) {
+    const draftDlg = $("modalDraftGuard");
+    if (draftDlg && draftDlg.open) {
+      e.preventDefault();
+      closeDraftGuardDialog();
+      return;
+    }
+    const dialog = $("modalSyncAll");
+    const layerRes = routeCoord.handleEscape({
+      recordingHotkey: Boolean(state.recordingHotkeyAction),
+    });
+    if (layerRes.layer === "hotkey") {
+      e.preventDefault();
+      e.stopPropagation();
+      state.recordingHotkeyAction = null;
+      renderHotkeyStatus(state.hotkeyStatus);
+      return;
+    }
+    if (layerRes.layer === "dialog" || (dialog && dialog.open)) {
+      e.preventDefault();
+      closeSyncDialog();
+      return;
+    }
+    if (layerRes.layer === "drawer") {
+      e.preventDefault();
+      closeNavDrawer({ restoreFocus: true });
+      return;
+    }
+    if (layerRes.layer === "settings") {
+      e.preventDefault();
+      performCcBackNavigation();
+      return;
+    }
+    return;
+  }
+  if (state.recordingHotkeyAction) {
     e.preventDefault();
     e.stopPropagation();
     state.recordingHotkeyAction = null;
     renderHotkeyStatus(state.hotkeyStatus);
     return;
   }
-  if (e.key === "Escape" && state.activeTab === "settings") {
+  if (state.activeTab === "settings") {
     e.preventDefault();
     const restoreTab = state.lastNonSettingsTab || "keyboard";
     setActiveTab(restoreTab, { skipLoad: true });
@@ -1018,8 +1403,125 @@ document.addEventListener("keydown", (e) => {
 });
 
 // --- Keyboard Commands ---
+async function applyTufDraft() {
+  if (!state.presence?.tuf_connected) {
+    state.tufLastApplyFeedback = { kind: "error", text: t("tuf_status_disconnected") };
+    renderTufApplyBar();
+    return false;
+  }
+  if (reqCoord.isPending("rgb-global")) {
+    state.tufLastApplyFeedback = { kind: "warn", text: t("tuf_status_sync_blocked") };
+    renderTufApplyBar();
+    return false;
+  }
+  const guard = reqCoord.begin("tuf", "set_tuf_rgb", "tuf");
+  if (!guard.allowed) return false;
+
+  const applyBtn = $("btnTufApplyDraft");
+  if (applyBtn) {
+    applyBtn.disabled = true;
+    applyBtn.textContent = t("tuf_applying_btn");
+  }
+  renderTufApplyBar();
+
+  const draft = createTufSnapshot(getTufStudioKb());
+  const confirmed = createTufSnapshot(state.kb);
+  const needRgb =
+    !rgbEqual(draft.color, confirmed.color) ||
+    !rgbEqual(draft.color2, confirmed.color2) ||
+    draft.effect !== confirmed.effect ||
+    draft.speed !== confirmed.speed;
+  const needBright = draft.brightness !== confirmed.brightness;
+
+  try {
+    if (needRgb) {
+      await invoke("set_tuf_rgb", {
+        color: draft.color,
+        color2: draft.color2,
+        effect: draft.effect,
+        speed: draft.speed,
+      });
+    }
+    let appliedBright = draft.brightness;
+    if (needBright) {
+      const resBright = await invoke("set_tuf_brightness", { level: draft.brightness });
+      if (typeof resBright === "number") appliedBright = resBright;
+    }
+    if (!reqCoord.isCurrent("tuf", guard.opSeq, "tuf", guard.generation)) {
+      return false;
+    }
+    reqCoord.complete(
+      "tuf",
+      guard.opSeq,
+      "tuf",
+      guard.generation,
+      RequestState.accepted("set_tuf_rgb", "tuf", guard.opSeq)
+    );
+    state.kb.color = cloneRgb(draft.color);
+    state.kb.color2 = cloneRgb(draft.color2);
+    state.kb.effect = draft.effect;
+    state.kb.speed = draft.speed;
+    state.kb.brightness = appliedBright;
+    if (appliedBright > 0) state.lastNonzeroBrightness = appliedBright;
+    state.tufEdit = EditState.clean(createTufSnapshot(state.kb));
+    state.tufLastApplyFeedback = { kind: "ok", text: t("tuf_status_accepted") };
+    setActiveInGroup("kbEffectGroup", state.kb.brightness === 0 ? "off" : state.kb.effect);
+    setActiveInGroup("kbSpeedGroup", state.kb.speed);
+    updateAccentUI();
+    renderTufApplyBar();
+    renderOverview();
+    return true;
+  } catch (err) {
+    reqCoord.complete(
+      "tuf",
+      guard.opSeq,
+      "tuf",
+      guard.generation,
+      RequestState.failed("set_tuf_rgb", "tuf", guard.opSeq, String(err))
+    );
+    state.tufLastApplyFeedback = { kind: "error", text: t("tuf_status_error", { err }) };
+    renderTufApplyBar();
+    return false;
+  }
+}
+
+const btnTufResetDraft = $("btnTufResetDraft");
+if (btnTufResetDraft) {
+  btnTufResetDraft.addEventListener("click", resetTufDraft);
+}
+const btnTufApplyDraft = $("btnTufApplyDraft");
+if (btnTufApplyDraft) {
+  btnTufApplyDraft.addEventListener("click", () => {
+    applyTufDraft();
+  });
+}
+const btnTufUseCurrent = $("btnTufUseCurrent");
+if (btnTufUseCurrent) {
+  btnTufUseCurrent.addEventListener("click", () => {
+    if (state.tufEdit.kind !== "conflict") return;
+    const confirmed = createTufSnapshot(state.kb);
+    const nextDraft = createTufSnapshot(state.tufEdit.draft);
+    nextDraft.brightness = confirmed.brightness;
+    const dirtyFields = computeTufDirtyFields(confirmed, nextDraft);
+    state.tufLastApplyFeedback = null;
+    state.tufEdit = dirtyFields.length
+      ? EditState.dirty(confirmed, nextDraft, dirtyFields)
+      : EditState.clean(confirmed);
+    setActiveInGroup("kbEffectGroup", nextDraft.brightness === 0 ? "off" : nextDraft.effect);
+    setActiveInGroup("kbSpeedGroup", nextDraft.speed);
+    updateAccentUI();
+    renderTufApplyBar();
+  });
+}
+
 async function applyKeyboardRgb(notify = false) {
   updateAccentUI();
+  if (reqCoord.isPending("rgb-global")) {
+    if (notify) showToast(t("sync_dialog_applying"));
+    return;
+  }
+  const guard = reqCoord.begin("tuf", "set_tuf_rgb", "tuf");
+  if (!guard.allowed) return;
   try {
     await invoke("set_tuf_rgb", {
       color: state.kb.color,
@@ -1027,8 +1529,11 @@ async function applyKeyboardRgb(notify = false) {
       effect: state.kb.effect,
       speed: state.kb.speed,
     });
+    reqCoord.complete("tuf", guard.opSeq, "tuf", guard.generation, RequestState.accepted("set_tuf_rgb", "tuf", guard.opSeq));
     if (notify) showToast(t("toast_color_applied"));
+    renderOverview();
   } catch (err) {
+    reqCoord.complete("tuf", guard.opSeq, "tuf", guard.generation, RequestState.failed("set_tuf_rgb", "tuf", guard.opSeq, String(err)));
     showToast(t("toast_tuf_error", { err }));
   }
 }
@@ -1037,7 +1542,26 @@ $("btnApplyKbColor").addEventListener("click", () => {
   const rgb = hexToRgb($("kbHexInput").value);
   if (!rgb) return showToast(t("toast_invalid_hex"));
   setActiveColor(rgb);
-  applyKeyboardRgb(true);
+  if (!CONTROL_CENTER_ENABLED) applyKeyboardRgb(true);
+});
+
+$("kbHexInput").addEventListener("input", () => {
+  if (!CONTROL_CENTER_ENABLED) return;
+  const clean = $("kbHexInput").value.trim().replace(/^#/, "");
+  if (clean.length === 6) {
+    const rgb = hexToRgb(clean);
+    if (rgb) setActiveColor(rgb);
+  }
+});
+
+$("kbHexInput").addEventListener("change", () => {
+  if (!CONTROL_CENTER_ENABLED) return;
+  const rgb = hexToRgb($("kbHexInput").value);
+  if (rgb) {
+    setActiveColor(rgb);
+  } else {
+    $("kbHexInput").value = rgbToHex(activeColor());
+  }
 });
 
 ["inR", "inG", "inB"].forEach((id) => {
@@ -1048,7 +1572,7 @@ $("btnApplyKbColor").addEventListener("click", () => {
       b: Math.max(0, Math.min(255, Number($("inB").value) || 0)),
     };
     setActiveColor(rgb);
-    applyKeyboardRgb(false);
+    if (!CONTROL_CENTER_ENABLED) applyKeyboardRgb(false);
   });
 });
 
@@ -1057,7 +1581,7 @@ document.querySelectorAll("#quickSwatches .swatch").forEach((btn) => {
     const rgb = hexToRgb(btn.dataset.hex);
     if (rgb) {
       setActiveColor(rgb);
-      applyKeyboardRgb(false);
+      if (!CONTROL_CENTER_ENABLED) applyKeyboardRgb(false);
     }
   });
 });
@@ -1069,20 +1593,32 @@ function restoreBrightnessLevel() {
 let brightDebounce = null;
 function applyBrightnessSmooth(level) {
   const clamped = Math.max(0, Math.min(100, Number(level) || 0));
+  if (CONTROL_CENTER_ENABLED) {
+    updateTufDraft((d) => {
+      d.brightness = clamped;
+    });
+    return;
+  }
   state.kb.brightness = clamped;
   if (clamped > 0) state.lastNonzeroBrightness = clamped;
   setActiveInGroup("kbEffectGroup", clamped === 0 ? "off" : state.kb.effect);
   updateAccentUI();
+  if (reqCoord.isPending("rgb-global")) return;
   clearTimeout(brightDebounce);
   brightDebounce = setTimeout(async () => {
+    const guard = reqCoord.begin("tuf-bright", "set_tuf_brightness", "tuf");
+    if (!guard.allowed) return;
     try {
       const applied = await invoke("set_tuf_brightness", { level: clamped });
-      if (typeof applied === "number") {
+      if (typeof applied === "number" && reqCoord.isCurrent("tuf-bright", guard.opSeq, "tuf", guard.generation)) {
+        reqCoord.complete("tuf-bright", guard.opSeq, "tuf", guard.generation, RequestState.verified("set_tuf_brightness", "tuf", guard.opSeq, applied));
         state.kb.brightness = applied;
         if (applied > 0) state.lastNonzeroBrightness = applied;
         updateAccentUI();
+        renderOverview();
       }
     } catch (err) {
+      reqCoord.complete("tuf-bright", guard.opSeq, "tuf", guard.generation, RequestState.failed("set_tuf_brightness", "tuf", guard.opSeq, String(err)));
       showToast(t("toast_brightness_error", { err }));
     }
   }, 35);
@@ -1095,7 +1631,8 @@ $("kbBrightnessSlider").addEventListener("input", (e) => {
 document.querySelectorAll("#kbBrightQuick button").forEach((btn) => {
   btn.addEventListener("click", () => {
     const val = Number(btn.dataset.val);
-    if (val === 0 && state.kb.brightness === 0) {
+    const curBright = getTufStudioKb().brightness;
+    if (val === 0 && curBright === 0) {
       applyBrightnessSmooth(restoreBrightnessLevel());
     } else {
       applyBrightnessSmooth(val);
@@ -1106,6 +1643,20 @@ document.querySelectorAll("#kbBrightQuick button").forEach((btn) => {
 document.querySelectorAll("#kbEffectGroup button").forEach((btn) => {
   btn.addEventListener("click", async () => {
     const val = btn.dataset.val;
+    if (CONTROL_CENTER_ENABLED) {
+      if (val === "off") {
+        const curBright = getTufStudioKb().brightness;
+        updateTufDraft((d) => {
+          d.brightness = curBright === 0 ? restoreBrightnessLevel() : 0;
+        });
+        return;
+      }
+      updateTufDraft((d) => {
+        if (d.brightness === 0) d.brightness = restoreBrightnessLevel();
+        d.effect = val;
+      });
+      return;
+    }
     if (val === "off") {
       if (state.kb.brightness === 0) {
         const restored = restoreBrightnessLevel();
@@ -1131,6 +1682,12 @@ document.querySelectorAll("#kbEffectGroup button").forEach((btn) => {
 
 document.querySelectorAll("#kbSpeedGroup button").forEach((btn) => {
   btn.addEventListener("click", () => {
+    if (CONTROL_CENTER_ENABLED) {
+      updateTufDraft((d) => {
+        d.speed = btn.dataset.val;
+      });
+      return;
+    }
     state.kb.speed = btn.dataset.val;
     setActiveInGroup("kbSpeedGroup", state.kb.speed);
     applyKeyboardRgb(false);
@@ -1149,6 +1706,7 @@ document.querySelectorAll("#profilePills .prof-btn").forEach((btn) => {
       document.querySelectorAll("#profilePills .prof-btn").forEach((b) => {
         b.classList.toggle("active", Number(b.dataset.profile) === idx);
       });
+      syncTufEditFromConfirmed();
       setActiveInGroup("kbEffectGroup", kb.brightness === 0 ? "off" : kb.effect);
       setActiveInGroup("kbSpeedGroup", kb.speed);
       updateAccentUI();
@@ -1211,6 +1769,15 @@ function renderPresets() {
     delBtn.textContent = "×";
 
     selectBtn.addEventListener("click", async () => {
+      if (CONTROL_CENTER_ENABLED) {
+        updateTufDraft((d) => {
+          d.color = cloneRgb(p.color);
+          d.color2 = cloneRgb(p.color2 || p.color);
+          d.effect = p.effect;
+          if (d.brightness === 0) d.brightness = restoreBrightnessLevel();
+        });
+        return;
+      }
       state.kb.color = p.color;
       state.kb.color2 = p.color2 || p.color;
       state.kb.effect = p.effect;
@@ -1260,7 +1827,109 @@ $("btnSavePreset").addEventListener("click", async () => {
   }
 });
 
+// --- Reusable Safety Confirmation Dialog (#modalConfirmAction) ---
+let confirmActionContext = null;
+
+function closeConfirmActionDialog() {
+  const dlg = $("modalConfirmAction");
+  const triggerId = confirmActionContext?.triggerId || null;
+  if (dlg && dlg.open) dlg.close();
+  confirmActionContext = null;
+  if (triggerId) {
+    const el = $(triggerId);
+    if (el && !el.classList.contains("hidden")) requestAnimationFrame(() => el.focus());
+  }
+}
+
+function openConfirmActionDialog(opts) {
+  const dlg = $("modalConfirmAction");
+  if (!dlg) return;
+  confirmActionContext = {
+    triggerId: opts.triggerId || document.activeElement?.id || null,
+    onProceed: opts.onProceed || null,
+    onSecondary: opts.onSecondary || null,
+  };
+  $("confirmActionTitle").textContent = opts.title || "";
+  $("confirmActionDesc").textContent = opts.desc || "";
+
+  const listEl = $("confirmActionList");
+  if (listEl) {
+    const items = Array.isArray(opts.items) ? opts.items : [];
+    listEl.classList.toggle("hidden", items.length === 0);
+    const frag = document.createDocumentFragment();
+    items.forEach((txt) => {
+      const li = document.createElement("li");
+      li.textContent = txt;
+      frag.appendChild(li);
+    });
+    listEl.replaceChildren(frag);
+  }
+
+  const secBtn = $("btnConfirmActionSecondary");
+  if (secBtn) {
+    if (opts.secondaryLabel) {
+      secBtn.textContent = opts.secondaryLabel;
+      secBtn.classList.remove("hidden");
+    } else {
+      secBtn.classList.add("hidden");
+    }
+  }
+  const procBtn = $("btnConfirmActionProceed");
+  if (procBtn) {
+    procBtn.textContent = opts.proceedLabel || t("apply_btn");
+    procBtn.disabled = false;
+  }
+
+  if (!dlg.open && typeof dlg.showModal === "function") {
+    dlg.showModal();
+  }
+  const cancelBtn = $("btnConfirmActionCancel");
+  if (cancelBtn) {
+    cancelBtn.focus();
+    requestAnimationFrame(() => cancelBtn.focus());
+  }
+}
+
 // --- Universal Windows Mouse Settings (Works for ANY mouse brand!) ---
+function readWinMouseForm() {
+  return {
+    pointerSpeed: Math.max(1, Math.min(20, Number($("winMousePointerSpeed")?.value) || 10)),
+    enhancePointerPrecision: Boolean($("winMouseDisableAccel")?.checked),
+    wheelScrollLines: Math.max(1, Math.min(20, Number($("winMouseScrollLines")?.value) || 3)),
+    doubleClickMs: Math.max(200, Math.min(900, Number($("winMouseDblClick")?.value) || 500)),
+  };
+}
+
+function getWinMouseDiffs() {
+  if (!state.winMouse) return [];
+  const cur = readWinMouseForm();
+  const prev = state.winMouse;
+  const diffs = [];
+  const prevSpeed = Math.max(1, Math.min(20, Number(prev.pointer_speed) || 10));
+  const prevAccel = Boolean(prev.enhance_pointer_precision);
+  const prevScroll = Math.max(1, Math.min(20, Number(prev.wheel_scroll_lines) || 3));
+  const prevDbl = Math.max(200, Math.min(900, Number(prev.double_click_ms) || 500));
+
+  if (cur.pointerSpeed !== prevSpeed) {
+    diffs.push(t("win_mouse_diff_speed", { from: prevSpeed, to: cur.pointerSpeed }));
+  }
+  if (cur.enhancePointerPrecision !== prevAccel) {
+    diffs.push(
+      t("win_mouse_diff_accel", {
+        from: prevAccel ? t("win_mouse_accel_pos_on") : t("win_mouse_accel_pos_off"),
+        to: cur.enhancePointerPrecision ? t("win_mouse_accel_pos_on") : t("win_mouse_accel_pos_off"),
+      })
+    );
+  }
+  if (cur.wheelScrollLines !== prevScroll) {
+    diffs.push(t("win_mouse_diff_scroll", { from: prevScroll, to: cur.wheelScrollLines }));
+  }
+  if (cur.doubleClickMs !== prevDbl) {
+    diffs.push(t("win_mouse_diff_dbl", { from: prevDbl, to: cur.doubleClickMs }));
+  }
+  return diffs;
+}
+
 function updateWinMouseLabels() {
   const speedEl = $("winMousePointerSpeed");
   const scrollEl = $("winMouseScrollLines");
@@ -1273,11 +1942,12 @@ function updateWinMouseLabels() {
   $("lblWinMouseScrollLines").textContent = t("win_mouse_scroll_val", { val: scrollEl.value });
   $("lblWinMouseDblClick").textContent = t("win_mouse_dblclick_val", { val: dblEl.value });
 
-  const accelDisabled = Boolean(accelEl.checked);
-  badgeEl.textContent = accelDisabled
-    ? t("win_mouse_accel_off_badge")
-    : t("win_mouse_accel_on_badge");
-  badgeEl.classList.toggle("is-accel-on", !accelDisabled);
+  const enhanceOn = Boolean(accelEl.checked);
+  badgeEl.textContent = enhanceOn
+    ? t("win_mouse_accel_pos_on")
+    : t("win_mouse_accel_pos_off");
+  badgeEl.classList.toggle("is-accel-on", enhanceOn);
+  state.winMouseDirty = getWinMouseDiffs().length > 0;
 }
 
 function renderWindowsMouseUI(wm) {
@@ -1301,11 +1971,57 @@ function renderWindowsMouseUI(wm) {
   $("winMousePointerSpeed").value = String(speed);
   $("winMouseScrollLines").value = String(scroll);
   $("winMouseDblClick").value = String(dbl);
-  // Checked = Acceleration Disabled (enhance_pointer_precision === false)
-  $("winMouseDisableAccel").checked = !Boolean(wm.enhance_pointer_precision);
+  // Positive polarity: checked === enhance_pointer_precision
+  $("winMouseDisableAccel").checked = Boolean(wm.enhance_pointer_precision);
 
+  const errEl = $("winMouseErrorNotice");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  state.winMouseDirty = false;
   updateWinMouseLabels();
   syncMouseTileUI();
+}
+
+function discardWinMouseDraft() {
+  if (state.winMouse) {
+    renderWindowsMouseUI(state.winMouse);
+  } else {
+    state.winMouseDirty = false;
+  }
+}
+
+async function applyWindowsMouseSettingsFromForm() {
+  const btn = $("btnWinMouseApply");
+  const errEl = $("winMouseErrorNotice");
+  const { pointerSpeed, enhancePointerPrecision, wheelScrollLines, doubleClickMs } = readWinMouseForm();
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const applied = await invoke("apply_windows_mouse_settings", {
+      pointerSpeed,
+      enhancePointerPrecision,
+      wheelScrollLines,
+      doubleClickMs,
+    });
+    renderWindowsMouseUI(applied);
+    showToast(t("win_mouse_applied_toast"));
+    return true;
+  } catch (err) {
+    const msg = t("win_mouse_error_toast", { err });
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove("hidden");
+    }
+    showToast(msg);
+    return false;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function loadWindowsMouseSettings() {
@@ -1322,28 +2038,20 @@ async function loadWindowsMouseSettings() {
 });
 $("winMouseDisableAccel").addEventListener("change", updateWinMouseLabels);
 
-$("btnWinMouseApply").addEventListener("click", async () => {
-  const btn = $("btnWinMouseApply");
-  const pointerSpeed = Math.max(1, Math.min(20, Number($("winMousePointerSpeed").value) || 10));
-  const enhancePointerPrecision = !Boolean($("winMouseDisableAccel").checked);
-  const wheelScrollLines = Math.max(1, Math.min(20, Number($("winMouseScrollLines").value) || 3));
-  const doubleClickMs = Math.max(200, Math.min(900, Number($("winMouseDblClick").value) || 500));
-
-  btn.disabled = true;
-  try {
-    const applied = await invoke("apply_windows_mouse_settings", {
-      pointerSpeed,
-      enhancePointerPrecision,
-      wheelScrollLines,
-      doubleClickMs,
-    });
-    renderWindowsMouseUI(applied);
-    showToast(t("win_mouse_applied_toast"));
-  } catch (err) {
-    showToast(t("win_mouse_error_toast", { err }));
-  } finally {
-    btn.disabled = false;
+$("btnWinMouseApply").addEventListener("click", () => {
+  const diffs = getWinMouseDiffs();
+  if (state.winMouse && diffs.length === 0) {
+    showToast(t("win_mouse_no_changes"));
+    return;
   }
+  openConfirmActionDialog({
+    triggerId: "btnWinMouseApply",
+    title: t("win_mouse_confirm_title"),
+    desc: t("win_mouse_confirm_desc"),
+    items: diffs,
+    proceedLabel: t("win_mouse_confirm_apply"),
+    onProceed: applyWindowsMouseSettingsFromForm,
+  });
 });
 
 // --- Mouse Tile Sync (Hides duplicate generic tile when only A4Tech Bloody is connected) ---
@@ -1360,7 +2068,7 @@ function syncMouseTileUI() {
   const mouseMount = $("mouseWinMouseMount");
   const bloodyMount = $("bloodyWinMouseMount");
 
-  if (bloodyOnly) {
+  if (!CONTROL_CENTER_ENABLED && bloodyOnly) {
     if (tile) tile.classList.add("hidden");
     if (winMouseCard && bloodyMount && winMouseCard.parentElement !== bloodyMount) {
       bloodyMount.appendChild(winMouseCard);
@@ -1385,6 +2093,7 @@ function syncMouseTileUI() {
   document.querySelectorAll("#tab-mouse .as-only").forEach((el) => {
     el.classList.toggle("hidden", !asConnected);
   });
+  syncMouseConnectionStateUI();
 
   if (asConnected) {
     nameEl.textContent = "Attack Shark";
@@ -1408,6 +2117,74 @@ function syncMouseTileUI() {
 }
 
 // --- Mouse (Attack Shark X11) ---
+function hasDirtyMouseDraft() {
+  const pollingDirty =
+    CONTROL_CENTER_ENABLED &&
+    state.mouse &&
+    state.mousePollingDraft !== null &&
+    state.mousePollingDraft !== state.mouse.polling_rate_hz;
+  return Boolean(
+    state.mouseDpiDirty ||
+      state.mouseLightDirty ||
+      state.mouseButtonsDirty ||
+      pollingDirty
+  );
+}
+
+function syncMouseConnectionStateUI() {
+  const connected = Boolean(state.presence?.mouse_connected);
+  const dpiBtn = $("btnApplyMouseDpi");
+  const pollBtn = $("btnApplyMousePolling");
+  const lightBtn = $("btnApplyMouseLight");
+  const btnsBtn = $("btnApplyMouseButtons");
+  const discNotice = $("mouseDisconnectedNotice");
+
+  if (dpiBtn) dpiBtn.disabled = !connected || reqCoord.isPending("mouse-dpi");
+  if (lightBtn) lightBtn.disabled = !connected || reqCoord.isPending("mouse-lighting");
+  if (btnsBtn) btnsBtn.disabled = !connected || reqCoord.isPending("mouse-buttons");
+  if (pollBtn) {
+    const pollChanged =
+      state.mouse &&
+      state.mousePollingDraft !== null &&
+      state.mousePollingDraft !== state.mouse.polling_rate_hz;
+    pollBtn.disabled = !connected || !pollChanged || reqCoord.isPending("mouse-polling");
+  }
+  if (discNotice) {
+    const showDisc = !connected && (hasDirtyMouseDraft() || state.mouseLoadedOnce);
+    discNotice.classList.toggle("hidden", !showDisc);
+  }
+}
+
+function discardMouseDrafts() {
+  if (state.mouseConfirmed) {
+    const copy = JSON.parse(JSON.stringify(state.mouseConfirmed));
+    state.mouse = copy;
+    state.mousePollingDraft = copy.polling_rate_hz;
+    setActiveInGroup("mousePollingGroup", copy.polling_rate_hz);
+    setActiveInGroup("mouseLodGroup", copy.dpi.lift_off_distance);
+    $("mouseAngleSnap").checked = Boolean(copy.dpi.angle_snap);
+    $("mouseMotionSync").checked = Boolean(copy.dpi.motion_sync);
+    $("mouseRipple").checked = Boolean(copy.dpi.ripple_control);
+    $("mouseLightMode").value = copy.lighting.mode;
+    $("mouseLightColor").value = rgbToHex(copy.lighting.color).toLowerCase();
+    $("mouseBright").value = copy.lighting.brightness;
+    $("mouseSpeed").value = copy.lighting.led_speed;
+    $("mouseDebounce").value = copy.lighting.debounce_ms;
+    $("mouseSleep").value = copy.lighting.sleep_minutes;
+    updateMouseSliderLabels();
+    renderDpiStages(copy.dpi);
+  }
+  if (Array.isArray(state.mouseButtonsConfirmed) && state.mouseButtonsConfirmed.length) {
+    renderMouseButtons(JSON.parse(JSON.stringify(state.mouseButtonsConfirmed)));
+  }
+  state.mouseDpiDirty = false;
+  state.mouseLightDirty = false;
+  state.mouseButtonsDirty = false;
+  const diffNote = $("mouseDpiDiffNote");
+  if (diffNote) diffNote.classList.add("hidden");
+  syncMouseConnectionStateUI();
+}
+
 function updateMouseSliderLabels() {
   $("lblMouseBright").textContent = `${$("mouseBright").value}/8`;
   $("lblMouseSpeed").textContent = `${$("mouseSpeed").value}/5`;
@@ -1431,6 +2208,8 @@ function renderDpiStages(dpiConfig) {
     chk.checked = Boolean(st.enabled);
     chk.addEventListener("change", (e) => {
       state.mouse.dpi.stages[idx].enabled = e.target.checked;
+      state.mouseDpiDirty = true;
+      state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
     });
     label.append(chk, document.createTextNode(` ${t("dpi_stage_label", { stage: st.stage })}`));
 
@@ -1442,7 +2221,11 @@ function renderDpiStages(dpiConfig) {
     col.setAttribute("aria-label", t("dpi_stage_color_aria", { stage: st.stage }));
     col.addEventListener("input", (e) => {
       const rgb = hexToRgb(e.target.value);
-      if (rgb) state.mouse.dpi.stages[idx].color = rgb;
+      if (rgb) {
+        state.mouse.dpi.stages[idx].color = rgb;
+        state.mouseDpiDirty = true;
+        state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
+      }
     });
 
     head.append(label, col);
@@ -1455,10 +2238,16 @@ function renderDpiStages(dpiConfig) {
     dpiInput.step = "50";
     dpiInput.value = String(st.dpi);
     dpiInput.setAttribute("aria-label", t("dpi_stage_value_aria", { stage: st.stage }));
+    dpiInput.addEventListener("input", () => {
+      state.mouseDpiDirty = true;
+      state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
+    });
     dpiInput.addEventListener("change", (e) => {
       const val = Math.max(50, Math.min(26000, Number(e.target.value) || 800));
       state.mouse.dpi.stages[idx].dpi = val;
       e.target.value = String(val);
+      state.mouseDpiDirty = true;
+      state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
     });
 
     card.append(head, dpiInput);
@@ -1467,8 +2256,38 @@ function renderDpiStages(dpiConfig) {
   grid.replaceChildren(frag);
 }
 
-function renderMouseUI(m) {
+function renderMouseUI(m, options = {}) {
+  if (!m) return;
+  const swapNotice = $("mouseModelSwapNotice");
+
+  if (options.preserveDirtyDraft && hasDirtyMouseDraft() && state.mouse) {
+    state.mouse.connected = m.connected;
+    state.mouse.connection_mode = m.connection_mode;
+    $("badgeMouse").textContent = m.connected
+      ? t("mouse_connected", { mode: m.connection_mode })
+      : t("mouse_disconnected");
+    $("badgeMouse").classList.toggle("online", Boolean(m.connected));
+    if (m.battery_percent !== null && m.battery_percent !== undefined) {
+      renderMouseBattery({
+        connected: m.connected,
+        percent: m.battery_percent,
+        state: m.battery_state,
+      });
+    }
+    syncMouseTileUI();
+    return;
+  }
+
   state.mouse = m;
+  state.mouseConfirmed = JSON.parse(JSON.stringify(m));
+  state.mousePollingDraft = m.polling_rate_hz;
+  state.mouseDpiDirty = false;
+  state.mouseLightDirty = false;
+  if (m.model) state.mouseLastModel = m.model;
+  if (swapNotice && !options.keepSwapNotice) {
+    swapNotice.classList.add("hidden");
+  }
+
   $("badgeMouse").textContent = m.connected
     ? t("mouse_connected", { mode: m.connection_mode })
     : t("mouse_disconnected");
@@ -1524,8 +2343,12 @@ const BUTTON_ACTIONS = [
   ["disabled", "btn_action_disabled"],
 ];
 
-function renderMouseButtons(bindings) {
+function renderMouseButtons(bindings, options = {}) {
   state.mouseButtons = bindings;
+  if (!options.preserveDirty) {
+    state.mouseButtonsConfirmed = JSON.parse(JSON.stringify(bindings));
+    state.mouseButtonsDirty = false;
+  }
   const grid = $("mouseButtonsGrid");
   if (!grid) return;
   const frag = document.createDocumentFragment();
@@ -1554,6 +2377,8 @@ function renderMouseButtons(bindings) {
     });
     select.addEventListener("change", (e) => {
       state.mouseButtons[idx].action = e.target.value;
+      state.mouseButtonsDirty = true;
+      state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
     });
 
     card.append(head, select);
@@ -1571,22 +2396,48 @@ async function loadAttackSharkStatus(refresh = false) {
     ]);
 
     if (statusRes.status === "fulfilled") {
+      const fresh = statusRes.value;
+      const prevModel = state.mouseLastModel;
+      const modelSwapped = Boolean(
+        hasDirtyMouseDraft() &&
+          prevModel &&
+          fresh?.model &&
+          fresh.model !== prevModel
+      );
       state.mouseLoadedOnce = true;
-      renderMouseUI(statusRes.value);
+
+      if (modelSwapped) {
+        const swapNotice = $("mouseModelSwapNotice");
+        renderMouseUI(fresh, { keepSwapNotice: true });
+        if (swapNotice) {
+          swapNotice.textContent = t("mouse_model_swap_notice", {
+            prev: prevModel,
+            next: fresh.model,
+          });
+          swapNotice.classList.remove("hidden");
+        }
+      } else if (hasDirtyMouseDraft()) {
+        renderMouseUI(fresh, { preserveDirtyDraft: true });
+      } else {
+        renderMouseUI(fresh);
+      }
+
       const nextProfile = getMouseProfile();
-      if (nextProfile !== profile) {
+      if (nextProfile !== profile && !modelSwapped) {
         const refreshedBtns = await invoke("get_mouse_buttons", {
           profile: nextProfile,
           refresh: Boolean(refresh),
         });
-        renderMouseButtons(refreshedBtns);
+        if (!state.mouseButtonsDirty) {
+          renderMouseButtons(refreshedBtns);
+        }
         return;
       }
     } else if (state.presence.mouse_connected) {
       showToast(t("toast_mouse_error", { err: statusRes.reason }));
     }
 
-    if (btnsRes.status === "fulfilled") {
+    if (btnsRes.status === "fulfilled" && (!state.mouseButtonsDirty || !hasDirtyMouseDraft())) {
       renderMouseButtons(btnsRes.value);
     }
   } catch (err) {
@@ -1594,17 +2445,67 @@ async function loadAttackSharkStatus(refresh = false) {
   }
 }
 
-$("btnApplyMouseButtons").addEventListener("click", async () => {
-  if (!state.mouseButtons.length) return;
+async function performApplyMouseButtons() {
+  if (!state.mouseButtons.length || !state.presence?.mouse_connected) return false;
+  const guard = reqCoord.begin("mouse-buttons", "apply_mouse_buttons", "mouse");
+  if (!guard.allowed) return false;
+  syncMouseConnectionStateUI();
   try {
     await invoke("apply_mouse_buttons", {
       profile: getMouseProfile(),
       bindings: state.mouseButtons,
     });
+    if (!reqCoord.isCurrent("mouse-buttons", guard.opSeq, "mouse", guard.generation)) {
+      return false;
+    }
+    reqCoord.complete(
+      "mouse-buttons",
+      guard.opSeq,
+      "mouse",
+      guard.generation,
+      RequestState.accepted("apply_mouse_buttons", "mouse", guard.opSeq)
+    );
+    state.mouseButtonsConfirmed = JSON.parse(JSON.stringify(state.mouseButtons));
+    state.mouseButtonsDirty = false;
     showToast(t("toast_mouse_buttons_saved"));
+    return true;
   } catch (err) {
+    reqCoord.complete(
+      "mouse-buttons",
+      guard.opSeq,
+      "mouse",
+      guard.generation,
+      RequestState.failed("apply_mouse_buttons", "mouse", guard.opSeq, String(err))
+    );
     showToast(t("toast_mouse_buttons_error", { err }));
+    return false;
+  } finally {
+    syncMouseConnectionStateUI();
   }
+}
+
+$("btnApplyMouseButtons").addEventListener("click", () => {
+  if (!state.mouseButtons.length || !state.presence?.mouse_connected) return;
+  const hasLeftClick = state.mouseButtons.some((b) => b.action === "left-click");
+  if (!hasLeftClick) {
+    openConfirmActionDialog({
+      triggerId: "btnApplyMouseButtons",
+      title: t("mouse_btn_loss_title"),
+      desc: t("mouse_btn_loss_desc"),
+      secondaryLabel: t("mouse_btn_loss_reset"),
+      onSecondary: () => {
+        if (state.mouseButtons.length > 0) {
+          state.mouseButtons[0].action = "left-click";
+          state.mouseButtonsDirty = true;
+          renderMouseButtons(state.mouseButtons, { preserveDirty: true });
+        }
+      },
+      proceedLabel: t("mouse_btn_loss_apply"),
+      onProceed: performApplyMouseButtons,
+    });
+    return;
+  }
+  performApplyMouseButtons();
 });
 
 $("btnRefreshMouse").addEventListener("click", () => {
@@ -1613,10 +2514,54 @@ $("btnRefreshMouse").addEventListener("click", () => {
   Promise.allSettled(tasks);
 });
 
+async function applyMousePollingFromForm() {
+  if (!state.presence?.mouse_connected) return false;
+  const hz = Number(state.mousePollingDraft ?? state.mouse?.polling_rate_hz ?? 1000);
+  const guard = reqCoord.begin("mouse-polling", "apply_mouse_polling", "mouse");
+  if (!guard.allowed) return false;
+  syncMouseConnectionStateUI();
+  try {
+    await invoke("apply_mouse_polling", { profile: getMouseProfile(), hz });
+    if (!reqCoord.isCurrent("mouse-polling", guard.opSeq, "mouse", guard.generation)) {
+      return false;
+    }
+    reqCoord.complete(
+      "mouse-polling",
+      guard.opSeq,
+      "mouse",
+      guard.generation,
+      RequestState.accepted("apply_mouse_polling", "mouse", guard.opSeq)
+    );
+    if (state.mouse) state.mouse.polling_rate_hz = hz;
+    if (state.mouseConfirmed) state.mouseConfirmed.polling_rate_hz = hz;
+    state.mousePollingDraft = hz;
+    showToast(t("toast_polling_set", { hz }));
+    return true;
+  } catch (err) {
+    reqCoord.complete(
+      "mouse-polling",
+      guard.opSeq,
+      "mouse",
+      guard.generation,
+      RequestState.failed("apply_mouse_polling", "mouse", guard.opSeq, String(err))
+    );
+    showToast(t("toast_error", { err }));
+    return false;
+  } finally {
+    syncMouseConnectionStateUI();
+  }
+}
+
 document.querySelectorAll("#mousePollingGroup button").forEach((btn) => {
   btn.addEventListener("click", async () => {
     const hz = Number(btn.dataset.val);
     setActiveInGroup("mousePollingGroup", hz);
+    if (CONTROL_CENTER_ENABLED) {
+      state.mousePollingDraft = hz;
+      state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
+      syncMouseConnectionStateUI();
+      return;
+    }
     try {
       await invoke("apply_mouse_polling", { profile: getMouseProfile(), hz });
       if (state.mouse) state.mouse.polling_rate_hz = hz;
@@ -1627,82 +2572,217 @@ document.querySelectorAll("#mousePollingGroup button").forEach((btn) => {
   });
 });
 
+const mousePollingGroup = $("mousePollingGroup");
+if (mousePollingGroup) {
+  mousePollingGroup.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const btns = Array.from(mousePollingGroup.querySelectorAll("button"));
+    if (!btns.length) return;
+    const curIdx = btns.indexOf(document.activeElement);
+    const activeIdx = curIdx >= 0 ? curIdx : btns.findIndex((b) => b.classList.contains("active"));
+    let nextIdx = activeIdx >= 0 ? activeIdx : 0;
+    if (e.key === "ArrowRight") nextIdx = (nextIdx + 1) % btns.length;
+    else if (e.key === "ArrowLeft") nextIdx = (nextIdx - 1 + btns.length) % btns.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = btns.length - 1;
+    e.preventDefault();
+    const targetBtn = btns[nextIdx];
+    targetBtn.focus();
+    const hz = Number(targetBtn.dataset.val);
+    setActiveInGroup("mousePollingGroup", hz);
+    if (CONTROL_CENTER_ENABLED) {
+      state.mousePollingDraft = hz;
+      state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
+      syncMouseConnectionStateUI();
+    }
+  });
+}
+
+const btnApplyMousePolling = $("btnApplyMousePolling");
+if (btnApplyMousePolling) {
+  btnApplyMousePolling.addEventListener("click", applyMousePollingFromForm);
+}
+
 document.querySelectorAll("#mouseLodGroup button").forEach((btn) => {
   btn.addEventListener("click", () => {
     const lod = Number(btn.dataset.val);
     setActiveInGroup("mouseLodGroup", lod);
     if (state.mouse) state.mouse.dpi.lift_off_distance = lod;
+    state.mouseDpiDirty = true;
+    state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
   });
 });
 
-["mouseBright", "mouseSpeed", "mouseDebounce", "mouseSleep"].forEach((id) => {
-  $(id).addEventListener("input", updateMouseSliderLabels);
+["mouseAngleSnap", "mouseMotionSync", "mouseRipple"].forEach((id) => {
+  const el = $(id);
+  if (el) {
+    el.addEventListener("change", () => {
+      state.mouseDpiDirty = true;
+      state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
+    });
+  }
 });
 
-$("btnApplyMouseLight").addEventListener("click", async () => {
+["mouseBright", "mouseSpeed", "mouseDebounce", "mouseSleep"].forEach((id) => {
+  $(id).addEventListener("input", () => {
+    updateMouseSliderLabels();
+    state.mouseLightDirty = true;
+    state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
+  });
+});
+["mouseLightMode", "mouseLightColor"].forEach((id) => {
+  $(id).addEventListener("change", () => {
+    state.mouseLightDirty = true;
+    state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
+  });
+});
+
+async function applyMouseLightFromForm() {
   const modeVal = $("mouseLightMode").value;
   if (modeVal === "battery") {
-    try {
-      const res = await invoke("sync_all_rgb", {
-        color: state.kb.color,
-        color2: state.kb.color2,
-        effect: "battery-level",
-      });
-      showToast(res.details.join(" · ") || t("toast_battery_mode_applied"));
-    } catch (err) {
-      showToast(t("toast_error", { err }));
-    }
-    return;
+    openSyncDialog({
+      triggerId: "btnApplyMouseLight",
+      source: "mouse-battery",
+      effect: "battery-level",
+    });
+    return false;
   }
+  if (!state.presence?.mouse_connected) return false;
   const rgb = hexToRgb($("mouseLightColor").value) || { r: 255, g: 100, b: 0 };
+  const baseLight = state.mouse?.lighting || {};
   const nextLighting = {
-    profile: state.mouse?.lighting?.profile ?? 1,
+    ...baseLight,
+    profile: baseLight.profile ?? 1,
     mode: modeVal,
     led_speed: Number($("mouseSpeed").value),
     brightness: Number($("mouseBright").value),
     color: rgb,
     sleep_minutes: Number($("mouseSleep").value),
-    deep_sleep_minutes: state.mouse?.lighting?.deep_sleep_minutes ?? 10,
+    deep_sleep_minutes: baseLight.deep_sleep_minutes ?? 10,
     debounce_ms: Number($("mouseDebounce").value),
   };
+  const guard = reqCoord.begin("mouse-lighting", "apply_mouse_lighting", "mouse");
+  if (!guard.allowed) return false;
+  syncMouseConnectionStateUI();
   try {
     await invoke("apply_mouse_lighting", { config: nextLighting });
+    if (!reqCoord.isCurrent("mouse-lighting", guard.opSeq, "mouse", guard.generation)) {
+      return false;
+    }
+    reqCoord.complete(
+      "mouse-lighting",
+      guard.opSeq,
+      "mouse",
+      guard.generation,
+      RequestState.accepted("apply_mouse_lighting", "mouse", guard.opSeq)
+    );
     if (state.mouse) state.mouse.lighting = nextLighting;
+    if (state.mouseConfirmed) state.mouseConfirmed.lighting = JSON.parse(JSON.stringify(nextLighting));
+    state.mouseLightDirty = false;
     showToast(t("toast_mouse_light_saved"));
+    return true;
   } catch (err) {
+    reqCoord.complete(
+      "mouse-lighting",
+      guard.opSeq,
+      "mouse",
+      guard.generation,
+      RequestState.failed("apply_mouse_lighting", "mouse", guard.opSeq, String(err))
+    );
     showToast(t("toast_error", { err }));
+    return false;
+  } finally {
+    syncMouseConnectionStateUI();
   }
-});
+}
 
-$("btnApplyMouseDpi").addEventListener("click", async () => {
-  if (!state.mouse) return;
-  const previousValues = state.mouse.dpi.stages.map((s) => s.dpi);
+$("btnApplyMouseLight").addEventListener("click", applyMouseLightFromForm);
+
+async function applyMouseDpiFromForm() {
+  if (!state.mouse || !state.presence?.mouse_connected) return false;
+  const requestedStages = state.mouse.dpi.stages.map((s) => ({
+    stage: s.stage,
+    dpi: Number(s.dpi),
+  }));
   state.mouse.dpi.angle_snap = $("mouseAngleSnap").checked;
   state.mouse.dpi.motion_sync = $("mouseMotionSync").checked;
   state.mouse.dpi.ripple_control = $("mouseRipple").checked;
+
+  const guard = reqCoord.begin("mouse-dpi", "apply_mouse_dpi", "mouse");
+  if (!guard.allowed) return false;
+  syncMouseConnectionStateUI();
+
   try {
     const applied = await invoke("apply_mouse_dpi", { config: state.mouse.dpi });
+    if (!reqCoord.isCurrent("mouse-dpi", guard.opSeq, "mouse", guard.generation)) {
+      return false;
+    }
+    reqCoord.complete(
+      "mouse-dpi",
+      guard.opSeq,
+      "mouse",
+      guard.generation,
+      RequestState.verified("apply_mouse_dpi", "mouse", guard.opSeq, applied)
+    );
+    const diffEl = $("mouseDpiDiffNote");
     if (applied && Array.isArray(applied.stages)) {
-      const quantized = applied.stages.some((s, i) => s.dpi !== previousValues[i]);
+      const diffs = diffDpiStages(requestedStages, applied.stages);
       state.mouse.dpi = applied;
+      if (state.mouseConfirmed) state.mouseConfirmed.dpi = JSON.parse(JSON.stringify(applied));
+      state.mouseDpiDirty = false;
       renderDpiStages(applied);
       setActiveInGroup("mouseLodGroup", applied.lift_off_distance);
-      showToast(quantized ? t("toast_mouse_dpi_quantized") : t("toast_mouse_dpi_saved"));
+      if (diffEl) {
+        if (diffs.length > 0) {
+          diffEl.textContent = diffs
+            .map((d) =>
+              t("mouse_dpi_diff_item", {
+                stage: d.stage,
+                requested: d.requested,
+                applied: d.applied,
+              })
+            )
+            .join(" · ");
+          diffEl.classList.remove("hidden");
+        } else {
+          diffEl.textContent = "";
+          diffEl.classList.add("hidden");
+        }
+      }
+      showToast(diffs.length > 0 ? t("toast_mouse_dpi_quantized") : t("toast_mouse_dpi_saved"));
     } else {
+      state.mouseDpiDirty = false;
+      if (diffEl) diffEl.classList.add("hidden");
       showToast(t("toast_mouse_dpi_saved"));
     }
+    return true;
   } catch (err) {
+    reqCoord.complete(
+      "mouse-dpi",
+      guard.opSeq,
+      "mouse",
+      guard.generation,
+      RequestState.failed("apply_mouse_dpi", "mouse", guard.opSeq, String(err))
+    );
     showToast(t("toast_mouse_dpi_error", { err }));
+    return false;
+  } finally {
+    syncMouseConnectionStateUI();
   }
-});
+}
+
+$("btnApplyMouseDpi").addEventListener("click", applyMouseDpiFromForm);
 
 // --- Motospeed / EVision USB HID RGB Keyboard ---
 const MOTO_BRIGHTNESS_LABELS = [null, "25%", "50%", "75%", "100%"];
 
 function motoBrightnessText(level) {
   const clamped = Math.max(0, Math.min(4, Math.round(Number(level) || 0)));
-  if (clamped === 0) return t("moto_brightness_off");
-  return MOTO_BRIGHTNESS_LABELS[clamped] || "100%";
+  if (clamped === 0) return t("moto_brightness_step0");
+  return t("moto_brightness_step_val", {
+    step: clamped,
+    pct: MOTO_BRIGHTNESS_LABELS[clamped] || "100%",
+  });
 }
 
 function motoUiSpeedToHw(uiSpeed) {
@@ -1820,6 +2900,11 @@ document.querySelectorAll("#motoDirection button").forEach((btn) => {
 });
 
 $("btnMotoApply").addEventListener("click", async () => {
+  const guard = reqCoord.begin("motospeed", "apply_motospeed_rgb", "motospeed");
+  if (!guard.allowed) {
+    showToast(t("tuf_status_sync_blocked"));
+    return;
+  }
   const rgb = hexToRgb($("motoColor").value) || { r: 255, g: 100, b: 0 };
   const mode = $("motoMode").value;
   const brightness = Math.max(0, Math.min(4, Number($("motoBrightness").value) || 0));
@@ -1837,11 +2922,26 @@ $("btnMotoApply").addEventListener("click", async () => {
       direction,
       randomColor,
     });
+    if (!reqCoord.isCurrent("motospeed", guard.opSeq, "motospeed", guard.generation)) return;
+    reqCoord.complete(
+      "motospeed",
+      guard.opSeq,
+      "motospeed",
+      guard.generation,
+      RequestState.accepted("apply_motospeed_rgb", "motospeed", guard.opSeq)
+    );
     if (applied && state.motospeedStatus) {
       state.motospeedStatus.config = applied;
     }
     showToast(t("toast_moto_applied"));
   } catch (err) {
+    reqCoord.complete(
+      "motospeed",
+      guard.opSeq,
+      "motospeed",
+      guard.generation,
+      RequestState.failed("apply_motospeed_rgb", "motospeed", guard.opSeq, String(err))
+    );
     showToast(t("toast_moto_error", { err }));
   }
 });
@@ -1909,7 +3009,8 @@ function syncGamepadStream() {
     state.activeTab === "hub" &&
     state.activeHubSub === "gamepad" &&
     isGamepadConnected() &&
-    isAppVisible();
+    isAppVisible() &&
+    windowFocused;
   if (shouldStream === state.gamepad.streamEnabled) return;
   state.gamepad.streamEnabled = shouldStream;
   invoke("set_gamepad_stream_enabled", { enabled: shouldStream }).catch(() => {});
@@ -3010,7 +4111,25 @@ function renderConnectedPeripherals(items) {
   nativeBadge.textContent = t("devices_summary_native", { count: nativeCount });
   nativeBadge.classList.toggle("hidden", nativeCount === 0);
 
-  if (!list.length) {
+  const filteredList = list.filter((dev) => {
+    const isControllable =
+      dev.support === "native_rgb" ||
+      dev.support === "native_mouse" ||
+      dev.support === "native_battery" ||
+      (dev.support === "windows_native" &&
+        state.capabilities?.pointerSettings?.kind === "writable" &&
+        dev.category === "mouse");
+    if (state.devicesFilter === "controllable" && !isControllable) return false;
+    if (state.devicesFilter === "info" && isControllable) return false;
+    const q = String(state.devicesSearch || "").trim().toLowerCase();
+    if (q) {
+      const hay = `${dev.name || ""} ${dev.manufacturer || ""} ${dev.vid_pid || ""} ${dev.detail || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filteredList.length) {
     grid.replaceChildren();
     empty.classList.remove("hidden");
     return;
@@ -3018,7 +4137,7 @@ function renderConnectedPeripherals(items) {
 
   empty.classList.add("hidden");
   const frag = document.createDocumentFragment();
-  list.forEach((dev) => {
+  filteredList.forEach((dev) => {
     const catMeta = CATEGORY_META.get(dev.category) || {
       ico: "◈",
       key: "devices_cat_other",
@@ -3087,6 +4206,37 @@ function renderConnectedPeripherals(items) {
       detail.className = "device-card-detail";
       detail.textContent = dev.detail;
       card.appendChild(detail);
+    }
+
+    const routeTarget = resolvePeripheralRoute(dev);
+    if (CONTROL_CENTER_ENABLED && (routeTarget || dev.vid_pid || dev.detail)) {
+      const footer = document.createElement("div");
+      footer.className = "inline-form wrap-row";
+      if (routeTarget) {
+        const cfgBtn = document.createElement("button");
+        cfgBtn.type = "button";
+        cfgBtn.className = "cc-btn cc-btn-outline cc-btn-sm";
+        cfgBtn.textContent = t("cc_configure_btn");
+        cfgBtn.setAttribute("aria-label", `${t("cc_configure_btn")} ${nameEl.textContent}`);
+        cfgBtn.addEventListener("click", () => navigateRoute(routeTarget));
+        footer.appendChild(cfgBtn);
+      }
+      if (dev.vid_pid || dev.manufacturer || dev.detail) {
+        const detailsEl = document.createElement("details");
+        detailsEl.className = "cc-details";
+        const sumEl = document.createElement("summary");
+        sumEl.textContent = t("devices_tech_summary");
+        const kv = document.createElement("div");
+        kv.className = "cc-details-kv";
+        const s1 = document.createElement("span");
+        s1.textContent = `${t("devices_driver_label")}: ${t(supMeta.key)}`;
+        const s2 = document.createElement("span");
+        s2.textContent = `${t("devices_vidpid_label")}: ${dev.vid_pid || "—"}`;
+        kv.append(s1, s2);
+        detailsEl.append(sumEl, kv);
+        footer.appendChild(detailsEl);
+      }
+      card.appendChild(footer);
     }
 
     frag.appendChild(card);
@@ -3375,6 +4525,11 @@ function renderNativeRgbDevices(items) {
     applyBtn.className = "f-btn primary full";
     applyBtn.textContent = t("native_rgb_apply_btn");
     applyBtn.addEventListener("click", async () => {
+      const guard = reqCoord.begin("native-rgb", "apply_native_rgb", dev.id);
+      if (!guard.allowed) {
+        showToast(t("tuf_status_sync_blocked"));
+        return;
+      }
       const rgb = hexToRgb(selState.color) || { r: 255, g: 107, b: 0 };
       const brightness = Math.max(0, Math.min(100, Math.round(Number(selState.brightness) || 0)));
       const speed = Math.max(1, Math.min(5, Math.round(Number(selState.speed) || 3)));
@@ -3389,8 +4544,23 @@ function renderNativeRgbDevices(items) {
           brightness,
           speed,
         });
+        if (!reqCoord.isCurrent("native-rgb", guard.opSeq, dev.id, guard.generation)) return;
+        reqCoord.complete(
+          "native-rgb",
+          guard.opSeq,
+          dev.id,
+          guard.generation,
+          RequestState.accepted("apply_native_rgb", dev.id, guard.opSeq)
+        );
         showToast(t("toast_native_rgb_applied", { name: modelName }));
       } catch (err) {
+        reqCoord.complete(
+          "native-rgb",
+          guard.opSeq,
+          dev.id,
+          guard.generation,
+          RequestState.failed("apply_native_rgb", dev.id, guard.opSeq, String(err))
+        );
         showToast(t("toast_native_rgb_error", { name: modelName, err }));
       } finally {
         applyBtn.disabled = false;
@@ -3425,9 +4595,11 @@ async function loadDevicesTab() {
     ]);
 
     if (peripheralsRes.status === "fulfilled") {
+      state.overviewErrors.peripherals = null;
       if (statusText) statusText.classList.add("hidden");
       renderConnectedPeripherals(peripheralsRes.value);
     } else {
+      state.overviewErrors.peripherals = String(peripheralsRes.reason);
       if (statusText) {
         statusText.textContent = t("devices_error", { err: peripheralsRes.reason });
         statusText.classList.remove("hidden");
@@ -3449,6 +4621,8 @@ async function loadDevicesTab() {
         renderNativeRgbDevices([]);
       }
     }
+    renderOverview();
+    renderUnifiedDevicesInventory();
   } finally {
     peripheralScanInFlight = false;
     if (refreshBtn) refreshBtn.disabled = false;
@@ -3495,11 +4669,69 @@ function renderPreferredHeadsetOptions(devices) {
   sel.value = savedId;
 }
 
+function showAudioOutputError(msg) {
+  ["audioOutputError", "ovAudioOutputError"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    } else {
+      el.textContent = "";
+      el.classList.add("hidden");
+    }
+  });
+}
+
+async function setDefaultAudioOutput(deviceId) {
+  const target = (state.audioDevices || []).find(
+    (d) => d.id === deviceId && d.kind === "output"
+  );
+  if (!target) {
+    const msg = t("audio_output_missing_err");
+    showAudioOutputError(msg);
+    showAlert(msg);
+    await loadAudioDevices();
+    return false;
+  }
+
+  const guard = reqCoord.begin("audio-output", "set_default_audio_output", "audio");
+  if (!guard.allowed) return false;
+  showAudioOutputError("");
+  try {
+    await invoke("set_default_audio_output", { deviceId });
+    reqCoord.complete(
+      "audio-output",
+      guard.opSeq,
+      "audio",
+      guard.generation,
+      RequestState.accepted("set_default_audio_output", "audio", guard.opSeq)
+    );
+    await loadAudioDevices();
+    showToast(t("toast_audio_default_set", { name: target.name }));
+    return true;
+  } catch (err) {
+    reqCoord.complete(
+      "audio-output",
+      guard.opSeq,
+      "audio",
+      guard.generation,
+      RequestState.failed("set_default_audio_output", "audio", guard.opSeq, String(err))
+    );
+    const errMsg = t("toast_audio_error", { err });
+    showAudioOutputError(errMsg);
+    showAlert(errMsg);
+    await loadAudioDevices();
+    return false;
+  }
+}
+
 function renderAudioDevices(devices) {
   const outList = $("audioOutputsList");
   const inList = $("audioInputsList");
   const outFrag = document.createDocumentFragment();
   const inFrag = document.createDocumentFragment();
+  const canSwitchOutput = state.capabilities?.audioOutputSwitch?.kind === "writable";
 
   devices.forEach((dev) => {
     const item = document.createElement("div");
@@ -3516,19 +4748,18 @@ function renderAudioDevices(devices) {
       defPill.className = "zone-pill";
       defPill.textContent = t("audio_default_pill");
       head.appendChild(defPill);
-    } else if (dev.kind === "output") {
+    } else if (dev.kind === "output" && canSwitchOutput) {
       const setDefBtn = document.createElement("button");
       setDefBtn.type = "button";
       setDefBtn.className = "f-btn ghost audio-set-default-btn";
       setDefBtn.textContent = t("audio_set_default_btn");
       setDefBtn.setAttribute("aria-label", t("audio_set_default_aria", { name: dev.name }));
       setDefBtn.addEventListener("click", async () => {
+        setDefBtn.disabled = true;
         try {
-          await invoke("set_default_audio_output", { deviceId: dev.id });
-          showToast(t("toast_audio_default_set", { name: dev.name }));
-          await loadAudioDevices();
-        } catch (err) {
-          showToast(t("toast_audio_error", { err }));
+          await setDefaultAudioOutput(dev.id);
+        } finally {
+          setDefBtn.disabled = false;
         }
       });
       head.appendChild(setDefBtn);
@@ -3598,10 +4829,14 @@ async function loadAudioDevices() {
   try {
     const devices = await invoke("list_audio_devices");
     state.audioDevices = devices;
+    state.overviewErrors.audio = null;
     renderAudioDevices(devices);
     renderPreferredHeadsetOptions(devices);
     populateGameRuleAudioOutputs();
+    renderOverview();
+    renderUnifiedDevicesInventory();
   } catch (err) {
+    state.overviewErrors.audio = String(err);
     showToast(t("toast_audio_error", { err }));
   }
 }
@@ -3728,12 +4963,15 @@ function renderHeadsetBattery(info) {
 }
 
 $("btnRefreshAudio").addEventListener("click", () => {
-  Promise.allSettled([
+  const tasks = [
     loadAudioDevices(),
-    loadAppAudioSessions(),
     refreshMicMuteStatus(),
     refreshHeadsetBatterySilent(),
-  ]);
+  ];
+  if (state.capabilities?.perAppMixer?.kind === "writable") {
+    tasks.push(loadAppAudioSessions());
+  }
+  Promise.allSettled(tasks);
 });
 
 $("btnCheckHeadsetBatt").addEventListener("click", async () => {
@@ -3765,13 +5003,19 @@ $("btnTestBattNotif").addEventListener("click", async () => {
 function renderOpenRgbUI(status) {
   const host = $("openrgbHost").value.trim() || "127.0.0.1";
   const port = Number($("openrgbPort").value) || 6742;
+  const isStale = Boolean(state.openrgb?.stale);
 
-  $("dotOpenRgb").classList.toggle("online", Boolean(status.connected));
+  $("dotOpenRgb").classList.toggle("online", Boolean(status.connected) && !isStale);
   $("badgeOpenRgb").textContent = status.connected ? status.message : t("openrgb_disconnected");
-  $("badgeOpenRgb").classList.toggle("online", Boolean(status.connected));
+  $("badgeOpenRgb").classList.toggle("online", Boolean(status.connected) && !isStale);
+
+  const staleNotice = $("openrgbStaleNotice");
+  if (staleNotice) {
+    staleNotice.classList.toggle("hidden", !isStale);
+  }
 
   const list = $("openrgbList");
-  if (!status.connected || !status.devices || status.devices.length === 0) {
+  if (!status.devices || status.devices.length === 0) {
     if (status.message) {
       const p = document.createElement("p");
       p.className = "muted-text";
@@ -3802,40 +5046,90 @@ function renderOpenRgbUI(status) {
     solidBtn.type = "button";
     solidBtn.className = "f-btn ghost";
     solidBtn.textContent = t("openrgb_color1_btn");
+    solidBtn.disabled = isStale || !status.connected;
     const splitBtn = document.createElement("button");
     splitBtn.type = "button";
     splitBtn.className = "f-btn primary";
     splitBtn.textContent = t("openrgb_split_btn");
+    splitBtn.disabled = isStale || !status.connected;
     actions.append(solidBtn, splitBtn);
     head.append(title, actions);
     row.appendChild(head);
 
     solidBtn.addEventListener("click", async () => {
+      if (state.openrgb?.stale) return;
+      const guard = reqCoord.begin("openrgb", "set_openrgb_color", "openrgb");
+      if (!guard.allowed) {
+        showToast(t("tuf_status_sync_blocked"));
+        return;
+      }
       try {
+        const kb = getTufStudioKb();
         await invoke("set_openrgb_color", {
           host,
           port,
           deviceIndex: dev.index,
           ledCount: dev.led_count,
-          color: state.kb.color,
+          color: kb.color,
         });
+        reqCoord.complete(
+          "openrgb",
+          guard.opSeq,
+          "openrgb",
+          guard.generation,
+          RequestState.accepted("set_openrgb_color", "openrgb", guard.opSeq)
+        );
         showToast(t("toast_openrgb_applied", { name: dev.name }));
       } catch (err) {
+        reqCoord.complete(
+          "openrgb",
+          guard.opSeq,
+          "openrgb",
+          guard.generation,
+          RequestState.failed("set_openrgb_color", "openrgb", guard.opSeq, String(err))
+        );
+        state.openrgb.stale = true;
+        state.openrgb.connected = false;
+        renderOpenRgbUI(state.openrgb);
         showToast(t("toast_openrgb_error", { err }));
       }
     });
     splitBtn.addEventListener("click", async () => {
+      if (state.openrgb?.stale) return;
+      const guard = reqCoord.begin("openrgb", "set_openrgb_split_color", "openrgb");
+      if (!guard.allowed) {
+        showToast(t("tuf_status_sync_blocked"));
+        return;
+      }
       try {
+        const kb = getTufStudioKb();
         await invoke("set_openrgb_split_color", {
           host,
           port,
           deviceIndex: dev.index,
           ledCount: dev.led_count,
-          color1: state.kb.color,
-          color2: state.kb.color2,
+          color1: kb.color,
+          color2: kb.color2,
         });
+        reqCoord.complete(
+          "openrgb",
+          guard.opSeq,
+          "openrgb",
+          guard.generation,
+          RequestState.accepted("set_openrgb_split_color", "openrgb", guard.opSeq)
+        );
         showToast(t("toast_openrgb_split", { name: dev.name }));
       } catch (err) {
+        reqCoord.complete(
+          "openrgb",
+          guard.opSeq,
+          "openrgb",
+          guard.generation,
+          RequestState.failed("set_openrgb_split_color", "openrgb", guard.opSeq, String(err))
+        );
+        state.openrgb.stale = true;
+        state.openrgb.connected = false;
+        renderOpenRgbUI(state.openrgb);
         showToast(t("toast_openrgb_error", { err }));
       }
     });
@@ -3844,31 +5138,56 @@ function renderOpenRgbUI(status) {
   list.replaceChildren(frag);
 }
 
+function markOpenRgbStaleOnAddressEdit() {
+  const host = $("openrgbHost").value.trim() || "127.0.0.1";
+  const port = Number($("openrgbPort").value) || 6742;
+  const curKey = `${host}:${port}`;
+  const hadDevices = Boolean(state.openrgb?.devices?.length || state.openrgb?.connected);
+  if (
+    (state.openrgb?.lastScannedHostPort && curKey !== state.openrgb.lastScannedHostPort) ||
+    hadDevices
+  ) {
+    state.openrgb.stale = curKey !== state.openrgb.lastScannedHostPort;
+    renderOpenRgbUI(state.openrgb);
+  }
+}
+
+$("openrgbHost").addEventListener("input", markOpenRgbStaleOnAddressEdit);
+$("openrgbPort").addEventListener("input", markOpenRgbStaleOnAddressEdit);
+
 async function scanOpenRgb() {
   const host = $("openrgbHost").value.trim() || "127.0.0.1";
   const port = Number($("openrgbPort").value) || 6742;
+  reqCoord.bumpGeneration("openrgb");
   try {
     const status = await invoke("scan_openrgb", { host, port });
-    state.openrgb = status;
-    renderOpenRgbUI(status);
+    const connected = Boolean(status && status.connected);
+    state.openrgb = {
+      ...status,
+      host,
+      port,
+      stale: !connected,
+      lastScannedHostPort: connected ? `${host}:${port}` : state.openrgb?.lastScannedHostPort || "",
+    };
+    renderOpenRgbUI(state.openrgb);
   } catch (err) {
+    state.openrgb = {
+      ...(state.openrgb || {}),
+      host,
+      port,
+      connected: false,
+      stale: true,
+      message: String(err),
+    };
+    renderOpenRgbUI(state.openrgb);
     showToast(t("toast_openrgb_error", { err }));
   }
 }
 
 $("btnScanOpenRgb").addEventListener("click", scanOpenRgb);
 
-$("btnSyncAll").addEventListener("click", async () => {
-  try {
-    const res = await invoke("sync_all_rgb", {
-      color: state.kb.color,
-      color2: state.kb.color2,
-      effect: state.kb.effect,
-    });
-    showToast(res.details.join(" · ") || t("toast_synced"));
-  } catch (err) {
-    showToast(t("toast_error", { err }));
-  }
+$("btnSyncAll").addEventListener("click", () => {
+  openSyncDialog({ triggerId: "btnSyncAll", source: "topbar" });
 });
 
 // --- Hotkey Editor (6 Actions, Interactive Recording & Live Status) ---
@@ -3950,7 +5269,7 @@ async function commitHotkeyBindings(nextBindings, toastMsg) {
     updateSidebarHotkeysUI();
     if (toastMsg) showToast(toastMsg);
   } catch (err) {
-    showToast(t("toast_hotkey_error", { err }));
+    showAlert(t("toast_hotkey_error", { err }));
   }
 }
 
@@ -4061,20 +5380,29 @@ document.addEventListener(
   true
 );
 
-$("btnResetHotkeys").addEventListener("click", async () => {
+$("btnResetHotkeys").addEventListener("click", () => {
   state.recordingHotkeyAction = null;
-  try {
-    const res = await invoke("reset_hotkey_bindings");
-    if (Array.isArray(res) && res.length === 2) {
-      state.hotkeyBindings = res[0] || state.hotkeyBindings;
-      state.hotkeyStatus = Array.isArray(res[1]) ? res[1] : [];
-    }
-    renderHotkeyStatus(state.hotkeyStatus);
-    updateSidebarHotkeysUI();
-    showToast(t("toast_hotkeys_reset"));
-  } catch (err) {
-    showToast(t("toast_hotkey_error", { err }));
-  }
+  renderHotkeyStatus(state.hotkeyStatus);
+  openConfirmActionDialog({
+    triggerId: "btnResetHotkeys",
+    title: t("hotkey_reset_confirm_title"),
+    desc: t("hotkey_reset_confirm_desc"),
+    proceedLabel: t("hotkey_reset_confirm_btn"),
+    onProceed: async () => {
+      try {
+        const res = await invoke("reset_hotkey_bindings");
+        if (Array.isArray(res) && res.length === 2) {
+          state.hotkeyBindings = res[0] || state.hotkeyBindings;
+          state.hotkeyStatus = Array.isArray(res[1]) ? res[1] : [];
+        }
+        renderHotkeyStatus(state.hotkeyStatus);
+        updateSidebarHotkeysUI();
+        showToast(t("toast_hotkeys_reset"));
+      } catch (err) {
+        showAlert(t("toast_hotkey_error", { err }));
+      }
+    },
+  });
 });
 
 // --- System Model, Motherboard Stage & Presence Sync ---
@@ -4202,7 +5530,8 @@ function renderSystemModel(model) {
 
 function syncPresenceUI(presence) {
   if (!presence) return;
-  const prevGpOn = Boolean(state.presence.gamepad_connected);
+  const prev = state.presence || {};
+  const prevGpOn = Boolean(prev.gamepad_connected);
   const nextGpOn =
     typeof presence.gamepad_connected === "boolean"
       ? presence.gamepad_connected
@@ -4210,13 +5539,44 @@ function syncPresenceUI(presence) {
   const nextGpCount =
     typeof presence.gamepad_count === "number"
       ? presence.gamepad_count
-      : state.presence.gamepad_count || 0;
+      : prev.gamepad_count || 0;
+
+  const prevTufOn = Boolean(prev.tuf_connected);
+  const prevMouseOn = Boolean(prev.mouse_connected);
+  if (prevTufOn !== Boolean(presence.tuf_connected)) {
+    reqCoord.bumpGeneration("tuf");
+  }
+  if (prevMouseOn !== Boolean(presence.mouse_connected)) {
+    reqCoord.bumpGeneration("mouse");
+    reqCoord.bumpGeneration("mouse-dpi");
+    reqCoord.bumpGeneration("mouse-polling");
+    reqCoord.bumpGeneration("mouse-lighting");
+    reqCoord.bumpGeneration("mouse-buttons");
+  }
+  if (Boolean(prev.motospeed_connected) !== Boolean(presence.motospeed_connected)) {
+    reqCoord.bumpGeneration("motospeed");
+  }
+  if (Boolean(prev.bloody_connected) !== Boolean(presence.bloody_connected)) {
+    reqCoord.bumpGeneration("bloody");
+  }
 
   state.presence = {
     ...presence,
     gamepad_connected: nextGpOn,
     gamepad_count: nextGpCount,
   };
+
+  if (prevTufOn !== Boolean(presence.tuf_connected)) {
+    renderTufApplyBar();
+  }
+  if (prevMouseOn && !presence.mouse_connected && state.mouse) {
+    state.mouse.connected = false;
+    $("badgeMouse").textContent = t("mouse_disconnected");
+    $("badgeMouse").classList.remove("online");
+  }
+  if (!prevMouseOn && presence.mouse_connected) {
+    loadAttackSharkStatus(true);
+  }
 
   if (prevGpOn && !nextGpOn) {
     state.gamepad.devices = [];
@@ -4249,14 +5609,14 @@ function syncPresenceUI(presence) {
   $("lblMotospeedTile").title = motoName;
   const hideMoto = state.hideDisconnected && !motoOn;
   $("navMotospeed").classList.toggle("hidden", hideMoto);
-  if (hideMoto && $("panel-motospeed").classList.contains("active")) {
+  if (!CONTROL_CENTER_ENABLED && hideMoto && $("panel-motospeed").classList.contains("active")) {
     setActiveTab(chooseFallbackDeviceTab({ tufOn, mbOn, motoOn, mouseOn, bloodyOn }));
   }
 
   $("dotBloody").classList.toggle("online", bloodyOn);
   const hideBloody = state.hideDisconnected && !bloodyOn;
   $("tileBloody").classList.toggle("hidden", hideBloody);
-  if (hideBloody && $("tab-bloody").classList.contains("active")) {
+  if (!CONTROL_CENTER_ENABLED && hideBloody && $("tab-bloody").classList.contains("active")) {
     setActiveTab(chooseFallbackDeviceTab({ tufOn, mbOn, motoOn, mouseOn, bloodyOn }));
   }
 
@@ -4265,7 +5625,7 @@ function syncPresenceUI(presence) {
   );
   $("dotAudio").classList.toggle("online", headsetOn);
   $("tileAudio").classList.toggle("hidden", !headsetOn);
-  if (!headsetOn && $("tab-audio").classList.contains("active")) {
+  if (!CONTROL_CENTER_ENABLED && !headsetOn && $("tab-audio").classList.contains("active")) {
     setActiveTab(chooseFallbackDeviceTab({ tufOn, mbOn, motoOn, mouseOn, bloodyOn }));
   }
 
@@ -4291,6 +5651,11 @@ function syncPresenceUI(presence) {
     $("audioHeaderTitle").textContent = t("audio_header_default");
     $("gt808InfoBanner").classList.add("hidden");
   }
+
+  renderOverview();
+  renderUnifiedDevicesInventory();
+  renderSectionHeader();
+  notifySyncDialogIfPresenceChanged();
 }
 
 function chooseFallbackDeviceTab({ tufOn, mbOn, motoOn, mouseOn, bloodyOn }) {
@@ -4334,6 +5699,7 @@ async function savePrefs(options = {}) {
   applyTheme(theme);
   try {
     await applyLanguage(lang, true);
+    if (activeLang !== lang) return;
     await invoke("update_app_preferences", {
       minimizeToTray: $("prefMinimizeTray").checked,
       restoreOnStartup: $("prefRestoreStartup").checked,
@@ -4406,6 +5772,8 @@ function normalizeVersionLabel(raw) {
 
 function syncSettingsUpdateBadge() {
   const settingsBtn = $("btnTabSettings");
+  const ccDot = $("ccSettingsUpdateDot");
+  if (ccDot) ccDot.classList.toggle("hidden", !state.updateAvailable);
   if (!settingsBtn) return;
   if (state.updateAvailable) {
     settingsBtn.classList.add("has-update");
@@ -4582,6 +5950,8 @@ function renderMicMuteUI() {
   btn.classList.toggle("is-muted", muted);
   btn.setAttribute("aria-pressed", muted ? "true" : "false");
   btn.textContent = muted ? t("audio_mic_muted_btn") : t("audio_mic_mute_btn");
+  btn.title = t(muted ? "audio_mic_muted_tooltip" : "audio_mic_on_tooltip");
+  btn.disabled = reqCoord.isPending("mic");
 }
 
 async function refreshMicMuteStatus() {
@@ -4592,27 +5962,53 @@ async function refreshMicMuteStatus() {
 }
 
 $("btnCycleAudioOutput").addEventListener("click", async () => {
+  if (state.capabilities?.audioOutputSwitch?.kind !== "writable") return;
+  const guard = reqCoord.begin("audio-output", "cycle_default_audio_output", "audio");
+  if (!guard.allowed) return;
+  showAudioOutputError("");
   try {
     const dev = await invoke("cycle_default_audio_output");
+    reqCoord.complete(
+      "audio-output",
+      guard.opSeq,
+      "audio",
+      guard.generation,
+      RequestState.accepted("cycle_default_audio_output", "audio", guard.opSeq)
+    );
     if (dev?.name) {
       showToast(t("toast_audio_switched", { name: dev.name }));
     }
     await loadAudioDevices();
   } catch (err) {
-    showToast(t("toast_audio_error", { err }));
+    reqCoord.complete(
+      "audio-output",
+      guard.opSeq,
+      "audio",
+      guard.generation,
+      RequestState.failed("cycle_default_audio_output", "audio", guard.opSeq, String(err))
+    );
+    const errMsg = t("toast_audio_error", { err });
+    showAudioOutputError(errMsg);
+    showAlert(errMsg);
+    await loadAudioDevices();
   }
 });
 
 $("btnToggleMicMute").addEventListener("click", async () => {
-  try {
-    const muted = Boolean(await invoke("toggle_mic_mute"));
-    state.micMuted = muted;
-    renderMicMuteUI();
-    showToast(muted ? t("toast_mic_muted") : t("toast_mic_unmuted"));
-  } catch (err) {
-    showToast(t("toast_audio_error", { err }));
-  }
+  await performToggleMicMute($("btnToggleMicMute"));
 });
+
+function showAppAudioMixerError(msg) {
+  const errEl = $("appAudioMixerError");
+  if (!errEl) return;
+  if (msg) {
+    errEl.textContent = msg;
+    errEl.classList.remove("hidden");
+  } else {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+}
 
 function renderAppAudioSessions(sessions) {
   const list = $("appAudioMixerList");
@@ -4627,6 +6023,8 @@ function renderAppAudioSessions(sessions) {
 
   const frag = document.createDocumentFragment();
   rows.forEach((sess) => {
+    const pidKey = String(sess.pid);
+    const resourceKey = `audio-app:${pidKey}`;
     const row = document.createElement("div");
     row.className = "audio-mixer-row";
 
@@ -4665,31 +6063,85 @@ function renderAppAudioSessions(sessions) {
     slider.setAttribute("aria-label", t("audio_mixer_vol_aria", { name: title.textContent }));
 
     const lbl = document.createElement("span");
-    lbl.className = "audio-vol-label";
+    lbl.className = "audio-vol-label num-readout";
     lbl.textContent = `${slider.value}%`;
 
-    let volTimer = null;
     slider.addEventListener("input", () => {
-      const v = Number(slider.value);
-      lbl.textContent = `${v}%`;
-      clearTimeout(volTimer);
-      volTimer = setTimeout(async () => {
-        try {
-          await invoke("set_audio_app_volume", { pid: sess.pid, volume: v });
-        } catch (err) {
-          showToast(t("toast_volume_error", { err }));
-        }
-      }, 40);
+      lbl.textContent = `${Number(slider.value)}%`;
+    });
+
+    slider.addEventListener("change", async () => {
+      const v = Math.max(0, Math.min(100, Math.round(Number(slider.value) || 0)));
+      const stillActive = (state.appAudioSessions || []).some((s) => s.pid === sess.pid);
+      if (!stillActive) {
+        showAppAudioMixerError(t("audio_mixer_stale_err"));
+        await loadAppAudioSessions();
+        return;
+      }
+      const guard = reqCoord.begin(resourceKey, "set_audio_app_volume", resourceKey);
+      if (!guard.allowed) return;
+      showAppAudioMixerError("");
+      try {
+        await invoke("set_audio_app_volume", { pid: sess.pid, volume: v });
+        if (!reqCoord.isCurrent(resourceKey, guard.opSeq, resourceKey, guard.generation)) return;
+        reqCoord.complete(
+          resourceKey,
+          guard.opSeq,
+          resourceKey,
+          guard.generation,
+          RequestState.verified("set_audio_app_volume", resourceKey, guard.opSeq, v)
+        );
+        sess.volume = v;
+      } catch (err) {
+        reqCoord.complete(
+          resourceKey,
+          guard.opSeq,
+          resourceKey,
+          guard.generation,
+          RequestState.failed("set_audio_app_volume", resourceKey, guard.opSeq, String(err))
+        );
+        showAppAudioMixerError(t("toast_volume_error", { err }));
+        await loadAppAudioSessions();
+      }
     });
 
     muteBtn.addEventListener("click", async () => {
+      const stillActive = (state.appAudioSessions || []).some((s) => s.pid === sess.pid);
+      if (!stillActive) {
+        showAppAudioMixerError(t("audio_mixer_stale_err"));
+        await loadAppAudioSessions();
+        return;
+      }
       const nextMuted = !muted;
+      const guard = reqCoord.begin(resourceKey, "set_audio_app_mute", resourceKey);
+      if (!guard.allowed) return;
+      muteBtn.disabled = true;
+      showAppAudioMixerError("");
       try {
         await invoke("set_audio_app_mute", { pid: sess.pid, muted: nextMuted });
+        if (!reqCoord.isCurrent(resourceKey, guard.opSeq, resourceKey, guard.generation)) return;
+        reqCoord.complete(
+          resourceKey,
+          guard.opSeq,
+          resourceKey,
+          guard.generation,
+          RequestState.verified("set_audio_app_mute", resourceKey, guard.opSeq, nextMuted)
+        );
         muted = nextMuted;
+        sess.muted = nextMuted;
         updateAppMuteBtn();
       } catch (err) {
-        showToast(t("toast_mute_error", { err }));
+        reqCoord.complete(
+          resourceKey,
+          guard.opSeq,
+          resourceKey,
+          guard.generation,
+          RequestState.failed("set_audio_app_mute", resourceKey, guard.opSeq, String(err))
+        );
+        showAppAudioMixerError(t("toast_mute_error", { err }));
+        await loadAppAudioSessions();
+      } finally {
+        muteBtn.disabled = false;
       }
     });
 
@@ -4702,12 +6154,18 @@ function renderAppAudioSessions(sessions) {
 }
 
 async function loadAppAudioSessions() {
+  if (state.capabilities?.perAppMixer?.kind !== "writable") {
+    state.appAudioSessions = [];
+    renderAppAudioSessions([]);
+    return;
+  }
   try {
     const sessions = await invoke("list_audio_app_sessions");
     state.appAudioSessions = Array.isArray(sessions) ? sessions : [];
+    showAppAudioMixerError("");
     renderAppAudioSessions(state.appAudioSessions);
   } catch (err) {
-    showToast(t("toast_audio_error", { err }));
+    showAppAudioMixerError(t("toast_audio_error", { err }));
   }
 }
 
@@ -4737,35 +6195,50 @@ function createMonitorSliderControl(opts) {
 
   const presets = document.createElement("div");
   presets.className = "segmented";
-  let timer = null;
-  let lastSent = 0;
 
-  const commit = (val) => {
+  const updateLocal = (val) => {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
     valEl.textContent = `${clamped}%`;
     slider.value = String(clamped);
     presets.querySelectorAll("button").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.val) === clamped);
     });
-    const now = Date.now();
-    const elapsed = now - lastSent;
-    clearTimeout(timer);
-    const send = async () => {
-      lastSent = Date.now();
-      try {
-        await opts.onCommit(clamped);
-      } catch (err) {
-        showToast(t("toast_monitor_error", { err }));
+    return clamped;
+  };
+
+  const commitHardware = async (val) => {
+    const clamped = updateLocal(val);
+    const guard = reqCoord.begin(opts.resourceKey, opts.opName, opts.targetKey);
+    if (!guard.allowed) return;
+    try {
+      await opts.onCommit(clamped);
+      if (!reqCoord.isCurrent(opts.resourceKey, guard.opSeq, opts.targetKey, guard.generation)) {
+        return;
       }
-    };
-    if (elapsed >= 120) {
-      send();
-    } else {
-      timer = setTimeout(send, 120 - elapsed);
+      reqCoord.complete(
+        opts.resourceKey,
+        guard.opSeq,
+        opts.targetKey,
+        guard.generation,
+        RequestState.verified(opts.opName, opts.targetKey, guard.opSeq, clamped)
+      );
+      if (opts.onClearError) opts.onClearError();
+    } catch (err) {
+      reqCoord.complete(
+        opts.resourceKey,
+        guard.opSeq,
+        opts.targetKey,
+        guard.generation,
+        RequestState.failed(opts.opName, opts.targetKey, guard.opSeq, String(err))
+      );
+      if (opts.onError) opts.onError(err);
+      showToast(t("toast_monitor_error", { err }));
     }
   };
 
-  slider.addEventListener("input", () => commit(slider.value));
+  // Local live readout on input; single IPC commit on change (pointer-up / keyboard commit)
+  slider.addEventListener("input", () => updateLocal(slider.value));
+  slider.addEventListener("change", () => commitHardware(slider.value));
 
   [25, 50, 75, 100].forEach((pct) => {
     const btn = document.createElement("button");
@@ -4773,7 +6246,7 @@ function createMonitorSliderControl(opts) {
     btn.className = `seg-btn num-readout ${opts.value === pct ? "active" : ""}`;
     btn.dataset.val = String(pct);
     btn.textContent = `${pct}%`;
-    btn.addEventListener("click", () => commit(pct));
+    btn.addEventListener("click", () => commitHardware(pct));
     presets.appendChild(btn);
   });
 
@@ -4818,14 +6291,33 @@ function renderMonitorsUI(monitors) {
     head.append(title, badges);
     card.appendChild(head);
 
+    const errBanner = document.createElement("div");
+    errBanner.className = "cc-inline-notice hidden";
+    errBanner.setAttribute("role", "alert");
+
     if (mon.supports_ddc) {
       const grid = document.createElement("div");
       grid.className = "monitor-controls-grid";
+      const monResource = `monitor:${mon.id}`;
+      const showMonErr = (err) => {
+        errBanner.textContent = t("toast_monitor_error", { err });
+        errBanner.classList.remove("hidden");
+      };
+      const clearMonErr = () => {
+        errBanner.textContent = "";
+        errBanner.classList.add("hidden");
+      };
+
       grid.appendChild(
         createMonitorSliderControl({
           label: t("monitors_brightness_label"),
           ariaLabel: t("monitors_brightness_aria", { name: mon.name || mon.id }),
           value: Math.max(0, Math.min(100, Number(mon.brightness) || 0)),
+          resourceKey: `${monResource}:brightness`,
+          opName: "set_monitor_brightness",
+          targetKey: monResource,
+          onError: showMonErr,
+          onClearError: clearMonErr,
           onCommit: async (val) => {
             await invoke("set_monitor_brightness", { monitorId: mon.id, brightness: val });
             mon.brightness = val;
@@ -4838,14 +6330,24 @@ function renderMonitorsUI(monitors) {
             label: t("monitors_contrast_label"),
             ariaLabel: t("monitors_contrast_aria", { name: mon.name || mon.id }),
             value: Math.max(0, Math.min(100, Number(mon.contrast) || 0)),
+            resourceKey: `${monResource}:contrast`,
+            opName: "set_monitor_contrast",
+            targetKey: monResource,
+            onError: showMonErr,
+            onClearError: clearMonErr,
             onCommit: async (val) => {
               await invoke("set_monitor_contrast", { monitorId: mon.id, contrast: val });
               mon.contrast = val;
             },
           })
         );
+      } else {
+        const noContrastNote = document.createElement("div");
+        noContrastNote.className = "cc-monitor-note";
+        noContrastNote.textContent = t("monitors_contrast_unavailable");
+        grid.appendChild(noContrastNote);
       }
-      card.appendChild(grid);
+      card.append(grid, errBanner);
     } else {
       const note = document.createElement("p");
       note.className = "muted-text";
@@ -4881,14 +6383,54 @@ const TESTER_BTN_KEYS = [
   { id: "x2", labelKey: "tester_btn_x2" },
 ];
 
+function updateInputTesterCaptureUI() {
+  const active = Boolean(state.inputTesterCapturing);
+  const badge = $("badgeInputTesterCapture");
+  if (badge) {
+    badge.textContent = t(active ? "tester_capture_active" : "tester_capture_stopped");
+    badge.classList.toggle("is-capturing", active);
+  }
+  const btn = $("btnInputTesterToggle");
+  if (btn) {
+    btn.textContent = t(active ? "tester_stop_btn" : "tester_start_btn");
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    btn.classList.toggle("primary", !active);
+    btn.classList.toggle("ghost", active);
+  }
+}
+
+function stopInputTesterCapture(options = {}) {
+  state.inputTesterCapturing = false;
+  clearKbTesterPressed();
+  updateInputTesterCaptureUI();
+  if (!options.silentSync) {
+    syncInputTesterStream();
+  }
+}
+
 function syncInputTesterStream() {
   const shouldEnable =
+    Boolean(state.inputTesterCapturing) &&
     state.activeTab === "hub" &&
     state.activeHubSub === "tester" &&
-    isAppVisible();
+    isAppVisible() &&
+    windowFocused;
   if (shouldEnable === state.inputTesterEnabled) return;
   state.inputTesterEnabled = shouldEnable;
   invoke("set_input_tester_enabled", { enabled: shouldEnable }).catch(() => {});
+}
+
+const btnInputTesterToggle = $("btnInputTesterToggle");
+if (btnInputTesterToggle) {
+  btnInputTesterToggle.addEventListener("click", () => {
+    if (state.inputTesterCapturing) {
+      stopInputTesterCapture();
+    } else {
+      state.inputTesterCapturing = true;
+      updateInputTesterCaptureUI();
+      syncInputTesterStream();
+    }
+  });
 }
 
 function renderInputTesterSnapshot(snap) {
@@ -5097,8 +6639,10 @@ function resetKbTester() {
 $("btnResetKbTester").addEventListener("click", resetKbTester);
 
 function isKbTesterActive() {
+  if (!state.inputTesterCapturing) return false;
   if (state.activeTab !== "hub" || state.activeHubSub !== "tester") return false;
   if (state.recordingHotkeyAction) return false;
+  if (!isAppVisible() || !windowFocused) return false;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return false;
   return true;
@@ -5140,7 +6684,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("keyup", (e) => {
-  if (state.activeTab !== "hub" || state.activeHubSub !== "tester") return;
+  if (!state.inputTesterCapturing || state.activeTab !== "hub" || state.activeHubSub !== "tester") return;
   const code = e.code;
   if (!code) return;
   kbTestState.pressed.delete(code);
@@ -5149,8 +6693,6 @@ document.addEventListener("keyup", (e) => {
   if (el) el.classList.remove("is-pressed");
   updateKbTesterCounters();
 });
-
-window.addEventListener("blur", clearKbTesterPressed);
 
 // --- 6. Game Mode & Per-Game Auto-Profiles ---
 function getPowerPlanLabel(plan) {
@@ -5210,21 +6752,130 @@ document.querySelectorAll("#powerPlanGroup button").forEach((btn) => {
   });
 });
 
-$("btnFixStickyKeys").addEventListener("click", async () => {
+$("btnFixStickyKeys").addEventListener("click", () => {
   const currentlyEnabled = Boolean(
     state.gameMode?.sticky_keys_hotkey || state.gameMode?.filter_keys_hotkey
   );
-  try {
-    const next = await invoke("set_sticky_filter_hotkeys_disabled", {
-      disabled: currentlyEnabled,
-    });
-    state.gameMode = next || state.gameMode;
-    renderGameModeUI();
-    showToast(currentlyEnabled ? t("toast_sticky_disabled") : t("toast_sticky_enabled"));
-  } catch (err) {
-    showToast(t("toast_game_mode_error", { err }));
-  }
+  openConfirmActionDialog({
+    triggerId: "btnFixStickyKeys",
+    title: t(currentlyEnabled ? "games_sticky_confirm_disable_title" : "games_sticky_confirm_enable_title"),
+    desc: t(currentlyEnabled ? "games_sticky_confirm_disable_desc" : "games_sticky_confirm_enable_desc"),
+    proceedLabel: t(currentlyEnabled ? "games_sticky_disable_btn" : "games_sticky_enable_btn"),
+    onProceed: async () => {
+      try {
+        const next = await invoke("set_sticky_filter_hotkeys_disabled", {
+          disabled: currentlyEnabled,
+        });
+        state.gameMode = next || state.gameMode;
+        renderGameModeUI();
+        showToast(currentlyEnabled ? t("toast_sticky_disabled") : t("toast_sticky_enabled"));
+      } catch (err) {
+        showAlert(t("toast_game_mode_error", { err }));
+      }
+    },
+  });
 });
+
+function normalizeProcessExe(raw) {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.exe$/i, "");
+}
+
+function findConflictingEnabledRule(exeRaw, excludeRuleId) {
+  const norm = normalizeProcessExe(exeRaw);
+  if (!norm) return null;
+  return (
+    (state.gameProfiles || []).find(
+      (r) => r && r.enabled && r.id !== excludeRuleId && normalizeProcessExe(r.exe_name) === norm
+    ) || null
+  );
+}
+
+function updateDuplicateRuleWarning() {
+  const warnEl = $("gpDuplicateRuleWarning");
+  if (!warnEl) return;
+  const exeVal = $("gpRuleExe")?.value || "";
+  const conflict = findConflictingEnabledRule(exeVal, state.editingGameRuleId);
+  if (conflict) {
+    warnEl.textContent = t("games_duplicate_rule_warning", {
+      name: conflict.name,
+      exe: conflict.exe_name,
+    });
+    warnEl.classList.remove("hidden");
+  } else {
+    warnEl.textContent = "";
+    warnEl.classList.add("hidden");
+  }
+}
+
+function updateGameRuleEditorButtons() {
+  const saveBtn = $("btnSaveGameProfile");
+  const cancelBtn = $("btnCancelEditGameProfile");
+  const isEditing = Boolean(state.editingGameRuleId);
+  if (saveBtn) {
+    saveBtn.textContent = t(isEditing ? "games_update_rule_btn" : "games_save_rule_btn");
+  }
+  if (cancelBtn) {
+    cancelBtn.classList.toggle("hidden", !isEditing);
+  }
+}
+
+function resetGameRuleForm() {
+  state.editingGameRuleId = null;
+  if ($("gpRuleName")) $("gpRuleName").value = "";
+  if ($("gpRuleExe")) $("gpRuleExe").value = "";
+  if ($("gpRuleBrightness")) $("gpRuleBrightness").value = "";
+  if ($("gpRuleKbProfile")) $("gpRuleKbProfile").value = "";
+  if ($("gpRulePowerPlan")) $("gpRulePowerPlan").value = "";
+  if ($("gpRuleGamepadEmu")) $("gpRuleGamepadEmu").value = "";
+  if ($("gpRuleAudioOutput")) $("gpRuleAudioOutput").value = "";
+  if ($("gpRuleRunningApps")) $("gpRuleRunningApps").value = "";
+  const errEl = $("gpRuleFormError");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  updateGameRuleEditorButtons();
+  updateDuplicateRuleWarning();
+}
+
+function startEditGameRule(rule) {
+  if (!rule) return;
+  state.editingGameRuleId = rule.id;
+  if ($("gpRuleName")) $("gpRuleName").value = rule.name || "";
+  if ($("gpRuleExe")) $("gpRuleExe").value = rule.exe_name || "";
+  if ($("gpRuleKbProfile")) {
+    $("gpRuleKbProfile").value =
+      rule.keyboard_profile !== null && rule.keyboard_profile !== undefined
+        ? String(rule.keyboard_profile)
+        : "";
+  }
+  if ($("gpRuleBrightness")) {
+    $("gpRuleBrightness").value =
+      rule.monitor_brightness !== null && rule.monitor_brightness !== undefined
+        ? String(rule.monitor_brightness)
+        : "";
+  }
+  if ($("gpRulePowerPlan")) $("gpRulePowerPlan").value = rule.power_plan || "";
+  if ($("gpRuleGamepadEmu")) $("gpRuleGamepadEmu").value = rule.gamepad_emulation || "";
+  if ($("gpRuleAudioOutput")) $("gpRuleAudioOutput").value = rule.audio_output_id || "";
+  if ($("gpRuleRunningApps")) $("gpRuleRunningApps").value = "";
+  const errEl = $("gpRuleFormError");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  updateGameRuleEditorButtons();
+  updateDuplicateRuleWarning();
+  const nameInput = $("gpRuleName");
+  if (nameInput) {
+    nameInput.scrollIntoView({ block: "nearest" });
+    nameInput.focus();
+  }
+}
 
 function renderRunningAppsSelect() {
   const sel = $("gpRuleRunningApps");
@@ -5265,7 +6916,37 @@ $("gpRuleRunningApps").addEventListener("change", (e) => {
     const clean = (selOpt?.dataset?.title || exe.replace(/\.exe$/i, "")).slice(0, 48);
     $("gpRuleName").value = clean;
   }
+  updateDuplicateRuleWarning();
 });
+
+if ($("gpRuleExe")) {
+  $("gpRuleExe").addEventListener("input", updateDuplicateRuleWarning);
+  $("gpRuleExe").addEventListener("change", updateDuplicateRuleWarning);
+}
+
+if ($("btnCancelEditGameProfile")) {
+  $("btnCancelEditGameProfile").addEventListener("click", resetGameRuleForm);
+}
+
+if ($("btnGpLinkMonitors")) {
+  $("btnGpLinkMonitors").addEventListener("click", () => {
+    if (CONTROL_CENTER_ENABLED) {
+      navigateRoute("devices/monitors");
+    } else {
+      setActiveTab("monitors");
+    }
+  });
+}
+
+if ($("btnGpLinkAudio")) {
+  $("btnGpLinkAudio").addEventListener("click", () => {
+    if (CONTROL_CENTER_ENABLED) {
+      navigateRoute("audio/outputs");
+    } else {
+      setActiveTab("audio");
+    }
+  });
+}
 
 function populateGameRuleAudioOutputs() {
   const sel = $("gpRuleAudioOutput");
@@ -5382,9 +7063,19 @@ function renderGameProfilesList() {
         const updated = { ...rule, enabled: chk.checked };
         state.gameProfiles = await invoke("save_game_profile", { rule: updated });
         renderGameProfilesList();
+        updateDuplicateRuleWarning();
       } catch (err) {
-        showToast(t("toast_game_mode_error", { err }));
+        showAlert(t("toast_game_mode_error", { err }));
       }
+    });
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "f-btn ghost";
+    editBtn.textContent = t("games_rule_edit");
+    editBtn.setAttribute("aria-label", t("games_rule_edit_aria", { name: rule.name }));
+    editBtn.addEventListener("click", () => {
+      startEditGameRule(rule);
     });
 
     const delBtn = document.createElement("button");
@@ -5395,14 +7086,18 @@ function renderGameProfilesList() {
     delBtn.addEventListener("click", async () => {
       try {
         state.gameProfiles = await invoke("delete_game_profile", { id: rule.id });
+        if (state.editingGameRuleId === rule.id) {
+          resetGameRuleForm();
+        }
         renderGameProfilesList();
+        updateDuplicateRuleWarning();
         showToast(t("toast_game_rule_deleted"));
       } catch (err) {
-        showToast(t("toast_game_mode_error", { err }));
+        showAlert(t("toast_game_mode_error", { err }));
       }
     });
 
-    actions.append(toggleLbl, delBtn);
+    actions.append(toggleLbl, editBtn, delBtn);
     card.append(info, actions);
     frag.appendChild(card);
   });
@@ -5413,18 +7108,33 @@ function renderGameProfilesList() {
 $("btnSaveGameProfile").addEventListener("click", async () => {
   const name = $("gpRuleName").value.trim();
   const exeName = $("gpRuleExe").value.trim();
+  const errEl = $("gpRuleFormError");
   if (!name || !exeName) {
-    showToast(t("games_rule_err_required"));
+    const msg = t("games_rule_err_required");
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove("hidden");
+    }
+    showToast(msg);
     return;
   }
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+
+  const editingId = state.editingGameRuleId;
+  const existingRule = editingId
+    ? (state.gameProfiles || []).find((r) => r.id === editingId)
+    : null;
   const kbVal = $("gpRuleKbProfile").value;
   const brRaw = $("gpRuleBrightness").value.trim();
   const brightVal = brRaw === "" ? null : Math.max(0, Math.min(100, Math.round(Number(brRaw) || 0)));
   const rule = {
-    id: `rule-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: editingId || `rule-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     name,
     exe_name: exeName,
-    enabled: true,
+    enabled: existingRule ? Boolean(existingRule.enabled) : true,
     keyboard_profile: kbVal === "" ? null : Number(kbVal),
     monitor_brightness: brightVal,
     power_plan: $("gpRulePowerPlan").value || null,
@@ -5433,37 +7143,153 @@ $("btnSaveGameProfile").addEventListener("click", async () => {
   };
   try {
     state.gameProfiles = await invoke("save_game_profile", { rule });
-    $("gpRuleName").value = "";
-    $("gpRuleExe").value = "";
-    $("gpRuleBrightness").value = "";
-    $("gpRuleKbProfile").value = "";
-    $("gpRulePowerPlan").value = "";
-    $("gpRuleGamepadEmu").value = "";
-    $("gpRuleAudioOutput").value = "";
-    $("gpRuleRunningApps").value = "";
+    resetGameRuleForm();
     renderGameProfilesList();
+    updateDuplicateRuleWarning();
     showToast(t("toast_game_rule_saved", { name }));
   } catch (err) {
-    showToast(t("toast_game_mode_error", { err }));
+    showAlert(t("toast_game_mode_error", { err }));
   }
 });
 
-// --- 7. Backup & Restore (Config Export / Import) ---
+// --- 7. Backup & Restore (Config Export / Previewed Import) ---
+const MAX_IMPORT_CONFIG_BYTES = 512 * 1024;
+
+function showConfigImportStatus(msg, isOk = false) {
+  const el = $("configImportStatus");
+  if (!el) return;
+  if (msg) {
+    el.textContent = msg;
+    el.classList.toggle("is-ok", Boolean(isOk));
+    el.classList.remove("hidden");
+  } else {
+    el.textContent = "";
+    el.classList.remove("is-ok");
+    el.classList.add("hidden");
+  }
+}
+
+async function exportConfigDownload() {
+  const json = await invoke("export_config_json");
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "devicehub-config.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function detectImportSections(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+  const hasAny = (keys) => keys.some((k) => Object.prototype.hasOwnProperty.call(parsed, k));
+  const sections = [];
+  if (hasAny(["keyboard", "presets", "active_profile", "last_nonzero_brightness", "openrgb_host", "openrgb_port"])) {
+    sections.push("import_section_rgb");
+  }
+  if (hasAny(["mouse"])) {
+    sections.push("import_section_mouse");
+  }
+  if (hasAny(["gamepad"])) {
+    sections.push("import_section_gamepad");
+  }
+  if (hasAny(["hotkey_bindings"])) {
+    sections.push("import_section_hotkeys");
+  }
+  if (hasAny(["game_profiles"])) {
+    sections.push("import_section_profiles");
+  }
+  if (hasAny([
+    "language",
+    "theme",
+    "minimize_to_tray",
+    "restore_on_startup",
+    "hide_disconnected",
+    "preferred_headset_id",
+    "show_taskbar_widget",
+    "taskbar_strip_enabled",
+    "telemetry_overlay_enabled",
+    "headset_low_battery_notify",
+    "battery_charge_limit",
+    "motospeed",
+    "check_updates_on_startup",
+  ])) {
+    sections.push("import_section_prefs");
+  }
+  return sections;
+}
+
+function renderImportPreviewContent() {
+  const pending = state.pendingImportConfig;
+  if (!pending) return;
+  const fileEl = $("importPreviewFileName");
+  if (fileEl) fileEl.textContent = pending.fileName;
+  const listEl = $("importPreviewSections");
+  if (listEl) {
+    const frag = document.createDocumentFragment();
+    pending.sections.forEach((key) => {
+      const li = document.createElement("li");
+      li.textContent = t(key);
+      frag.appendChild(li);
+    });
+    listEl.replaceChildren(frag);
+  }
+}
+
+function refreshImportPreviewIfOpen() {
+  const dlg = $("modalImportPreview");
+  if (dlg && dlg.open) {
+    renderImportPreviewContent();
+  }
+}
+
+function openImportPreviewDialog(pending) {
+  const dlg = $("modalImportPreview");
+  if (!dlg) return;
+  state.pendingImportConfig = pending;
+  renderImportPreviewContent();
+
+  const statusEl = $("importPreviewStatus");
+  if (statusEl) {
+    statusEl.textContent = "";
+    statusEl.classList.remove("is-ok");
+    statusEl.classList.add("hidden");
+  }
+  const confirmBtn = $("btnImportConfirm");
+  if (confirmBtn) confirmBtn.disabled = false;
+
+  routeCoord.openDialog("modalImportPreview", "btnImportConfig");
+  if (!dlg.open && typeof dlg.showModal === "function") {
+    dlg.showModal();
+  }
+  const cancelBtn = $("btnImportCancel");
+  if (cancelBtn) {
+    cancelBtn.focus();
+    requestAnimationFrame(() => cancelBtn.focus());
+  }
+}
+
+function closeImportPreviewDialog() {
+  const dlg = $("modalImportPreview");
+  const { triggerId } = routeCoord.closeDialog();
+  if (dlg && dlg.open) {
+    dlg.close();
+  }
+  state.pendingImportConfig = null;
+  const restoreEl = $(triggerId || "btnImportConfig");
+  if (restoreEl && !restoreEl.classList.contains("hidden")) {
+    requestAnimationFrame(() => restoreEl.focus());
+  }
+}
+
 $("btnExportConfig").addEventListener("click", async () => {
   try {
-    const json = await invoke("export_config_json");
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "devicehub-config.json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await exportConfigDownload();
     showToast(t("toast_config_exported"));
   } catch (err) {
-    showToast(t("toast_config_io_error", { err }));
+    showAlert(t("toast_config_io_error", { err }));
   }
 });
 
@@ -5478,19 +7304,100 @@ $("btnImportConfig").addEventListener("click", () => {
 $("importConfigFile").addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
-  try {
-    const json = await file.text();
-    const imported = await invoke("import_config_json", { json });
-    await applyLoadedConfigToUI(imported);
-    showToast(t("toast_config_imported"));
-  } catch (err) {
-    showToast(t("toast_config_io_error", { err }));
+  showConfigImportStatus("");
+
+  if (file.size > MAX_IMPORT_CONFIG_BYTES) {
+    showConfigImportStatus(t("import_err_too_large"), false);
+    return;
   }
+
+  let json = "";
+  let parsed = null;
+  try {
+    json = await file.text();
+    parsed = JSON.parse(json);
+  } catch (_) {
+    showConfigImportStatus(t("import_err_invalid_json"), false);
+    return;
+  }
+
+  const sections = detectImportSections(parsed);
+  if (!sections.length) {
+    showConfigImportStatus(t("import_err_unrecognized"), false);
+    return;
+  }
+
+  openImportPreviewDialog({
+    fileName: file.name,
+    json,
+    sections,
+  });
 });
+
+const modalImportPreviewEl = $("modalImportPreview");
+if (modalImportPreviewEl) {
+  modalImportPreviewEl.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    closeImportPreviewDialog();
+  });
+}
+[$("btnImportCancel"), $("btnImportPreviewClose")].forEach((btn) => {
+  if (btn) btn.addEventListener("click", closeImportPreviewDialog);
+});
+
+if ($("btnImportBackupFirst")) {
+  $("btnImportBackupFirst").addEventListener("click", async () => {
+    const statusEl = $("importPreviewStatus");
+    try {
+      await exportConfigDownload();
+      if (statusEl) {
+        statusEl.textContent = t("toast_config_exported");
+        statusEl.classList.add("is-ok");
+        statusEl.classList.remove("hidden");
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.textContent = t("toast_config_io_error", { err });
+        statusEl.classList.remove("is-ok");
+        statusEl.classList.remove("hidden");
+      }
+    }
+  });
+}
+
+if ($("btnImportConfirm")) {
+  $("btnImportConfirm").addEventListener("click", async () => {
+    const pending = state.pendingImportConfig;
+    if (!pending) return;
+    const confirmBtn = $("btnImportConfirm");
+    const statusEl = $("importPreviewStatus");
+    if (confirmBtn) confirmBtn.disabled = true;
+
+    state.isApplyingImportedConfig = true;
+    try {
+      const imported = await invoke("import_config_json", { json: pending.json });
+      await applyLoadedConfigToUI(imported);
+      closeImportPreviewDialog();
+      showConfigImportStatus(t("toast_config_imported"), true);
+      showToast(t("toast_config_imported"));
+    } catch (err) {
+      if (statusEl) {
+        statusEl.textContent = t("toast_config_io_error", { err });
+        statusEl.classList.remove("is-ok");
+        statusEl.classList.remove("hidden");
+      }
+      showAlert(t("toast_config_io_error", { err }));
+      if (confirmBtn) confirmBtn.disabled = false;
+    } finally {
+      state.isApplyingImportedConfig = false;
+    }
+  });
+}
 
 async function applyLoadedConfigToUI(cfg, options = {}) {
   if (!cfg) return;
-  const { isInitialStartup = false } = options;
+  const { isInitialStartup = false, forceResetDrafts = false } = options;
+  const preserveDirty = !isInitialStartup && !state.isApplyingImportedConfig && !forceResetDrafts;
 
   state.config = cfg;
   state.hideDisconnected = cfg.hide_disconnected ?? true;
@@ -5569,23 +7476,31 @@ async function applyLoadedConfigToUI(cfg, options = {}) {
   }
   if (cfg.mouse && cfg.mouse.dpi && cfg.mouse.lighting) {
     const mouseConnected = Boolean(state.presence.mouse_connected);
-    renderMouseUI({
-      connected: mouseConnected,
-      model: "Attack Shark",
-      connection_mode: mouseConnected ? "2.4GHz / USB" : "Disconnected",
-      polling_rate_hz: cfg.mouse.polling_rate_hz,
-      battery_percent: state.mouseBattery?.percent ?? null,
-      battery_state: state.mouseBattery?.state ?? null,
-      dpi: cfg.mouse.dpi,
-      lighting: cfg.mouse.lighting,
-      from_cache: true,
-    });
-    if (cfg.mouse.buttons) {
+    renderMouseUI(
+      {
+        connected: mouseConnected,
+        model: "Attack Shark",
+        connection_mode: mouseConnected ? "2.4GHz / USB" : "Disconnected",
+        polling_rate_hz: cfg.mouse.polling_rate_hz,
+        battery_percent: state.mouseBattery?.percent ?? null,
+        battery_state: state.mouseBattery?.state ?? null,
+        dpi: cfg.mouse.dpi,
+        lighting: cfg.mouse.lighting,
+        from_cache: true,
+      },
+      { preserveDirtyDraft: preserveDirty }
+    );
+    if (cfg.mouse.buttons && (!preserveDirty || !state.mouseButtonsDirty)) {
       renderMouseButtons(cfg.mouse.buttons);
     }
   }
 
   refreshGamepadI18n();
+  if (preserveDirty && isTufDraftDirty()) {
+    renderTufApplyBar();
+  } else {
+    syncTufEditFromConfirmed();
+  }
   renderPresets();
   renderHotkeyStatus(state.hotkeyStatus);
   updateSidebarHotkeysUI();
@@ -5598,6 +7513,7 @@ async function applyLoadedConfigToUI(cfg, options = {}) {
 
 // --- Lightweight Presence Polling & Visibility Pause ---
 let windowVisible = true;
+let windowFocused = true;
 let presenceTimer = null;
 let presenceInFlight = false;
 
@@ -5634,11 +7550,17 @@ function handleVisibilityChange(visible) {
   if (visible) {
     pollPresence();
     startPresencePolling();
+    if (state.activeTab === "audio") {
+      loadAudioDevices().catch(() => {});
+      if (state.capabilities?.perAppMixer?.kind === "writable") {
+        loadAppAudioSessions().catch(() => {});
+      }
+    }
   } else {
     stopPresencePolling();
   }
   if (!visible || state.activeTab !== "hub" || state.activeHubSub !== "tester") {
-    clearKbTesterPressed();
+    stopInputTesterCapture({ silentSync: true });
   }
 
   syncGamepadStream();
@@ -5649,8 +7571,1689 @@ document.addEventListener("visibilitychange", () => {
   handleVisibilityChange(isAppVisible());
 });
 
+window.addEventListener("blur", () => {
+  windowFocused = false;
+  stopInputTesterCapture({ silentSync: true });
+  syncInputTesterStream();
+  syncGamepadStream();
+});
+
+window.addEventListener("focus", () => {
+  windowFocused = true;
+  syncGamepadStream();
+  syncInputTesterStream();
+  if (isAppVisible() && state.activeTab === "audio") {
+    loadAudioDevices().catch(() => {});
+    if (state.capabilities?.perAppMixer?.kind === "writable") {
+      loadAppAudioSessions().catch(() => {});
+    }
+  }
+});
+
+// =========================================================================
+// DeviceHUB v2.0.0 Control Center: Router, Overview, Compact, Unified Devices & P0 Sync
+// =========================================================================
+
+const SECTION_SUBNAV_MAP = Object.freeze({
+  devices: [
+    { route: "devices", labelKey: "cc_sub_all_devices", visible: () => true },
+    { route: "devices/mouse", labelKey: "mouse_tile_default", visible: () => Boolean(state.presence?.mouse_connected) },
+    { route: "devices/bloody", labelKey: "bloody_tile_default", visible: () => Boolean(state.presence?.bloody_connected) },
+    { route: "devices/pointer", labelKey: "cc_sub_pointer", visible: () => state.capabilities?.pointerSettings?.kind === "writable" },
+    { route: "devices/monitors", labelKey: "hub_sub_monitors", visible: () => state.capabilities?.monitorsDdc?.kind === "writable" },
+    { route: "devices/gamepad", labelKey: "gp_tile_default", visible: () => isGamepadConnected() },
+  ],
+  rgb: [
+    { route: "rgb/tuf", labelKey: "cc_sub_tuf", visible: () => true },
+    { route: "rgb/motospeed", labelKey: "cc_sub_motospeed", visible: () => Boolean(state.presence?.motospeed_connected) || !state.hideDisconnected },
+    { route: "rgb/native", labelKey: "cc_sub_native_rgb", visible: () => true },
+    { route: "rgb/openrgb", labelKey: "cc_sub_openrgb", visible: () => true },
+  ],
+  audio: [
+    { route: "audio/outputs", labelKey: "cc_sub_audio_outputs", visible: () => true },
+    { route: "audio/apps", labelKey: "cc_sub_audio_mixer", visible: () => true },
+    { route: "audio/headset", labelKey: "cc_sub_audio_headset", visible: () => true },
+  ],
+  profiles: [
+    { route: "profiles", labelKey: "cc_sub_rules", visible: () => true },
+    { route: "profiles/system", labelKey: "cc_sub_system_power", visible: () => true },
+  ],
+  lab: [
+    { route: "lab/mouse", labelKey: "cc_sub_lab_mouse", visible: () => true },
+    { route: "lab/keyboard", labelKey: "cc_sub_lab_keyboard", visible: () => true },
+    { route: "lab/gamepad", labelKey: "cc_sub_lab_gamepad", visible: () => isGamepadConnected() },
+  ],
+  settings: [
+    { route: "settings/general", labelKey: "cc_sub_settings_general", visible: () => true },
+    { route: "settings/shortcuts", labelKey: "cc_sub_settings_shortcuts", visible: () => true },
+    { route: "settings/tray", labelKey: "cc_sub_settings_tray", visible: () => state.platform === "windows" },
+    { route: "settings/overlay", labelKey: "cc_sub_settings_overlay", visible: () => state.platform === "windows" },
+    { route: "settings/data", labelKey: "cc_sub_settings_backup", visible: () => true },
+    { route: "settings/about", labelKey: "cc_sub_settings_about", visible: () => true },
+  ],
+});
+
+function createDeviceSilhouetteSvg(kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 36 26");
+  svg.setAttribute("width", "36");
+  svg.setAttribute("height", "26");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const add = (tag, attrs) => {
+    const el = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+    svg.appendChild(el);
+  };
+
+  if (kind === "mouse") {
+    add("rect", { x: 11, y: 2.5, width: 14, height: 21, rx: 7 });
+    add("line", { x1: 18, y1: 6.5, x2: 18, y2: 10.5 });
+    add("line", { x1: 11.5, y1: 11.5, x2: 24.5, y2: 11.5 });
+  } else if (kind === "keyboard") {
+    add("rect", { x: 3, y: 5.5, width: 30, height: 15, rx: 2.5 });
+    add("path", { d: "M7 10h2M12 10h2M17 10h2M22 10h2M27 10h2M8 14h2M13 14h2M18 14h2M23 14h2M11 17.5h14" });
+  } else if (kind === "headset") {
+    add("path", { d: "M9 15.5V12a9 9 0 0 1 18 0v3.5" });
+    add("rect", { x: 6.5, y: 14, width: 4.5, height: 8, rx: 2 });
+    add("rect", { x: 25, y: 14, width: 4.5, height: 8, rx: 2 });
+  } else if (kind === "gamepad") {
+    add("path", { d: "M10 8.5h16a4.5 4.5 0 0 1 4.4 5.4l-1.1 5a2.6 2.6 0 0 1-4.5 1.1L22 17h-8l-2.8 3a2.6 2.6 0 0 1-4.5-1.1l-1.1-5A4.5 4.5 0 0 1 10 8.5Z" });
+    add("path", { d: "M10.5 13h3M12 11.5v3M23.5 12.2h.01M25.5 14h.01" });
+  } else if (kind === "monitor") {
+    add("rect", { x: 4, y: 3.5, width: 28, height: 16, rx: 2 });
+    add("path", { d: "M13 22.5h10M18 19.5v3" });
+  } else {
+    add("rect", { x: 6, y: 4, width: 24, height: 18, rx: 2.5 });
+    add("rect", { x: 11, y: 9, width: 8, height: 8, rx: 1 });
+    add("path", { d: "M23 9.5v7M26 9.5v7" });
+  }
+  return svg;
+}
+
+function resolvePeripheralRoute(dev) {
+  if (!dev) return null;
+  if (dev.support === "native_mouse") return "devices/mouse";
+  if (dev.support === "native_rgb") {
+    const lower = `${dev.name || ""} ${dev.detail || ""}`.toLowerCase();
+    if (lower.includes("motospeed") || lower.includes("evision")) return "rgb/motospeed";
+    if (lower.includes("bloody")) return "devices/bloody";
+    if (lower.includes("tuf") || lower.includes("asus")) return "rgb/tuf";
+    return "rgb/native";
+  }
+  if (dev.support === "native_battery") {
+    if (dev.category === "mouse") return "devices/mouse";
+    if (dev.category === "headset") return "audio/headset";
+  }
+  if (dev.category === "controller") return isGamepadConnected() ? "devices/gamepad" : null;
+  if (dev.category === "headset") return "audio/headset";
+  if (dev.category === "mouse" && state.capabilities?.pointerSettings?.kind === "writable") {
+    return "devices/pointer";
+  }
+  return null;
+}
+
+function syncControlCenterNavChrome() {
+  if (!CONTROL_CENTER_ENABLED) return;
+  const snap = routeCoord.getSnapshot();
+  document.querySelectorAll("#ccNavList .cc-nav-item").forEach((btn) => {
+    const isActive = btn.dataset.section === snap.section;
+    btn.classList.toggle("active", isActive);
+    if (isActive) {
+      btn.setAttribute("aria-current", "page");
+    } else {
+      btn.removeAttribute("aria-current");
+    }
+  });
+  renderSectionHeader();
+}
+
+function renderSectionHeader() {
+  const header = $("ccSectionHeader");
+  if (!header) return;
+  if (!CONTROL_CENTER_ENABLED) {
+    header.classList.add("hidden");
+    return;
+  }
+  const snap = routeCoord.getSnapshot();
+  const isOverview = snap.section === "overview";
+  header.classList.toggle("hidden", isOverview);
+  if (isOverview) return;
+
+  const titleEl = $("ccSectionTitle");
+  const sectionTitleKeys = {
+    devices: "cc_nav_devices",
+    rgb: "cc_nav_rgb",
+    audio: "cc_nav_audio",
+    profiles: "cc_nav_profiles",
+    lab: "cc_nav_lab",
+    settings: "cc_nav_settings",
+  };
+  if (titleEl) {
+    titleEl.textContent = t(sectionTitleKeys[snap.section] || "cc_nav_devices");
+  }
+
+  const backBtn = $("btnCcBack");
+  if (backBtn) {
+    backBtn.classList.toggle("hidden", !routeCoord.canGoBack());
+  }
+
+  const subNav = $("ccSubNav");
+  if (!subNav) return;
+  const defs = (SECTION_SUBNAV_MAP[snap.section] || []).filter((d) => d.visible());
+  const frag = document.createDocumentFragment();
+  defs.forEach((item) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const active =
+      snap.route === item.route ||
+      (item.route === "rgb/tuf" && snap.route === "rgb") ||
+      (item.route === "audio/outputs" && (snap.route === "audio" || snap.route === "audio/inputs")) ||
+      (item.route === "lab/mouse" && snap.route === "lab") ||
+      (item.route === "settings/general" && snap.route === "settings") ||
+      (item.route === "settings/data" && snap.route === "settings/backup");
+    btn.className = active ? "cc-subnav-btn active" : "cc-subnav-btn";
+    btn.textContent = t(item.labelKey);
+    if (active) btn.setAttribute("aria-current", "page");
+    btn.addEventListener("click", () => navigateRoute(item.route, { pushHistory: false }));
+    frag.appendChild(btn);
+  });
+  subNav.replaceChildren(frag);
+}
+
+function scrollRouteFocusAnchor(route) {
+  const anchorMap = {
+    "devices/tuf": "powerStatesCard",
+    "devices/pointer": "cardWinMouse",
+    "rgb/presets": "presetList",
+    "rgb/native": "cardNativeRgb",
+    "audio/inputs": "audioInputsList",
+    "audio/apps": "appAudioMixerCard",
+    "audio/headset": "btnCheckHeadsetBatt",
+    "profiles/system": "gameModeCard",
+    "lab/keyboard": "kbTesterGrid",
+    "settings/shortcuts": "hotkeyStatusList",
+    "settings/tray": "prefTaskbarStripRow",
+    "settings/overlay": "telemetryOverlaySection",
+    "settings/backup": "btnExportConfig",
+    "settings/data": "btnExportConfig",
+    "settings/about": "btnCheckUpdates",
+  };
+  const targetId = anchorMap[route];
+  if (!targetId) return;
+  const el = $(targetId);
+  if (el && !el.classList.contains("hidden")) {
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ block: "nearest" });
+    });
+  }
+}
+
+// --- Unsaved Draft Navigation Guard (#modalDraftGuard) ---
+let draftGuardContext = null;
+
+function isTufStudioRoute(route) {
+  const base = resolveRouteMeta(route).baseRoute;
+  return base === "rgb/tuf" || base === "rgb" || base === "rgb/presets" || base === "devices/tuf";
+}
+
+async function applyAllDirtyMouseDrafts() {
+  if (state.mouseDpiDirty) {
+    const ok = await applyMouseDpiFromForm();
+    if (!ok) return false;
+  }
+  if (
+    state.mouse &&
+    state.mousePollingDraft !== null &&
+    state.mousePollingDraft !== state.mouse.polling_rate_hz
+  ) {
+    const ok = await applyMousePollingFromForm();
+    if (!ok) return false;
+  }
+  if (state.mouseLightDirty) {
+    if ($("mouseLightMode")?.value === "battery") {
+      closeDraftGuardDialog();
+      openSyncDialog({
+        triggerId: "btnApplyMouseLight",
+        source: "mouse-battery",
+        effect: "battery-level",
+      });
+      return false;
+    }
+    const ok = await applyMouseLightFromForm();
+    if (!ok) return false;
+  }
+  if (state.mouseButtonsDirty) {
+    const hasLeftClick = state.mouseButtons.some((b) => b.action === "left-click");
+    if (!hasLeftClick) {
+      closeDraftGuardDialog();
+      $("btnApplyMouseButtons")?.click();
+      return false;
+    }
+    const ok = await performApplyMouseButtons();
+    if (!ok) return false;
+  }
+  return true;
+}
+
+function getActiveUnsavedDraftInfo(nextRoute) {
+  const curRoute = routeCoord.getSnapshot().route;
+  const nextBase = resolveRouteMeta(nextRoute).baseRoute;
+
+  if (isTufStudioRoute(curRoute) && !isTufStudioRoute(nextBase) && isTufDraftDirty()) {
+    return {
+      targetName: "ASUS TUF",
+      disconnected: !state.presence?.tuf_connected,
+      desc: t("draft_guard_desc_editor", { target: "ASUS TUF" }),
+      onDiscard: resetTufDraft,
+      onApply: applyTufDraft,
+    };
+  }
+
+  if (curRoute === "devices/mouse" && nextBase !== "devices/mouse" && hasDirtyMouseDraft()) {
+    return {
+      targetName: "Attack Shark X11",
+      disconnected: !state.presence?.mouse_connected,
+      desc: t("draft_guard_desc_editor", { target: "Attack Shark X11" }),
+      onDiscard: discardMouseDrafts,
+      onApply: applyAllDirtyMouseDrafts,
+    };
+  }
+
+  if (
+    curRoute === "devices/pointer" &&
+    nextBase !== "devices/pointer" &&
+    state.winMouseDirty &&
+    state.capabilities?.pointerSettings?.kind === "writable"
+  ) {
+    const diffs = getWinMouseDiffs();
+    const diffText = diffs.length ? ` ${diffs.join("; ")}.` : "";
+    return {
+      targetName: "Windows Pointer",
+      disconnected: false,
+      desc: `${t("draft_guard_desc_pointer")}${diffText}`,
+      onDiscard: discardWinMouseDraft,
+      onApply: applyWindowsMouseSettingsFromForm,
+    };
+  }
+
+  return null;
+}
+
+function closeDraftGuardDialog() {
+  const dlg = $("modalDraftGuard");
+  const triggerId = draftGuardContext?.triggerId || null;
+  if (dlg && dlg.open) dlg.close();
+  draftGuardContext = null;
+  if (triggerId) {
+    const el = $(triggerId);
+    if (el && !el.classList.contains("hidden")) requestAnimationFrame(() => el.focus());
+  }
+}
+
+function openDraftGuardDialog(draftInfo, proceedFn) {
+  const dlg = $("modalDraftGuard");
+  if (!dlg) {
+    proceedFn();
+    return;
+  }
+  draftGuardContext = {
+    triggerId: document.activeElement?.id || null,
+    draftInfo,
+    proceedFn,
+  };
+
+  $("draftGuardDesc").textContent = draftInfo.desc;
+  const errEl = $("draftGuardError");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  const applyBtn = $("btnDraftGuardApply");
+  if (applyBtn) {
+    applyBtn.textContent = t("draft_guard_apply", { target: draftInfo.targetName });
+    applyBtn.disabled = Boolean(draftInfo.disconnected);
+    applyBtn.classList.toggle("hidden", Boolean(draftInfo.disconnected));
+  }
+
+  if (!dlg.open && typeof dlg.showModal === "function") {
+    dlg.showModal();
+  }
+  const stayBtn = $("btnDraftGuardStay");
+  if (stayBtn) {
+    stayBtn.focus();
+    requestAnimationFrame(() => stayBtn.focus());
+  }
+}
+
+function performCcBackNavigation() {
+  const snap = routeCoord.getSnapshot();
+  const prevEntry = snap.history[snap.history.length - 1];
+  const peekRoute = prevEntry
+    ? prevEntry.route === "overview" && snap.returnToCompact
+      ? "overview/compact"
+      : prevEntry.route
+    : snap.returnToCompact
+      ? "overview/compact"
+      : "overview";
+
+  const executeBack = () => {
+    const res = routeCoord.goBack();
+    navigateRoute(res.snapshot.route, {
+      pushHistory: false,
+      skipLoad: true,
+      bypassDraftGuard: true,
+      restoreFocusId: res.restoreFocusId,
+      restoreScrollTop: res.restoreScrollTop,
+    });
+  };
+
+  const draftInfo = getActiveUnsavedDraftInfo(peekRoute);
+  if (draftInfo) {
+    openDraftGuardDialog(draftInfo, executeBack);
+    return;
+  }
+  executeBack();
+}
+
+function navigateRoute(nextRoute, options = {}) {
+  if (!CONTROL_CENTER_ENABLED) return;
+  let targetRoute = nextRoute;
+  if (targetRoute === "devices/pointer" && state.capabilities?.pointerSettings?.kind !== "writable") {
+    targetRoute = "devices";
+  }
+
+  if (!options.bypassDraftGuard) {
+    const draftInfo = getActiveUnsavedDraftInfo(targetRoute);
+    if (draftInfo) {
+      openDraftGuardDialog(draftInfo, () => {
+        navigateRoute(targetRoute, { ...options, bypassDraftGuard: true });
+      });
+      return;
+    }
+  }
+
+  const workspace = $("ccMainWorkspace");
+  const snap = routeCoord.navigate(targetRoute, {
+    pushHistory: options.pushHistory !== false,
+    focusId: options.focusId || document.activeElement?.id || null,
+    scrollTop: workspace ? workspace.scrollTop : 0,
+    fromOverviewCompact: options.fromOverviewCompact,
+  });
+
+  if (snap.navDrawerOpen) {
+    closeNavDrawer({ restoreFocus: false });
+  }
+
+  const mouseTabEl = $("tab-mouse");
+  if (mouseTabEl) {
+    mouseTabEl.dataset.mouseView = snap.route === "devices/pointer" ? "pointer" : "device";
+  }
+
+  const audioTabEl = $("tab-audio");
+  if (audioTabEl) {
+    audioTabEl.dataset.audioView =
+      snap.route === "audio/apps"
+        ? "apps"
+        : snap.route === "audio/headset"
+          ? "headset"
+          : "outputs";
+  }
+
+  const panelGamesEl = $("panel-games");
+  if (panelGamesEl) {
+    panelGamesEl.dataset.profilesView = snap.route === "profiles/system" ? "system" : "rules";
+  }
+
+  const panelTesterEl = $("panel-tester");
+  if (panelTesterEl) {
+    panelTesterEl.dataset.labView = snap.route === "lab/keyboard" ? "keyboard" : "mouse";
+  }
+
+  const tabGamepadEl = $("tab-gamepad");
+  if (tabGamepadEl) {
+    tabGamepadEl.dataset.gamepadView = snap.route === "devices/gamepad" ? "config" : "lab";
+  }
+
+  const tabSettingsEl = $("tab-settings");
+  if (tabSettingsEl) {
+    const settingsSub =
+      snap.route === "settings/shortcuts"
+        ? "shortcuts"
+        : snap.route === "settings/tray"
+          ? "tray"
+          : snap.route === "settings/overlay"
+            ? "overlay"
+            : snap.route === "settings/data" || snap.route === "settings/backup"
+              ? "data"
+              : snap.route === "settings/about"
+                ? "about"
+                : "general";
+    tabSettingsEl.dataset.settingsView = settingsSub;
+  }
+
+  if (snap.route !== "lab/mouse" && snap.route !== "lab/keyboard" && snap.route !== "lab") {
+    stopInputTesterCapture({ silentSync: true });
+  }
+
+  setActiveTab(snap.meta.legacyTab, {
+    skipLoad: options.skipLoad,
+    hubSub: snap.meta.legacyHubSub,
+    fromRouter: true,
+  });
+
+  if (targetRoute === "devices/pointer" && state.capabilities?.pointerSettings?.kind === "writable" && !state.winMouseLoadedOnce) {
+    loadWindowsMouseSettings();
+  }
+  if (snap.route === "devices/mouse" && state.presence?.mouse_connected && !state.mouseLoadedOnce) {
+    loadAttackSharkStatus(false);
+  }
+  if (snap.baseRoute === "rgb/native" || snap.route === "rgb/native") {
+    loadDevicesTab();
+  }
+  if (snap.route === "audio/apps" && state.capabilities?.perAppMixer?.kind === "writable") {
+    loadAppAudioSessions();
+  }
+
+  syncControlCenterNavChrome();
+  renderTufApplyBar();
+  renderOverview();
+
+  if (workspace && typeof options.restoreScrollTop === "number") {
+    workspace.scrollTop = options.restoreScrollTop;
+  } else {
+    scrollRouteFocusAnchor(snap.route);
+  }
+
+  if (options.restoreFocusId) {
+    const restoreEl = $(options.restoreFocusId);
+    if (restoreEl && !restoreEl.classList.contains("hidden")) {
+      requestAnimationFrame(() => restoreEl.focus());
+    }
+  }
+}
+
+function openNavDrawer() {
+  const sidebar = $("ccSidebar");
+  const backdrop = $("ccDrawerBackdrop");
+  if (!sidebar || !backdrop) return;
+  routeCoord.setNavDrawerOpen(true);
+  sidebar.classList.add("is-drawer-open");
+  backdrop.classList.remove("hidden");
+  const closeBtn = $("btnCloseNavDrawer");
+  if (closeBtn) closeBtn.focus();
+}
+
+function closeNavDrawer({ restoreFocus = true } = {}) {
+  const sidebar = $("ccSidebar");
+  const backdrop = $("ccDrawerBackdrop");
+  routeCoord.setNavDrawerOpen(false);
+  if (sidebar) sidebar.classList.remove("is-drawer-open");
+  if (backdrop) backdrop.classList.add("hidden");
+  if (restoreFocus) {
+    const trigger = $("btnOpenNavDrawer")?.offsetParent
+      ? $("btnOpenNavDrawer")
+      : $("btnOpenNavDrawerSection");
+    if (trigger) trigger.focus();
+  }
+}
+
+function collectFamiliarDevices() {
+  const list = [];
+  const mouseBattReading = Reading.fromValue(state.mouseBattery?.percent);
+  const hsBattReading = Reading.fromValue(state.headsetBattery?.percent);
+
+  if (state.presence?.mouse_connected) {
+    const activeDpi = state.mouse?.dpi?.stages?.find((s) => s.enabled)?.dpi;
+    const mouseStatus = Reading.hasValue(mouseBattReading)
+      ? `${Reading.getValue(mouseBattReading)}%${state.mouseBattery?.state === "charging" ? ` · ${t("ov_stat_charging")}` : ""}`
+      : typeof activeDpi === "number"
+        ? t("ov_dpi_readout", { dpi: activeDpi })
+        : t("ov_stat_connected");
+    list.push({
+      id: "mouse:attack_shark",
+      kind: "mouse",
+      name: state.mouse?.model || "Attack Shark X11",
+      caps: [t("ov_cap_dpi"), t("ov_cap_lighting")],
+      statusText: mouseStatus,
+      compactMetric: typeof activeDpi === "number" ? t("ov_dpi_readout", { dpi: activeDpi }) : mouseStatus,
+      route: "devices/mouse",
+      controllable: true,
+      driver: t("devices_sup_native_mouse"),
+      transport: state.mouse?.connection_mode || "USB / 2.4GHz",
+      vidPid: "1D57:FA60",
+    });
+  }
+
+  if (state.presence?.bloody_connected) {
+    const bloodyPct = state.bloodyStatus?.brightness != null ? `${[0, 33, 66, 100][state.bloodyStatus.brightness] ?? 100}%` : t("ov_stat_connected");
+    list.push({
+      id: "mouse:bloody",
+      kind: "mouse",
+      name: state.bloodyStatus?.model || "A4Tech Bloody",
+      caps: [t("ov_cap_lighting")],
+      statusText: bloodyPct,
+      compactMetric: bloodyPct,
+      route: "devices/bloody",
+      controllable: true,
+      driver: "Bloody USB HID",
+      transport: "USB HID",
+      vidPid: state.bloodyStatus?.pid_hex || "09DA",
+    });
+  }
+
+  if (state.presence?.tuf_connected) {
+    const pct = Reading.fromValue(state.kb?.brightness);
+    const brightText = Reading.hasValue(pct) ? `${Reading.getValue(pct)}%` : "";
+    const effectName = state.kb?.effect ? String(state.kb.effect) : "static";
+    const tufStatus = brightText ? `${effectName} · ${brightText}` : effectName;
+    list.push({
+      id: "keyboard:tuf",
+      kind: state.motherboard?.is_laptop === false ? "motherboard" : "keyboard",
+      name: state.systemModel?.short_name || state.motherboard?.short_name || "ASUS TUF",
+      caps: [t("ov_cap_one_zone"), t("ov_cap_color")],
+      statusText: tufStatus,
+      compactMetric: effectName,
+      route: "rgb/tuf",
+      controllable: true,
+      driver: "ASUS ATKACPI",
+      transport: "ACPI / Embedded",
+      vidPid: "—",
+    });
+  }
+
+  if (state.presence?.motospeed_connected) {
+    const motoName = state.presence.motospeed_model || t("moto_tile_default");
+    list.push({
+      id: "keyboard:motospeed",
+      kind: "keyboard",
+      name: motoName,
+      caps: [t("ov_cap_usb_hid"), t("ov_cap_lighting")],
+      statusText: t("ov_stat_connected"),
+      compactMetric: t("ov_stat_connected"),
+      route: "rgb/motospeed",
+      controllable: true,
+      driver: "Motospeed / EVision HID",
+      transport: "USB HID",
+      vidPid: state.motospeedStatus?.vid_pid || "0C45 / 320F",
+    });
+  }
+
+  (state.nativeRgbDevices || []).forEach((dev) => {
+    list.push({
+      id: `native:${dev.id}`,
+      kind: dev.category === "mouse" ? "mouse" : dev.category === "headset" ? "headset" : "keyboard",
+      name: dev.model_name || dev.brand || t("cc_sub_native_rgb"),
+      caps: [t("ov_cap_native_rgb"), t("ov_cap_color")],
+      statusText: t("ov_stat_ready"),
+      compactMetric: t("ov_stat_ready"),
+      route: "rgb/native",
+      controllable: true,
+      driver: dev.brand || "Native HID RGB",
+      transport: "USB HID",
+      vidPid: dev.vid_pid || "—",
+    });
+  });
+
+  if (state.presence?.headset_name || state.headsetBattery?.detected) {
+    const hsName = (state.headsetBattery?.device_name || state.presence?.headset_name || t("audio_tile_default")).trim();
+    let hsStatus = t("ov_batt_unavailable");
+    let compactHs = t("ov_stat_connected");
+    if (Reading.hasValue(hsBattReading)) {
+      const pctVal = Reading.getValue(hsBattReading);
+      hsStatus = `${pctVal}%${state.headsetBattery?.is_charging ? ` · ${t("ov_stat_charging")}` : ""}`;
+      compactHs = `${pctVal}%`;
+    } else if (state.headsetBattery?.is_charging) {
+      hsStatus = t("ov_stat_charging");
+      compactHs = t("ov_stat_charging");
+    }
+    list.push({
+      id: "audio:headset",
+      kind: "headset",
+      name: hsName,
+      caps: [t("ov_cap_audio"), t("ov_cap_battery")],
+      statusText: hsStatus,
+      compactMetric: compactHs,
+      route: "audio/headset",
+      controllable: true,
+      driver: state.headsetBattery?.connection_type || "Audio / Battery",
+      transport: state.headsetBattery?.connection_type || "Audio",
+      vidPid: "—",
+    });
+  }
+
+  (state.gamepad?.devices || []).forEach((gp) => {
+    list.push({
+      id: `gamepad:${gp.id}`,
+      kind: "gamepad",
+      name: gp.name || t("gp_tile_default"),
+      caps: [t("ov_cap_controller"), t("ov_cap_calibration")],
+      statusText: gp.backend || t("ov_stat_connected"),
+      compactMetric: t("ov_stat_connected"),
+      route: "devices/gamepad",
+      controllable: true,
+      driver: gp.backend || "Gamepad",
+      transport: "HID / XInput",
+      vidPid: "—",
+    });
+  });
+
+  (state.monitors || []).filter((m) => m.supports_ddc).forEach((mon) => {
+    const bReading = Reading.fromValue(mon.brightness);
+    const bText = Reading.hasValue(bReading) ? `${Reading.getValue(bReading)}%` : t("ov_cap_ddc");
+    list.push({
+      id: `monitor:${mon.id}`,
+      kind: "monitor",
+      name: mon.name || mon.id,
+      caps: [t("ov_cap_ddc"), t("ov_cap_brightness")],
+      statusText: bText,
+      compactMetric: bText,
+      route: "devices/monitors",
+      controllable: true,
+      driver: "DDC/CI",
+      transport: "DisplayPort / HDMI",
+      vidPid: "—",
+    });
+  });
+
+  if (state.openrgb?.connected && Array.isArray(state.openrgb.devices) && state.openrgb.devices.length) {
+    list.push({
+      id: "openrgb:server",
+      kind: "motherboard",
+      name: `OpenRGB (${state.openrgb.devices.length})`,
+      caps: [t("ov_cap_sdk"), t("ov_cap_color")],
+      statusText: state.openrgb.message || t("ov_stat_connected"),
+      compactMetric: `${state.openrgb.devices.length}`,
+      route: "rgb/openrgb",
+      controllable: true,
+      driver: "OpenRGB SDK",
+      transport: `${state.openrgb.host || "127.0.0.1"}:${state.openrgb.port || 6742}`,
+      vidPid: "—",
+    });
+  }
+
+  if (
+    !state.presence?.mouse_connected &&
+    !state.presence?.bloody_connected &&
+    state.capabilities?.pointerSettings?.kind === "writable" &&
+    state.winMouse?.detected_mouse_name
+  ) {
+    list.push({
+      id: "pointer:windows",
+      kind: "mouse",
+      name: state.winMouse.detected_mouse_name,
+      caps: [t("ov_cap_pointer")],
+      statusText: `${state.winMouse.pointer_speed ?? 10}/20`,
+      compactMetric: `${state.winMouse.pointer_speed ?? 10}/20`,
+      route: "devices/pointer",
+      controllable: true,
+      driver: "Windows Pointer",
+      transport: "OS Pointer",
+      vidPid: state.winMouse.detected_mouse_vid_pid || "—",
+    });
+  }
+
+  return list;
+}
+
+function renderOverviewStatusRow() {
+  const mouseBatt = Reading.fromValue(state.mouseBattery?.percent);
+  const hsBatt = Reading.fromValue(state.headsetBattery?.percent);
+
+  const mouseDot = $("ovStatMouseDot");
+  const mouseTxt = $("ovStatMouseText");
+  if (mouseTxt && mouseDot) {
+    if (state.presence?.mouse_connected) {
+      mouseDot.className = "ov-status-dot is-ok";
+      const pctText = Reading.hasValue(mouseBatt)
+        ? `${Reading.getValue(mouseBatt)}%`
+        : t("ov_batt_unavailable");
+      mouseTxt.textContent = `Attack Shark X11 · ${pctText}`;
+    } else if (state.presence?.bloody_connected) {
+      mouseDot.className = "ov-status-dot is-ok";
+      mouseTxt.textContent = state.bloodyStatus?.model || "A4Tech Bloody";
+    } else if (state.winMouse?.detected_mouse_name && state.capabilities?.pointerSettings?.kind === "writable") {
+      mouseDot.className = "ov-status-dot is-ok";
+      mouseTxt.textContent = state.winMouse.detected_mouse_name;
+    } else {
+      mouseDot.className = "ov-status-dot";
+      mouseTxt.textContent = t("ov_stat_mouse_none");
+    }
+  }
+
+  const kbDot = $("ovStatKeyboardDot");
+  const kbTxt = $("ovStatKeyboardText");
+  if (kbTxt && kbDot) {
+    if (state.presence?.tuf_connected) {
+      kbDot.className = "ov-status-dot is-ok";
+      kbTxt.textContent = t("ov_stat_kb_tuf");
+    } else if (state.presence?.motospeed_connected) {
+      kbDot.className = "ov-status-dot is-ok";
+      kbTxt.textContent = state.presence.motospeed_model || t("moto_tile_default");
+    } else {
+      kbDot.className = "ov-status-dot";
+      kbTxt.textContent = t("ov_stat_kb_none");
+    }
+  }
+
+  const hsDot = $("ovStatHeadsetDot");
+  const hsTxt = $("ovStatHeadsetText");
+  if (hsTxt && hsDot) {
+    if (Reading.hasValue(hsBatt)) {
+      hsDot.className = Number(Reading.getValue(hsBatt)) <= 20 && !state.headsetBattery?.is_charging ? "ov-status-dot is-warn" : "ov-status-dot is-ok";
+      const hsLabel = (state.headsetBattery?.device_name || state.presence?.headset_name || t("audio_tile_default")).trim();
+      hsTxt.textContent = `${hsLabel} · ${Reading.getValue(hsBatt)}%`;
+    } else if (state.headsetBattery?.detected && state.headsetBattery?.is_charging) {
+      hsDot.className = "ov-status-dot is-ok";
+      hsTxt.textContent = `${(state.headsetBattery.device_name || t("audio_tile_default")).trim()} · ${t("ov_stat_charging")}`;
+    } else if (state.presence?.headset_name) {
+      hsDot.className = "ov-status-dot is-warn";
+      hsTxt.textContent = `${state.presence.headset_name} · ${t("ov_batt_unavailable")}`;
+    } else {
+      hsDot.className = "ov-status-dot";
+      hsTxt.textContent = t("ov_stat_headset_none");
+    }
+  }
+
+  const micDot = $("ovStatMicDot");
+  const micTxt = $("ovStatMicText");
+  const micChip = $("ovStatMic");
+  if (micTxt && micDot) {
+    micDot.className = state.micMuted ? "ov-status-dot is-off" : "ov-status-dot is-ok";
+    micTxt.textContent = state.micMuted ? t("ov_mic_muted") : t("ov_mic_on");
+  }
+  if (micChip) {
+    micChip.title = t(state.micMuted ? "audio_mic_muted_tooltip" : "audio_mic_on_tooltip");
+  }
+}
+
+let lastOvAudioSig = "";
+function renderOverviewQuickActions() {
+  const caps = state.capabilities || PlatformCapabilities("unknown");
+  const audioGroup = $("ovAudioOutputGroup");
+  const audioSel = $("ovAudioOutputSelect");
+  if (audioGroup && audioSel) {
+    const canSwitchAudio = caps.audioOutputSwitch.kind === "writable";
+    audioGroup.classList.toggle("hidden", !canSwitchAudio);
+    if (canSwitchAudio) {
+      const outputs = (state.audioDevices || []).filter((d) => d.kind === "output");
+      const sig = outputs.map((d) => `${d.id}|${d.name}|${Boolean(d.is_default)}`).join("\n");
+      if (sig !== lastOvAudioSig) {
+        lastOvAudioSig = sig;
+        const frag = document.createDocumentFragment();
+        if (!outputs.length) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = t("ov_audio_output_empty");
+          frag.appendChild(opt);
+        } else {
+          outputs.forEach((d) => {
+            const opt = document.createElement("option");
+            opt.value = d.id;
+            opt.textContent = d.name;
+            if (d.is_default) opt.selected = true;
+            frag.appendChild(opt);
+          });
+        }
+        audioSel.replaceChildren(frag);
+        audioSel.disabled = outputs.length === 0;
+      }
+      const curDef = outputs.find((d) => d.is_default);
+      if (curDef && audioSel.value !== curDef.id && document.activeElement !== audioSel) {
+        audioSel.value = curDef.id;
+      }
+    }
+  }
+
+  const micBtn = $("ovMicMuteBtn");
+  if (micBtn) {
+    const muted = Boolean(state.micMuted);
+    micBtn.setAttribute("aria-pressed", muted ? "true" : "false");
+    micBtn.textContent = muted ? t("ov_mic_muted") : t("ov_mic_on");
+    micBtn.title = t(muted ? "audio_mic_muted_tooltip" : "audio_mic_on_tooltip");
+    micBtn.disabled = reqCoord.isPending("mic");
+  }
+
+  const tufWrap = $("ovTufBrightWrap");
+  const tufFallback = $("ovTufRgbFallback");
+  const tufSlider = $("ovTufBrightSlider");
+  const tufVal = $("ovTufBrightVal");
+  const tufOn = Boolean(state.presence?.tuf_connected);
+  if (tufWrap && tufFallback) {
+    tufWrap.classList.toggle("hidden", !tufOn);
+    tufFallback.classList.toggle("hidden", tufOn);
+    if (tufOn && tufSlider && tufVal) {
+      const pct = Math.max(0, Math.min(100, Number(state.kb?.brightness ?? 100)));
+      if (document.activeElement !== tufSlider) {
+        tufSlider.value = String(pct);
+      }
+      tufVal.textContent = `${pct}%`;
+    }
+  }
+}
+
+function renderOverviewRuleBar() {
+  const profEl = $("ovRuleProfileText");
+  const rgbEl = $("ovRuleRgbText");
+  const pwrEl = $("ovRulePowerText");
+
+  if (profEl) {
+    const ev = state.activeGameProfile;
+    profEl.textContent = ev && ev.active
+      ? (ev.rule_name || ev.exe_name || t("ov_no_active_rule"))
+      : t("ov_no_active_rule");
+  }
+  if (rgbEl) {
+    const effect = state.kb?.effect ? String(state.kb.effect) : "static";
+    if (state.presence?.tuf_connected) {
+      rgbEl.textContent = `${effect} · ASUS TUF`;
+    } else if (state.presence?.motospeed_connected) {
+      rgbEl.textContent = state.presence.motospeed_model || "Motospeed";
+    } else if (state.presence?.mouse_connected) {
+      rgbEl.textContent = `${state.mouse?.lighting?.mode || effect} · Attack Shark X11`;
+    } else {
+      rgbEl.textContent = t("ov_rgb_target_none");
+    }
+  }
+  if (pwrEl) {
+    const plan = state.gameMode?.power_plan;
+    pwrEl.textContent = plan === "custom"
+      ? t("ov_power_custom")
+      : getPowerPlanLabel(plan || "balanced");
+  }
+}
+
+function renderOverview() {
+  const panel = $("tab-overview");
+  if (!panel) return;
+  const snap = routeCoord.getSnapshot();
+  panel.classList.toggle("is-compact", Boolean(snap.compactMode));
+
+  const compactBtn = $("btnToggleCompact");
+  if (compactBtn) {
+    compactBtn.setAttribute("aria-pressed", snap.compactMode ? "true" : "false");
+    compactBtn.textContent = snap.compactMode ? t("ov_full_view_btn") : t("ov_compact_btn");
+  }
+
+  renderOverviewStatusRow();
+  renderOverviewQuickActions();
+  renderOverviewRuleBar();
+
+  const errBox = $("ovDevicesError");
+  const errTxt = $("ovDevicesErrorText");
+  const firstErr = state.overviewErrors?.overview || state.overviewErrors?.peripherals;
+  if (errBox && errTxt) {
+    if (firstErr) {
+      errTxt.textContent = t("ov_partial_error", { err: firstErr });
+      errBox.classList.remove("hidden");
+    } else {
+      errBox.classList.add("hidden");
+    }
+  }
+
+  const listEl = $("ovDevicesList");
+  const emptyEl = $("ovDevicesEmpty");
+  const allBtn = $("btnOvAllDevices");
+  if (!listEl || !emptyEl) return;
+
+  if (state.overviewInitialLoading) {
+    emptyEl.classList.add("hidden");
+    listEl.classList.remove("hidden");
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 3; i += 1) {
+      const sk = document.createElement("div");
+      sk.className = "ov-skeleton-row";
+      const th = document.createElement("div");
+      th.className = "ov-skeleton-thumb";
+      const lines = document.createElement("div");
+      lines.className = "ov-skeleton-lines";
+      const b1 = document.createElement("div");
+      b1.className = "ov-skeleton-bar";
+      const b2 = document.createElement("div");
+      b2.className = "ov-skeleton-bar is-short";
+      if (i === 0) {
+        b1.setAttribute("aria-label", t("ov_searching_devices"));
+      }
+      lines.append(b1, b2);
+      sk.append(th, lines);
+      frag.appendChild(sk);
+    }
+    listEl.replaceChildren(frag);
+    if (allBtn) allBtn.textContent = t("ov_all_devices");
+    return;
+  }
+
+  const familiar = collectFamiliarDevices();
+  const totalCount = Math.max(familiar.length, state.peripheralsLoaded ? state.peripherals.length : 0);
+  if (allBtn) {
+    allBtn.textContent = totalCount > 0 ? t("ov_all_devices_count", { count: totalCount }) : t("ov_all_devices");
+  }
+
+  if (!familiar.length) {
+    listEl.replaceChildren();
+    listEl.classList.add("hidden");
+    emptyEl.classList.remove("hidden");
+    return;
+  }
+
+  emptyEl.classList.add("hidden");
+  listEl.classList.remove("hidden");
+  const visibleRows = familiar.slice(0, 3);
+  const frag = document.createDocumentFragment();
+
+  visibleRows.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "ov-device-row";
+
+    const thumb = document.createElement("div");
+    thumb.className = "ov-device-thumb";
+    thumb.appendChild(createDeviceSilhouetteSvg(item.kind));
+
+    const main = document.createElement("div");
+    main.className = "ov-device-main";
+
+    const nameEl = document.createElement("strong");
+    nameEl.className = "ov-device-name";
+    nameEl.textContent = item.name;
+    nameEl.title = item.name;
+
+    const capsEl = document.createElement("span");
+    capsEl.className = "ov-device-caps";
+    capsEl.textContent = item.caps.slice(0, 2).join(" · ");
+
+    const statusEl = document.createElement("span");
+    statusEl.className = "ov-device-status num-readout";
+    statusEl.textContent = snap.compactMode ? item.compactMetric : item.statusText;
+
+    main.append(nameEl, capsEl, statusEl);
+
+    const actionWrap = document.createElement("div");
+    actionWrap.className = "ov-device-action";
+    const cfgBtn = document.createElement("button");
+    cfgBtn.type = "button";
+    cfgBtn.className = "cc-btn cc-btn-outline";
+    cfgBtn.textContent = t("cc_configure_btn");
+    cfgBtn.setAttribute("aria-label", `${t("cc_configure_btn")} ${item.name}`);
+    cfgBtn.addEventListener("click", () => {
+      navigateRoute(item.route, {
+        fromOverviewCompact: snap.compactMode,
+      });
+    });
+    actionWrap.appendChild(cfgBtn);
+
+    row.append(thumb, main, actionWrap);
+    frag.appendChild(row);
+  });
+
+  listEl.replaceChildren(frag);
+}
+
+function renderUnifiedDevicesInventory() {
+  const panel = $("cardUnifiedTargets");
+  const listEl = $("unifiedDevicesList");
+  const countEl = $("badgeManagedCount");
+  if (!panel || !listEl) return;
+  if (!CONTROL_CENTER_ENABLED) {
+    panel.classList.add("hidden");
+    return;
+  }
+
+  const familiar = collectFamiliarDevices();
+  const q = String(state.devicesSearch || "").trim().toLowerCase();
+  const filtered = familiar.filter((item) => {
+    if (state.devicesFilter === "controllable" && !item.controllable) return false;
+    if (state.devicesFilter === "info" && item.controllable) return false;
+    if (q) {
+      const hay = `${item.name} ${item.driver} ${item.transport} ${item.vidPid}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  panel.classList.toggle("hidden", familiar.length === 0);
+  if (countEl) countEl.textContent = String(filtered.length);
+
+  const frag = document.createDocumentFragment();
+  filtered.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "cc-unified-row";
+
+    const top = document.createElement("div");
+    top.className = "cc-unified-row-top";
+
+    const info = document.createElement("div");
+    info.className = "cc-unified-row-info";
+    const title = document.createElement("strong");
+    title.className = "cc-unified-row-title";
+    title.textContent = item.name;
+    title.title = item.name;
+    const meta = document.createElement("span");
+    meta.className = "cc-unified-row-meta";
+    meta.textContent = `${item.caps.join(" · ")} — ${item.statusText}`;
+    info.append(title, meta);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cc-btn cc-btn-outline cc-btn-sm";
+    btn.textContent = item.controllable ? t("cc_configure_btn") : t("devices_details_btn");
+    btn.setAttribute("aria-label", `${btn.textContent} ${item.name}`);
+    btn.addEventListener("click", () => navigateRoute(item.route));
+
+    top.append(info, btn);
+    row.appendChild(top);
+
+    const details = document.createElement("details");
+    details.className = "cc-details";
+    const summary = document.createElement("summary");
+    summary.textContent = t("devices_tech_summary");
+    const kv = document.createElement("div");
+    kv.className = "cc-details-kv";
+    const sDriver = document.createElement("span");
+    sDriver.textContent = `${t("devices_driver_label")}: ${item.driver}`;
+    const sTransport = document.createElement("span");
+    sTransport.textContent = `${t("devices_transport_label")}: ${item.transport}`;
+    const sVid = document.createElement("span");
+    sVid.textContent = `${t("devices_vidpid_label")}: ${item.vidPid}`;
+    kv.append(sDriver, sTransport, sVid);
+    details.append(summary, kv);
+    row.appendChild(details);
+
+    frag.appendChild(row);
+  });
+  listEl.replaceChildren(frag);
+}
+
+async function performToggleMicMute(triggerBtn) {
+  const guard = reqCoord.begin("mic", "toggle_mic_mute", "mic");
+  if (!guard.allowed) return;
+  if (triggerBtn) triggerBtn.disabled = true;
+  renderOverviewQuickActions();
+  try {
+    const muted = Boolean(await invoke("toggle_mic_mute"));
+    if (reqCoord.isCurrent("mic", guard.opSeq, "mic", guard.generation)) {
+      reqCoord.complete(
+        "mic",
+        guard.opSeq,
+        "mic",
+        guard.generation,
+        window.DeviceHubCore.RequestState.verified("toggle_mic_mute", "mic", guard.opSeq, muted)
+      );
+      state.micMuted = muted;
+      renderMicMuteUI();
+      renderOverview();
+      showToast(muted ? t("toast_mic_muted") : t("toast_mic_unmuted"));
+    }
+  } catch (err) {
+    reqCoord.complete(
+      "mic",
+      guard.opSeq,
+      "mic",
+      guard.generation,
+      window.DeviceHubCore.RequestState.failed("toggle_mic_mute", "mic", guard.opSeq, String(err))
+    );
+    showToast(t("toast_audio_error", { err }));
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+    renderOverviewQuickActions();
+  }
+}
+
+// --- P0 Global Sync Confirmation Dialog ---
+function computeSyncTargetFingerprint() {
+  const bank = Number(state.activeProfile) || 0;
+  return [
+    Boolean(state.presence?.tuf_connected),
+    Boolean(state.presence?.mouse_connected),
+    Boolean(state.presence?.motospeed_connected),
+    (state.nativeRgbDevices || []).length,
+    Boolean(state.openrgb?.connected),
+    state.openrgb?.host || "127.0.0.1",
+    state.openrgb?.port || 6742,
+    bank,
+  ].join("|");
+}
+
+function populateSyncDialogScope() {
+  const ctx = state.syncDialogContext || {
+    source: "overview",
+    effect: state.kb.effect,
+    color: state.kb.color,
+    color2: state.kb.color2,
+  };
+  const effect = ctx.effect || state.kb.effect || "static";
+  const c1Hex = rgbToHex(ctx.color || state.kb.color);
+  const c2Hex = rgbToHex(ctx.color2 || state.kb.color2);
+  const isDual = effect === "dual-fade" || effect === "dual-pulse" || effect === "audio-reactive";
+
+  const modeEl = $("syncScopeModeVal");
+  if (modeEl) {
+    modeEl.textContent = isDual ? `${effect} · ${c1Hex} / ${c2Hex}` : `${effect} · ${c1Hex}`;
+  }
+  const bankEl = $("syncScopeBankVal");
+  if (bankEl) {
+    bankEl.textContent = `P${(Number(state.activeProfile) || 0) + 1}`;
+  }
+
+  const batteryNote = $("syncBatterySourceNote");
+  if (batteryNote) {
+    batteryNote.classList.toggle("hidden", ctx.source !== "mouse-battery");
+  }
+
+  const targetsList = $("syncScopeTargetsList");
+  if (targetsList) {
+    const items = [];
+    const bankNum = (Number(state.activeProfile) || 0) + 1;
+    if (state.presence?.tuf_connected) items.push(t("sync_target_tuf", { bank: bankNum }));
+    if (state.presence?.mouse_connected) items.push(t("sync_target_mouse"));
+    if (state.presence?.motospeed_connected) items.push(t("sync_target_motospeed"));
+    if ((state.nativeRgbDevices || []).length > 0) {
+      items.push(t("sync_target_native", { count: state.nativeRgbDevices.length }));
+    }
+    items.push(
+      t("sync_target_openrgb", {
+        host: state.openrgb?.host || "127.0.0.1",
+        port: state.openrgb?.port || 6742,
+      })
+    );
+    if (!state.presence?.tuf_connected && !state.presence?.mouse_connected && !state.presence?.motospeed_connected && !(state.nativeRgbDevices || []).length) {
+      items.unshift(t("sync_target_none_known"));
+    }
+    const frag = document.createDocumentFragment();
+    items.forEach((text) => {
+      const li = document.createElement("li");
+      li.textContent = text;
+      frag.appendChild(li);
+    });
+    targetsList.replaceChildren(frag);
+  }
+}
+
+function openSyncDialog(options = {}) {
+  const dialog = $("modalSyncAll");
+  if (!dialog) return;
+
+  state.syncDialogContext = {
+    triggerId: options.triggerId || document.activeElement?.id || null,
+    source: options.source || "overview",
+    effect: options.effect || state.kb.effect || "static",
+    color: options.color || { ...state.kb.color },
+    color2: options.color2 || { ...state.kb.color2 },
+    targetFingerprint: computeSyncTargetFingerprint(),
+    requiresReconfirm: false,
+  };
+
+  populateSyncDialogScope();
+  const changedNotice = $("syncPresenceChangedNotice");
+  if (changedNotice) changedNotice.classList.add("hidden");
+  const resultBox = $("syncResultBox");
+  if (resultBox) {
+    resultBox.classList.add("hidden");
+    resultBox.classList.remove("is-ok", "is-partial", "is-failed");
+  }
+  const confirmBtn = $("btnSyncDialogConfirm");
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = t("sync_dialog_confirm");
+  }
+
+  routeCoord.openDialog("modalSyncAll", state.syncDialogContext.triggerId);
+  if (!dialog.open && typeof dialog.showModal === "function") {
+    dialog.showModal();
+  }
+  const cancelBtn = $("btnSyncDialogCancel");
+  if (cancelBtn) {
+    cancelBtn.focus();
+    requestAnimationFrame(() => cancelBtn.focus());
+  }
+}
+
+function closeSyncDialog() {
+  const dialog = $("modalSyncAll");
+  const { triggerId } = routeCoord.closeDialog();
+  const restoreId = state.syncDialogContext?.triggerId || triggerId;
+  if (dialog && dialog.open) {
+    dialog.close();
+  }
+  state.syncDialogContext = null;
+  if (restoreId) {
+    const el = $(restoreId);
+    if (el && !el.classList.contains("hidden")) {
+      requestAnimationFrame(() => el.focus());
+    }
+  }
+}
+
+function notifySyncDialogIfPresenceChanged() {
+  const dialog = $("modalSyncAll");
+  if (!dialog || !dialog.open || !state.syncDialogContext) return;
+  const nextFp = computeSyncTargetFingerprint();
+  if (nextFp === state.syncDialogContext.targetFingerprint) return;
+
+  state.syncDialogContext.targetFingerprint = nextFp;
+  state.syncDialogContext.requiresReconfirm = true;
+  populateSyncDialogScope();
+  const notice = $("syncPresenceChangedNotice");
+  if (notice) notice.classList.remove("hidden");
+  const resultBox = $("syncResultBox");
+  if (resultBox) resultBox.classList.add("hidden");
+  const cancelBtn = $("btnSyncDialogCancel");
+  if (cancelBtn) cancelBtn.focus();
+}
+
+function refreshSyncDialogTextIfOpen() {
+  const dialog = $("modalSyncAll");
+  if (!dialog || !dialog.open) return;
+  populateSyncDialogScope();
+}
+
+async function confirmSyncDialog() {
+  const ctx = state.syncDialogContext;
+  if (!ctx) return;
+
+  const confirmBtn = $("btnSyncDialogConfirm");
+  const guard = reqCoord.begin("rgb-global", "sync_all_rgb", "all_compatible");
+  if (!guard.allowed) return;
+
+  if (confirmBtn) {
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = t("sync_dialog_applying");
+  }
+
+  try {
+    const res = await invoke("sync_all_rgb", {
+      color: ctx.color,
+      color2: ctx.color2,
+      effect: ctx.effect,
+    });
+    const evaluated = reqCoord.evaluateSyncResult(res, {
+      tufExpected: Boolean(state.presence?.tuf_connected),
+      mouseExpected: Boolean(state.presence?.mouse_connected),
+      openrgbExpected: Boolean(state.openrgb?.connected && state.openrgb?.devices?.length),
+    });
+
+    reqCoord.complete(
+      "rgb-global",
+      guard.opSeq,
+      "all_compatible",
+      guard.generation,
+      evaluated.outcome === "verified"
+        ? window.DeviceHubCore.RequestState.verified("sync_all_rgb", "all_compatible", guard.opSeq, evaluated)
+        : evaluated.outcome === "partial"
+          ? window.DeviceHubCore.RequestState.partial("sync_all_rgb", "all_compatible", guard.opSeq, evaluated)
+          : window.DeviceHubCore.RequestState.failed("sync_all_rgb", "all_compatible", guard.opSeq, "no_targets_confirmed")
+    );
+
+    const resultBox = $("syncResultBox");
+    const heading = $("syncResultHeading");
+    const linesEl = $("syncResultLines");
+    const detailsWrap = $("syncResultDetailsWrap");
+    const detailsEl = $("syncResultDetails");
+
+    if (resultBox && heading && linesEl) {
+      resultBox.classList.remove("hidden", "is-ok", "is-partial", "is-failed");
+      resultBox.classList.add(
+        evaluated.outcome === "verified"
+          ? "is-ok"
+          : evaluated.outcome === "partial"
+            ? "is-partial"
+            : "is-failed"
+      );
+      heading.textContent =
+        evaluated.outcome === "verified"
+          ? t("sync_result_verified")
+          : evaluated.outcome === "partial"
+            ? t("sync_result_partial")
+            : t("sync_result_failed");
+
+      const lines = [];
+      if (evaluated.tufOk) lines.push(t("sync_line_tuf_ok"));
+      else if (state.presence?.tuf_connected) lines.push(t("sync_line_tuf_unconfirmed"));
+
+      if (evaluated.mouseOk) lines.push(t("sync_line_mouse_ok"));
+      else if (state.presence?.mouse_connected) lines.push(t("sync_line_mouse_unconfirmed"));
+
+      lines.push(
+        evaluated.openrgbCount > 0
+          ? t("sync_line_openrgb_count", { count: evaluated.openrgbCount })
+          : t("sync_line_openrgb_none")
+      );
+
+      const frag = document.createDocumentFragment();
+      lines.forEach((line) => {
+        const li = document.createElement("li");
+        li.textContent = line;
+        frag.appendChild(li);
+      });
+      linesEl.replaceChildren(frag);
+
+      if (detailsWrap && detailsEl) {
+        if (evaluated.details.length > 0) {
+          detailsEl.textContent = evaluated.details.join("\n");
+          detailsWrap.classList.remove("hidden");
+        } else {
+          detailsEl.textContent = "";
+          detailsWrap.classList.add("hidden");
+        }
+      }
+    }
+    renderOverview();
+  } catch (err) {
+    reqCoord.complete(
+      "rgb-global",
+      guard.opSeq,
+      "all_compatible",
+      guard.generation,
+      window.DeviceHubCore.RequestState.failed("sync_all_rgb", "all_compatible", guard.opSeq, String(err))
+    );
+    const resultBox = $("syncResultBox");
+    const heading = $("syncResultHeading");
+    const linesEl = $("syncResultLines");
+    if (resultBox && heading && linesEl) {
+      resultBox.classList.remove("hidden", "is-ok", "is-partial");
+      resultBox.classList.add("is-failed");
+      heading.textContent = t("sync_result_failed");
+      const li = document.createElement("li");
+      li.textContent = String(err);
+      linesEl.replaceChildren(li);
+    }
+  } finally {
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = t("sync_dialog_confirm");
+    }
+  }
+}
+
+function wireControlCenterControls() {
+  document.querySelectorAll("#ccNavList .cc-nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      navigateRoute(btn.dataset.route || "overview");
+    });
+  });
+
+  const railToggle = $("btnToggleSidebarRail");
+  if (railToggle) {
+    railToggle.addEventListener("click", () => {
+      const sb = $("ccSidebar");
+      if (!sb) return;
+      const expanded = sb.classList.toggle("is-rail-expanded");
+      railToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    });
+  }
+
+  [$("btnOpenNavDrawer"), $("btnOpenNavDrawerSection")].forEach((btn) => {
+    if (btn) btn.addEventListener("click", openNavDrawer);
+  });
+  const closeDrawerBtn = $("btnCloseNavDrawer");
+  if (closeDrawerBtn) {
+    closeDrawerBtn.addEventListener("click", () => closeNavDrawer({ restoreFocus: true }));
+  }
+  const backdrop = $("ccDrawerBackdrop");
+  if (backdrop) {
+    backdrop.addEventListener("click", () => closeNavDrawer({ restoreFocus: true }));
+  }
+
+  const backBtn = $("btnCcBack");
+  if (backBtn) {
+    backBtn.addEventListener("click", performCcBackNavigation);
+  }
+
+  [$("btnOpenWinPointerFromMouse"), $("btnOpenWinPointerFromBloody")].forEach((btn) => {
+    if (btn) {
+      btn.addEventListener("click", () => {
+        navigateRoute("devices/pointer");
+      });
+    }
+  });
+
+  const draftDlg = $("modalDraftGuard");
+  if (draftDlg) {
+    draftDlg.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeDraftGuardDialog();
+    });
+  }
+  [$("btnDraftGuardStay"), $("btnDraftGuardClose")].forEach((btn) => {
+    if (btn) btn.addEventListener("click", closeDraftGuardDialog);
+  });
+  const draftDiscardBtn = $("btnDraftGuardDiscard");
+  if (draftDiscardBtn) {
+    draftDiscardBtn.addEventListener("click", () => {
+      const ctx = draftGuardContext;
+      if (!ctx) return;
+      ctx.draftInfo.onDiscard();
+      const proceed = ctx.proceedFn;
+      closeDraftGuardDialog();
+      proceed();
+    });
+  }
+  const draftApplyBtn = $("btnDraftGuardApply");
+  if (draftApplyBtn) {
+    draftApplyBtn.addEventListener("click", async () => {
+      const ctx = draftGuardContext;
+      if (!ctx || ctx.draftInfo.disconnected) return;
+      draftApplyBtn.disabled = true;
+      try {
+        const ok = await ctx.draftInfo.onApply();
+        if (ok) {
+          const proceed = ctx.proceedFn;
+          closeDraftGuardDialog();
+          proceed();
+        } else {
+          const errEl = $("draftGuardError");
+          if (errEl && $("modalDraftGuard")?.open) {
+            errEl.textContent = state.tufLastApplyFeedback?.text || t("tuf_status_error", { err: "Apply failed" });
+            errEl.classList.remove("hidden");
+          }
+        }
+      } finally {
+        if ($("modalDraftGuard")?.open) {
+          draftApplyBtn.disabled = Boolean(ctx.draftInfo.disconnected);
+        }
+      }
+    });
+  }
+
+  const confirmDlg = $("modalConfirmAction");
+  if (confirmDlg) {
+    confirmDlg.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeConfirmActionDialog();
+    });
+  }
+  [$("btnConfirmActionCancel"), $("btnConfirmActionClose")].forEach((btn) => {
+    if (btn) btn.addEventListener("click", closeConfirmActionDialog);
+  });
+  const confirmSecBtn = $("btnConfirmActionSecondary");
+  if (confirmSecBtn) {
+    confirmSecBtn.addEventListener("click", () => {
+      const fn = confirmActionContext?.onSecondary;
+      closeConfirmActionDialog();
+      if (fn) fn();
+    });
+  }
+  const confirmProcBtn = $("btnConfirmActionProceed");
+  if (confirmProcBtn) {
+    confirmProcBtn.addEventListener("click", async () => {
+      const fn = confirmActionContext?.onProceed;
+      closeConfirmActionDialog();
+      if (fn) await fn();
+    });
+  }
+
+  const compactBtn = $("btnToggleCompact");
+  if (compactBtn) {
+    compactBtn.addEventListener("click", () => {
+      const cur = routeCoord.getSnapshot();
+      routeCoord.setCompactMode(!cur.compactMode);
+      syncControlCenterNavChrome();
+      renderOverview();
+    });
+  }
+
+  document.querySelectorAll("#ovStatusRow .ov-status-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      let target = chip.dataset.route || "devices";
+      if (chip.id === "ovStatMouse" && !state.presence?.mouse_connected) {
+        target = state.presence?.bloody_connected
+          ? "devices/bloody"
+          : state.capabilities?.pointerSettings?.kind === "writable"
+            ? "devices/pointer"
+            : "devices";
+      } else if (chip.id === "ovStatKeyboard" && !state.presence?.tuf_connected) {
+        target = state.presence?.motospeed_connected ? "rgb/motospeed" : "rgb/tuf";
+      }
+      navigateRoute(target, { fromOverviewCompact: routeCoord.getSnapshot().compactMode });
+    });
+  });
+
+  const allDevicesBtn = $("btnOvAllDevices");
+  if (allDevicesBtn) {
+    allDevicesBtn.addEventListener("click", () => navigateRoute("devices"));
+  }
+
+  const openRgbStudioBtn = $("btnOvOpenRgbStudio");
+  if (openRgbStudioBtn) {
+    openRgbStudioBtn.addEventListener("click", () => navigateRoute("rgb/tuf"));
+  }
+
+  const profilesBtn = $("btnOvProfiles");
+  if (profilesBtn) {
+    profilesBtn.addEventListener("click", () => navigateRoute("profiles"));
+  }
+
+  const retryDevicesBtn = $("btnOvRetryDevices");
+  if (retryDevicesBtn) {
+    retryDevicesBtn.addEventListener("click", () => loadDevicesTab());
+  }
+  const emptyRefreshBtn = $("btnOvRefreshEmpty");
+  if (emptyRefreshBtn) {
+    emptyRefreshBtn.addEventListener("click", () => loadDevicesTab());
+  }
+
+  const ovAudioSel = $("ovAudioOutputSelect");
+  if (ovAudioSel) {
+    ovAudioSel.addEventListener("change", async () => {
+      const deviceId = ovAudioSel.value;
+      if (!deviceId) return;
+      const prevDefault = (state.audioDevices || []).find((d) => d.is_default && d.kind === "output")?.id || "";
+      const ok = await setDefaultAudioOutput(deviceId);
+      if (!ok && prevDefault && Array.from(ovAudioSel.options).some((o) => o.value === prevDefault)) {
+        ovAudioSel.value = prevDefault;
+      }
+    });
+  }
+
+  const ovMicBtn = $("ovMicMuteBtn");
+  if (ovMicBtn) {
+    ovMicBtn.addEventListener("click", () => performToggleMicMute(ovMicBtn));
+  }
+
+  const ovBrightSlider = $("ovTufBrightSlider");
+  const ovBrightVal = $("ovTufBrightVal");
+  if (ovBrightSlider) {
+    ovBrightSlider.addEventListener("input", () => {
+      const val = Math.max(0, Math.min(100, Number(ovBrightSlider.value) || 0));
+      if (ovBrightVal) ovBrightVal.textContent = `${val}%`;
+      if (!isTufDraftDirty()) {
+        state.kb.brightness = val;
+        if (val > 0) state.lastNonzeroBrightness = val;
+        setActiveInGroup("kbEffectGroup", val === 0 ? "off" : state.kb.effect);
+        updateAccentUI();
+      }
+    });
+    ovBrightSlider.addEventListener("change", async () => {
+      const val = Math.max(0, Math.min(100, Number(ovBrightSlider.value) || 0));
+      if (reqCoord.isPending("rgb-global")) {
+        showToast(t("sync_dialog_applying"));
+        return;
+      }
+      const guard = reqCoord.begin("tuf-bright", "set_tuf_brightness", "tuf");
+      if (!guard.allowed) return;
+      try {
+        const applied = await invoke("set_tuf_brightness", { level: val });
+        if (typeof applied === "number" && reqCoord.isCurrent("tuf-bright", guard.opSeq, "tuf", guard.generation)) {
+          reqCoord.complete("tuf-bright", guard.opSeq, "tuf", guard.generation, RequestState.verified("set_tuf_brightness", "tuf", guard.opSeq, applied));
+          state.kb.brightness = applied;
+          if (applied > 0) state.lastNonzeroBrightness = applied;
+          if (isTufDraftDirty()) {
+            state.tufEdit = EditState.conflict(
+              state.tufEdit.base,
+              state.tufEdit.draft,
+              createTufSnapshot(state.kb),
+              state.tufEdit.dirtyFields
+            );
+            renderTufApplyBar();
+          } else {
+            syncTufEditFromConfirmed();
+            setActiveInGroup("kbEffectGroup", applied === 0 ? "off" : state.kb.effect);
+            updateAccentUI();
+          }
+          renderOverview();
+        }
+      } catch (err) {
+        reqCoord.complete("tuf-bright", guard.opSeq, "tuf", guard.generation, RequestState.failed("set_tuf_brightness", "tuf", guard.opSeq, String(err)));
+        showToast(t("toast_brightness_error", { err }));
+      }
+    });
+  }
+
+  [$("btnOvSyncAll"), $("btnRgbSyncOpen")].forEach((btn) => {
+    if (btn) {
+      btn.addEventListener("click", () => {
+        openSyncDialog({ triggerId: btn.id, source: btn.id === "btnRgbSyncOpen" ? "rgb-studio" : "overview" });
+      });
+    }
+  });
+
+  document.querySelectorAll("#devicesFilterGroup .cc-filter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.devicesFilter = btn.dataset.filter || "all";
+      document.querySelectorAll("#devicesFilterGroup .cc-filter-btn").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      renderConnectedPeripherals(state.peripherals);
+      renderUnifiedDevicesInventory();
+    });
+  });
+
+  const searchInput = $("devicesSearchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      state.devicesSearch = searchInput.value || "";
+      renderConnectedPeripherals(state.peripherals);
+      renderUnifiedDevicesInventory();
+    });
+  }
+
+  const syncDialog = $("modalSyncAll");
+  if (syncDialog) {
+    syncDialog.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeSyncDialog();
+    });
+  }
+  [$("btnSyncDialogCancel"), $("btnSyncDialogClose")].forEach((btn) => {
+    if (btn) btn.addEventListener("click", closeSyncDialog);
+  });
+  const syncConfirmBtn = $("btnSyncDialogConfirm");
+  if (syncConfirmBtn) {
+    syncConfirmBtn.addEventListener("click", confirmSyncDialog);
+  }
+}
+
 // --- Init (Parallelized startup eliminates sequential IPC waterfalls) ---
 async function init() {
+  syncShellMode();
+  wireControlCenterControls();
   buildKeyboardSvg();
   buildKbTesterGrid();
   drawColorWheel();
@@ -5660,6 +9263,10 @@ async function init() {
   drawGamepadSticksFromState();
   renderGamepadGyro(state.gamepad.lastState.gyro);
   renderInputTesterSnapshot(null);
+  updateInputTesterCaptureUI();
+  if (CONTROL_CENTER_ENABLED) {
+    navigateRoute("overview", { pushHistory: false, skipLoad: true });
+  }
 
   try {
     // Pre-fetch browser-guess translations in parallel with backend startup calls
@@ -5673,9 +9280,14 @@ async function init() {
     ]);
 
     if (overviewRes.status !== "fulfilled") {
+      state.overviewInitialLoading = false;
+      state.overviewErrors.overview = String(overviewRes.reason);
+      renderOverview();
       throw overviewRes.reason;
     }
     const overview = overviewRes.value;
+    state.overviewInitialLoading = false;
+    state.overviewErrors.overview = null;
 
     state.platform = overview.platform || "windows";
     document.body.dataset.platform = state.platform;
@@ -5717,7 +9329,10 @@ async function init() {
     }
 
     if (peripheralsRes.status === "fulfilled" && Array.isArray(peripheralsRes.value)) {
+      state.overviewErrors.peripherals = null;
       renderConnectedPeripherals(peripheralsRes.value);
+    } else if (peripheralsRes.status === "rejected") {
+      state.overviewErrors.peripherals = String(peripheralsRes.reason);
     }
 
     if (nativeRgbRes.status === "fulfilled" && Array.isArray(nativeRgbRes.value)) {
@@ -5733,16 +9348,20 @@ async function init() {
     renderMicMuteUI();
     if (state.headsetBattery) renderHeadsetBattery(state.headsetBattery);
     if (state.mouseBattery) renderMouseBattery(state.mouseBattery);
+    renderOverview();
+    renderUnifiedDevicesInventory();
 
-    // Smart Startup Auto-Tab: TUF/Motherboard -> Motospeed -> Mouse -> Bloody -> Hub
-    const initialTab = chooseSmartStartupTab(overview);
-    if (initialTab !== "keyboard") {
-      const skipLoad =
-        (initialTab === "hub" &&
-          peripheralsRes.status === "fulfilled" &&
-          nativeRgbRes.status === "fulfilled") ||
-        (initialTab === "mouse" && !overview.mouse_connected && winMouseRes.status === "fulfilled");
-      setActiveTab(initialTab, { skipLoad, hubSub: "devices" });
+    // Legacy Startup Auto-Tab (only when Control Center is disabled; Control Center opens Overview)
+    if (!CONTROL_CENTER_ENABLED) {
+      const initialTab = chooseSmartStartupTab(overview);
+      if (initialTab !== "keyboard") {
+        const skipLoad =
+          (initialTab === "hub" &&
+            peripheralsRes.status === "fulfilled" &&
+            nativeRgbRes.status === "fulfilled") ||
+          (initialTab === "mouse" && !overview.mouse_connected && winMouseRes.status === "fulfilled");
+        setActiveTab(initialTab, { skipLoad, hubSub: "devices" });
+      }
     }
 
     // Live sync events from Rust backend
@@ -5752,14 +9371,30 @@ async function init() {
         const clamped = Math.max(0, Math.min(100, pct));
         state.kb.brightness = clamped;
         if (clamped > 0) state.lastNonzeroBrightness = clamped;
-        setActiveInGroup("kbEffectGroup", clamped === 0 ? "off" : state.kb.effect);
-        updateAccentUI();
+        if (CONTROL_CENTER_ENABLED && isTufDraftDirty()) {
+          state.tufEdit = EditState.conflict(
+            state.tufEdit.base,
+            state.tufEdit.draft,
+            createTufSnapshot(state.kb),
+            state.tufEdit.dirtyFields
+          );
+          renderTufApplyBar();
+        } else {
+          if (CONTROL_CENTER_ENABLED) {
+            syncTufEditFromConfirmed();
+          }
+          setActiveInGroup("kbEffectGroup", clamped === 0 ? "off" : state.kb.effect);
+          updateAccentUI();
+        }
+        renderOverview();
       }
     });
 
     listen("battery-summary-changed", (event) => {
       if (event.payload?.headset) renderHeadsetBattery(event.payload.headset);
       if (event.payload?.mouse) renderMouseBattery(event.payload.mouse);
+      renderOverview();
+      renderUnifiedDevicesInventory();
     });
 
     listen("widget-visibility-changed", (event) => {
@@ -5782,6 +9417,7 @@ async function init() {
     listen("mic-mute-changed", (event) => {
       state.micMuted = Boolean(event.payload);
       renderMicMuteUI();
+      renderOverview();
     });
 
     listen("audio-output-changed", (event) => {
@@ -5805,9 +9441,11 @@ async function init() {
         exe_name: null,
       };
       renderActiveGameProfileBanner();
+      renderOverview();
     });
 
     listen("preferences-updated", async () => {
+      if (state.isApplyingImportedConfig) return;
       try {
         const freshOverview = await invoke("get_overview");
         if (freshOverview?.platform) {
@@ -5817,13 +9455,16 @@ async function init() {
         if (freshOverview?.hotkey_status) state.hotkeyStatus = freshOverview.hotkey_status;
         if (freshOverview?.config) await applyLoadedConfigToUI(freshOverview.config);
         applyPlatformUI();
+        renderOverview();
+        renderUnifiedDevicesInventory();
       } catch (_) {}
     });
 
-    // Non-blocking background load for preferred headset selector, mic status, active game profile & gamepad status dot
+    // Non-blocking background load for preferred headset selector, mic status, active game profile, game mode & gamepad status
     loadAudioDevices().catch(() => {});
     refreshMicMuteStatus().catch(() => {});
     loadActiveGameProfile().catch(() => {});
+    loadGameModeStatus().catch(() => {});
     loadGamepadStatus({ silent: true }).catch(() => {});
 
     // Silent background OTA update check once per session (~4s after launch)
@@ -5841,7 +9482,7 @@ async function init() {
     // Start lightweight 6s presence polling when visible
     if (isAppVisible()) startPresencePolling();
   } catch (err) {
-    showToast(t("toast_init_error", { err }));
+    showAlert(t("toast_init_error", { err }));
   }
 }
 

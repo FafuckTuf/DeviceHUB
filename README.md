@@ -12,11 +12,20 @@
 ### Why I built this
 If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is huge, eats RAM, and runs a dozen background services just to change your keyboard color. Lightweight alternatives like G-Helper are great for performance, but their RGB controls are super basic and inconvenient if you like tweaking your setup.
 
-**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem. It is a fast, **Gigabyte RGB Fusion 2.0-inspired** hub written in **Rust + Tauri v2** that compiles into a single **~4.5 MB `.exe`** (with **249 Rust unit tests**, **73 Tauri IPC commands**, and **756 localization keys** across EN / UA / RU), sits at **0% CPU when idle in the tray**, and replaces the day-to-day bloat of Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray, and MyASUS charge limits.
+**DeviceHUB** (formerly ASUSlightHub) started as a personal project to solve that exact problem. It is a fast, calm **Device Control Center** hub written in **Rust + Tauri v2** that compiles into a single **~4.5 MB `.exe`** (with **249 Rust unit tests**, **73 Tauri IPC commands**, and **978 localization keys** across EN / UA / RU), sits at **0% CPU when idle in the tray**, and replaces the day-to-day bloat of Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray, and MyASUS charge limits.
 
 ---
 
-### What it can do right now (v1.1.1)
+### What it can do right now (v2.0.0)
+
+#### 0. Calm Device Control Center, Compact Mode & Safe-Write Confirmations (New in v2.0.0)
+- **7-section Device Control Center + In-Window Compact Mode (`overview/compact`)**: replaces the shifting top device strip with permanent left navigation (`Overview`, `Devices`, `RGB Studio`, `Audio`, `Game Profiles`, `Test Lab`, `Settings`), matte graphite surfaces (`>= 7.64:1` dark-on-accent contrast across all 4 themes), `@media (forced-colors: active)`, `prefers-reduced-motion`, and responsive breakpoints down to `840×580` / `<640px`. Compact Mode switches layout inside the same window with zero extra WebView or CPU/GPU/RAM clutter.
+- **Unified Devices Inventory**: filterable (`All / Controllable / Info only`) and searchable list across ASUS TUF, Attack Shark, Bloody, Motospeed, Native RGB, DDC/CI Monitors, Audio/Headsets, Gamepads, and scanned HID peripherals, with 1-click `Configure` routing.
+- **Safe-Write Architecture (`ui/state.js`) & P0 Protections**:
+  - **Global Sync confirmation (`#modalSyncAll`)** with `Cancel` focused by default, live presence invalidation, laptop-battery fallback disclosure for Attack Shark `"battery"` LED mode, and per-target partial result reporting.
+  - **RGB Studio Draft & Apply bar (`#tufApplyBar`) + Unsaved Draft Guard (`#modalDraftGuard`)**: previews local changes before hardware writes, warns on external `brightness-changed` conflicts and strobe photosensitivity, and locks OpenRGB per-device actions until rescan after host/port edits.
+  - **DPI & Isolated Windows Pointer (`devices/pointer`)**: shows quantized DPI diff notices (`777 → 750`), protects against primary-click loss and model-swap stale drafts, and isolates OS pointer settings with positive `"Enhance pointer precision"` polarity (hidden on Linux/macOS).
+  - **Safe Config Import & Profile Disclosures**: client-side `#modalImportPreview` with backup export before `import_config_json`, duplicate-exe warnings and pre-save scope disclosure for Game Profiles, explicit Start/Stop capture in Test Lab, and a non-persistent legacy-shell rollback flag (`__DEVICEHUB_CONTROL_CENTER__`).
 
 #### 1. Motherboard RGB View, ASUS TUF (`\\.\ATKACPI`), Motospeed / EVision & Screen Sync
 - **Native Motherboard Detection & Interactive ATX SVG**: reads `BaseBoardManufacturer` & `BaseBoardProduct` natively from `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (filtering OEM placeholders and normalizing vendors like ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). The main stage displays a portrait ATX (`380×440`, 244×305 mm proportions) interactive RGB Motherboard SVG (`#mbSvg` — Rear I/O shroud, VRM heatsinks, CPU socket, 4 vertical DDR5 RGB RAM slots, M.2 NVMe shield with live detected model silkscreen, reinforced PCIe x16, audio isolation trace, chipset RGB emblem, and 5V ARGB header) by default whenever recognized. On ASUS TUF laptops with `\\.\ATKACPI`, a compact `Motherboard | Keyboard` toggle lets you flip between both views; on desktop PCs without TUF ACPI, the laptop keyboard is never shown.
@@ -73,6 +82,8 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ### Hardware Verification Status
 
+> **v2.0.0 Verification Note:** All **249** Rust unit tests (`0` Clippy warnings) and **14/14** automated `T01–T14` DOM/VM simulation checks against the production Control Center UI pass. Physical multi-OS WebView (`WebView2` / `WebKitGTK` / `WKWebView`) and live USB/HID bench re-verification for the new v2.0.0 UI flows are tracked separately from automated simulation.
+
 | Device / Subsystem | Status | Notes |
 | --- | --- | --- |
 | Per-Game Auto-Profiles & Honest Game Mode (`game_profiles.rs`, `game_mode.rs`) | Verified by unit tests; Win32 native | Event-driven `SetWinEventHook` watcher, `powrprof.dll` power plans, Sticky/Filter Keys toggle (**73** Tauri IPC commands total, **249** unit tests) |
@@ -126,11 +137,20 @@ The project is actively evolving! Planned future updates include:
 ### Зачем вообще была сделана эта программа
 Если у тебя ноутбук **ASUS TUF**, ты наверняка знаешь эту боль: родной Armoury Crate весит гигабайты, отжирает оперативку и держит в фоне кучу служб просто ради того, чтобы поменять цвет клавиатуры. Лёгкие утилиты вроде G-Helper отличные, но настраивать там подсветку неудобно — маленькие списки, мало гибкости, а периферию (мышку, наушники) приходится крутить вообще в отдельных программах.
 
-**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая и удобная замена всему этому зоопарку, в стиле **Gigabyte RGB Fusion 2.0**, полностью на **Rust + Tauri v2**. Итоговый файл весит всего **~4.5 МБ** (**249 unit-тестов**, **73 IPC-команды**, **756 ключей локализации** на EN / UA / RU), в трее держит **0% CPU в простое** и заменяет повседневные функции Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray и лимит заряда из MyASUS.
+**DeviceHUB** (ранее ASUSlightHub) делался для себя как лёгкая и спокойная **панель управления устройствами (Device Control Center)** на **Rust + Tauri v2**. Итоговый файл весит всего **~4.5 МБ** (**249 unit-тестов**, **73 IPC-команды**, **978 ключей локализации** на EN / UA / RU), в трее держит **0% CPU в простое** и заменяет повседневные функции Armoury Crate, G HUB, DS4Windows, EarTrumpet, SoundSwitch, Twinkle Tray и лимит заряда из MyASUS.
 
 ---
 
-### Что уже умеет программа (v1.1.1)
+### Что уже умеет программа (v2.0.0)
+
+#### 0. Спокойный Device Control Center, компактный режим и защита от случайной записи (Новое в v2.0.0)
+- **7 постоянных разделов + компактный режим (`overview/compact`) в одном окне**: вместо прыгающей верхней полосы — боковая навигация (`Обзор`, `Устройства`, `RGB-студия`, `Аудио`, `Игровые профили`, `Лаборатория`, `Настройки`), матовая графитовая палитра (контраст `>= 7.64:1` тёмного текста на акцентах во всех 4 темах), поддержка `@media (forced-colors: active)`, `prefers-reduced-motion` и адаптивность вплоть до `840×580` / `<640px`. Компактный режим переключает компоновку без второго WebView и лишней телеметрии CPU/GPU/RAM.
+- **Единый инвентарь устройств**: поиск и фильтры (`Все / Управляемые / Только чтение`) для ASUS TUF, Attack Shark, Bloody, Motospeed, Native RGB, мониторов DDC/CI, аудио/гарнитур, геймпадов и найденной HID-периферии с переходом в настройку в 1 клик.
+- **Архитектура безопасной записи (`ui/state.js`) и P0-защиты**:
+  - **Диалог подтверждения Global Sync (`#modalSyncAll`)** с фокусом на `Отмена` по умолчанию, инвалидацией при изменении списка устройств, честным предупреждением об источнике заряда в режиме `"battery"` у Attack Shark и по-устройственным статусом результата.
+  - **Черновики RGB-студии (`#tufApplyBar`) и защита несохранённых правок (`#modalDraftGuard`)**: локальный предпросмотр до записи в контроллер, баннер внешнего конфликта яркости, предупреждение о стробоскопе и блокировка устаревшего индекса OpenRGB при смене host/port.
+  - **DPI и изолированные параметры указателя Windows (`devices/pointer`)**: уведомление о квантовании DPI (`777 → 750`), предупреждение о потере ЛКМ, изоляция черновиков при смене модели мыши и честная прямая полярность «Повысить точность указателя» (скрывается на Linux/macOS).
+  - **Безопасный импорт конфига и профили игр**: предпросмотр `#modalImportPreview` с экспортом бэкапа до вызова `import_config_json`, предупреждение о дубликате `.exe` и явное раскрытие поведения монитора/аудио до сохранения, старт/стоп захвата в Test Lab и несохраняемый флаг отката к прежнему интерфейсу (`__DEVICEHUB_CONTROL_CENTER__`).
 
 #### 1. Материнская плата (ATX SVG), ASUS TUF (`\\.\ATKACPI`), Motospeed / EVision и Screen Sync
 - **Нативное определение материнской платы и интерактивная ATX-схема**: программа читает `BaseBoardManufacturer` и `BaseBoardProduct` напрямую из `HKLM\HARDWARE\DESCRIPTION\System\BIOS` (фильтруя заглушки OEM и нормализуя бренды вроде ASUS, GIGABYTE, MSI, ASRock, Lenovo, HP, Dell, Acer). На главном экране по умолчанию отображается портретная ATX (`380×440`, пропорции 244×305 мм) интерактивная RGB-схема платы (`#mbSvg` — кожух Rear I/O, радиаторы VRM, сокет CPU, 4 вертикальных слота DDR5 RGB RAM, радиатор M.2 NVMe с названием обнаруженной модели, усиленный PCIe x16, аудиотракт, RGB-эмблема чипсета и коннектор 5V ARGB). На ноутбуках ASUS TUF с `\\.\ATKACPI` доступен компактный переключатель `Motherboard | Keyboard`; на настольных ПК без TUF ACPI клавиатура ноутбука не показывается.
@@ -186,6 +206,8 @@ The project is actively evolving! Planned future updates include:
 ---
 
 ### Статус проверки на железе
+
+> **Примечание о проверке v2.0.0:** Все **249** Rust unit-тестов (`0` предупреждений Clippy) и **14/14** автоматических проверок симуляции `T01–T14` на реальных файлах Control Center UI пройдены успешно. Физическая стендовая перепроверка новых UI-сценариев в живых окнах WebView (`WebView2` / `WebKitGTK` / `WKWebView`) и на реальном USB/HID-железе по-прежнему ведётся отдельно от симуляции.
 
 | Устройство / подсистема | Статус | Примечание |
 | --- | --- | --- |

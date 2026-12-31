@@ -1,7 +1,7 @@
 // All static content and translations live at module level (no re-creation on render).
-// Facts verified against DeviceHUB v1.1.1 (4.5 MB release binary, 249 unit tests, 73 Tauri IPC commands).
+// Facts verified against DeviceHUB v2.0.0 (4.5 MB release binary, 249 unit tests, 73 Tauri IPC commands, 978 i18n keys).
 
-export const VERSION = "1.1.1";
+export const VERSION = "2.0.0";
 export const REPO = "https://github.com/FafuckTuf/DeviceHUB";
 export const RELEASES_ALL = `${REPO}/releases`;
 export const LATEST_RELEASE_API = "https://api.github.com/repos/FafuckTuf/DeviceHUB/releases/latest";
@@ -70,9 +70,9 @@ export const COPY = {
     navCta: "Download",
     ctaPrimary: "Download for Windows",
     hero: {
-      titleLines: ["RGB, audio, monitors", "and gamepads in", "one 4.5 MB app"],
-      sub: "Per-game auto-profiles, per-app audio mixer, mic mute, DDC/CI monitor brightness, 8000 Hz mouse tester, GPU temp overlay, Screen Sync RGB and Xbox 360 / DS4 emulation.",
-      proof: "v1.1.1 · GPL-3.0 · 249 tests · 73 IPC commands · 4.5 MB · Zero telemetry",
+      titleLines: ["Calm Control Center", "for RGB, audio and", "devices in 4.5 MB"],
+      sub: "DeviceHUB v2.0.0 brings a 7-section Device Control Center, in-window Compact Mode and safe-write confirmations across Windows, Linux and macOS — with per-game profiles, per-app audio, DDC/CI monitors, 8000 Hz tester, GPU overlay and Xbox 360 / DS4 emulation.",
+      proof: "v2.0.0 · GPL-3.0 · 249 tests · 73 IPC commands · 978 i18n keys · Zero telemetry",
     },
     brandsTitle: "Works with hardware from",
     stats: [
@@ -101,8 +101,8 @@ export const COPY = {
         },
         {
           icon: "FileArchive",
-          title: "Portable, no setup",
-          body: "One 4.5 MB Windows exe with zero new external crates. Copy it anywhere, back up config to JSON, or delete it when done.",
+          title: "Compact Mode & safe writes",
+          body: "Switch between full Control Center and Compact Mode inside one 4.5 MB window. Draft Apply bars, Global Sync preview dialogs and quantized DPI notices prevent accidental writes.",
         },
         {
           icon: "BatteryCharging",
@@ -277,7 +277,7 @@ export const COPY = {
     backHome: "Back to home",
     privacy: {
       title: "Privacy policy",
-      updated: "Last updated: DeviceHUB v1.1.1",
+      updated: "Last updated: DeviceHUB v2.0.0",
       intro: "DeviceHUB runs locally on your PC and never phones home.",
       sections: [
         {
@@ -300,7 +300,7 @@ export const COPY = {
     },
     terms: {
       title: "Terms of use",
-      updated: "Last updated: DeviceHUB v1.1.1",
+      updated: "Last updated: DeviceHUB v2.0.0",
       intro: "DeviceHUB is free and open source software licensed under GPL 3.0 only.",
       sections: [
         {
@@ -345,9 +345,9 @@ export const COPY = {
     navCta: "Завантажити",
     ctaPrimary: "Завантажити для Windows",
     hero: {
-      titleLines: ["RGB, аудіо, монітори", "та геймпади в одному", "файлі 4.5 МБ"],
-      sub: "Автопрофілі для ігор, мікшер по додатках, Mute мікрофона, яскравість DDC/CI, тестер 8000 Гц, окремий оверлей GPU, Screen Sync та емуляція Xbox 360 / DS4.",
-      proof: "v1.1.1 · GPL-3.0 · 249 тестів · 73 IPC-команди · 4.5 МБ · Нуль телеметрії",
+      titleLines: ["Спокійний центр", "керування RGB, аудіо", "та пристроями в 4.5 МБ"],
+      sub: "DeviceHUB v2.0.0 поєднує 7-роздільний Device Control Center, вбудований Compact Mode і захист від випадкового запису на Windows, Linux і macOS — автопрофілі ігор, мікшер програм, DDC/CI, тестер 8000 Гц, оверлей GPU та емуляцію Xbox 360 / DS4.",
+      proof: "v2.0.0 · GPL-3.0 · 249 тестів · 73 IPC-команди · 978 ключів i18n · Нуль телеметрії",
     },
     brandsTitle: "Працює з обладнанням від",
     stats: [
@@ -376,8 +376,8 @@ export const COPY = {
         },
         {
           icon: "FileArchive",
-          title: "Портативний, без інсталятора",
-          body: "Один exe на 4.5 МБ без жодних нових зовнішніх крейтів. Скопіюйте куди завгодно, експортуйте конфіг у JSON або видаліть.",
+          title: "Compact Mode і безпечний запис",
+          body: "Перемикайтеся між повним Control Center і Compact Mode в одному вікні 4.5 МБ. Чернетки Apply, діалог Global Sync та підказки квантованого DPI захищають від помилок.",
         },
         {
           icon: "BatteryCharging",
@@ -552,7 +552,7 @@ export const COPY = {
     backHome: "На головну",
     privacy: {
       title: "Політика приватності",
-      updated: "Оновлено: DeviceHUB v1.1.1",
+      updated: "Оновлено: DeviceHUB v2.0.0",
       intro: "DeviceHUB працює локально на вашому ПК і нікуди не надсилає дані.",
       sections: [
         {
@@ -575,7 +575,7 @@ export const COPY = {
     },
     terms: {
       title: "Умови використання",
-      updated: "Оновлено: DeviceHUB v1.1.1",
+      updated: "Оновлено: DeviceHUB v2.0.0",
       intro: "DeviceHUB є вільним програмним забезпеченням з відкритим кодом під ліцензією тільки GPL 3.0.",
       sections: [
         {
@@ -620,9 +620,9 @@ export const COPY = {
     navCta: "Скачать",
     ctaPrimary: "Скачать для Windows",
     hero: {
-      titleLines: ["RGB, аудио, мониторы", "и геймпады в одном", "файле 4.5 МБ"],
-      sub: "Автопрофили для игр, микшер по приложениям, Mute микрофона, яркость DDC/CI, тестер 8000 Гц, отдельный оверлей GPU, Screen Sync и эмуляция Xbox 360 / DS4.",
-      proof: "v1.1.1 · GPL-3.0 · 249 тестов · 73 IPC-команды · 4.5 МБ · Ноль телеметрии",
+      titleLines: ["Спокойный центр", "управления RGB, аудио", "и устройствами в 4.5 МБ"],
+      sub: "DeviceHUB v2.0.0 объединяет 7-раздельный Device Control Center, встроенный Compact Mode и подтверждение записи на Windows, Linux и macOS — автопрофили игр, микшер приложений, DDC/CI, тестер 8000 Гц, оверлей GPU и эмуляцию Xbox 360 / DS4.",
+      proof: "v2.0.0 · GPL-3.0 · 249 тестов · 73 IPC-команды · 978 ключей i18n · Ноль телеметрии",
     },
     brandsTitle: "Работает с оборудованием от",
     stats: [
@@ -651,8 +651,8 @@ export const COPY = {
         },
         {
           icon: "FileArchive",
-          title: "Портативный, без установщика",
-          body: "Один exe на 4.5 МБ без единого нового внешнего крейта. Скопируйте куда угодно, сохраните конфиг в JSON или удалите.",
+          title: "Compact Mode и безопасная запись",
+          body: "Переключайтесь между полным Control Center и Compact Mode в одном окне 4.5 МБ. Черновики Apply, диалог Global Sync и уведомления о квантовании DPI исключают случайную запись.",
         },
         {
           icon: "BatteryCharging",
@@ -827,7 +827,7 @@ export const COPY = {
     backHome: "На главную",
     privacy: {
       title: "Политика конфиденциальности",
-      updated: "Обновлено: DeviceHUB v1.1.1",
+      updated: "Обновлено: DeviceHUB v2.0.0",
       intro: "DeviceHUB работает локально на вашем ПК и никуда не отправляет данные.",
       sections: [
         {
@@ -850,7 +850,7 @@ export const COPY = {
     },
     terms: {
       title: "Условия использования",
-      updated: "Обновлено: DeviceHUB v1.1.1",
+      updated: "Обновлено: DeviceHUB v2.0.0",
       intro: "DeviceHUB является свободным программным обеспечением с открытым кодом под лицензией только GPL-3.0.",
       sections: [
         {

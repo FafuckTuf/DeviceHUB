@@ -5,6 +5,27 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-31
+
+### Added
+- **Calm Device Control Center Shell & In-Window Compact Mode (`overview/compact`)** (`docs/DeviceHUB_UI_UX_REDESIGN_PLAN.md` Phases B0–R1):
+  - Replaced the dynamic top tile strip with **7 permanent left navigation sections** (`Overview`, `Devices`, `RGB Studio`, `Audio`, `Game Profiles`, `Test Lab`, `Settings`) using uniform monochrome SVG icons (`16/20px`), matte graphite surfaces (`#151516` / `#19191A` / `#202022` / `#2F2F31`), and dark-on-accent contrast (`#171717` on `#FF994D` / `#63D5EB` / `#FF8398` / `#BD9DFF`, `>= 7.64:1`).
+  - Added **Overview** and **Compact Mode (`overview/compact`)** inside the same WebView (zero extra windows or CPU/GPU/RAM clutter): live device status strip (`0%` battery strictly distinct from unknown), prioritized device list with 1-click `Configure`, right Quick Actions column (Default Audio Output, locked Mic Mute, ASUS TUF Brightness commit-on-release, Global Sync), and bottom active game profile bar.
+  - Added **Unified Devices Inventory (`devices`, `devices/:key`)** with `All / Controllable / Info only` filters and search across ASUS TUF, Attack Shark, Bloody, Motospeed, Native RGB, Monitors, Audio/Headsets, Gamepads, and scanned HID peripherals.
+- **Safe-Write Architecture (`ui/state.js`) & P0 Hardware Protections**:
+  - Introduced type-driven `Target / Support / Reading / Edit / Request` state constructors, `PlatformCapabilities`, `RequestCoordinator` (`connectionGeneration`, per-resource locks, stale-response rejection), `RouteCoordinator` (layered `Escape` & `Back` history), and a non-persistent `CONTROL_CENTER_ENABLED` (`__DEVICEHUB_CONTROL_CENTER__`) legacy-shell rollback switch.
+  - **Global Sync Confirmation (`#modalSyncAll`)**: all global sync triggers (including Attack Shark `"battery"` LED mode with laptop-battery fallback disclosure) open a single accessible `<dialog>` with `Cancel` focused by default, live presence-change invalidation, and per-target / partial outcome reporting (`evaluateSyncResult`).
+  - **RGB Studio Draft & Apply Bar (`#tufApplyBar`) + Unsaved Draft Guard (`#modalDraftGuard`)**: local preview with explicit `Apply` / `Reset`, external `brightness-changed` conflict banner (`#tufConflictBanner`), strobe photosensitivity notice, and OpenRGB stale-index lock until rescan after host/port edits.
+  - **Attack Shark X11 & Isolated Windows Pointer (`devices/pointer`)**: DPI & sensor first with quantized DPI diff notices (`777 → 750`), explicit polling-rate Apply, primary-click loss warning, model-swap draft quarantine (`#mouseModelSwapNotice`), and positive `"Enhance pointer precision"` polarity with diff confirmation (hidden on Linux/macOS).
+  - **Audio, Game Profiles, Test Lab & Safe Config Import**: Audio/App Mixer/Headset sub-views with macOS capability gating, in-place Game Profile rule editor with duplicate-exe warning (`#gpDuplicateRuleWarning`) + pre-save monitor/audio persistence disclosure (`#gpRuleScopeDisclosure`) + custom power-plan preservation + Sticky Keys confirmation, explicit Test Lab Start/Stop capture with zero-leak symmetric teardown on leave/hide, and client-side `#modalImportPreview` with backup export before calling `import_config_json`.
+- **Accessibility, Responsive Layout & Localization**:
+  - Full `@media (forced-colors: active)`, `@media (prefers-reduced-motion: reduce)`, `@media (pointer: coarse)` 44×44 touch targets, and responsive breakpoints down to `840×580` / `<640px` without horizontal scroll.
+  - Expanded localization parity to **978 / 978 / 978** keys across `en`, `uk`, and `ru` (`0` diff).
+
+### Changed & Verified
+- Preserved **zero breaking backend, config, or IPC changes** (**73** Tauri IPC commands intact; existing `config.json` and legacy shell rollback remain compatible).
+- **Quality & Verification**: **249** Rust unit tests (`247` lib + `2` bin), **0** Clippy warnings (`-D warnings -W clippy::undocumented_unsafe_blocks`), **0** `innerHTML`, **0** `var`, **0** `transition: all`, and **14/14** automated `T01–T14` DOM/VM simulation checks passing. Physical multi-OS WebView2/WebKitGTK/WKWebView and USB/HID hardware bench runs for the new UI flows remain distinct from automated simulation.
+
 ## [1.1.1] - 2026-12-28
 
 ### Fixed
