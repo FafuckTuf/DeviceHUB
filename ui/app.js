@@ -51,6 +51,8 @@ const FALLBACK_I18N = {
   hotkey_active: "Active",
   hotkey_conflict: "Busy / Conflict",
   mouse_from_cache: "Cached",
+  dpi_stage_active: "Active stage",
+  dpi_stage_active_aria: "Set DPI stage {stage} as active",
   mouse_tile_default: "Mouse",
   mouse_tile_sub_win: "Windows Native",
   audio_batt_charging: "Charging ⚡",
@@ -461,7 +463,7 @@ const state = {
   bloodyDraft: {
     stages: [800, 1200, 1600, 2400, 3200],
     activeStage: 0,
-    pollingHz: 1000,
+    pollingHz: null,
     dpiDirty: false,
     pollingDirty: false,
     initialized: false,
@@ -2227,9 +2229,14 @@ function updateMouseSliderLabels() {
 function renderDpiStages(dpiConfig) {
   const grid = $("dpiStagesGrid");
   const frag = document.createDocumentFragment();
-  (dpiConfig.stages || []).forEach((st, idx) => {
+  const stages = dpiConfig.stages || [];
+  const rawStage = Number(dpiConfig.current_stage);
+  const currentStage =
+    Number.isInteger(rawStage) && rawStage >= 0 && rawStage < stages.length ? rawStage : 0;
+  stages.forEach((st, idx) => {
+    const isCurrent = idx === currentStage;
     const card = document.createElement("div");
-    card.className = "dpi-card";
+    card.className = isCurrent ? "dpi-card is-active" : "dpi-card";
 
     const head = document.createElement("div");
     head.className = "dpi-card-head";
@@ -2282,7 +2289,28 @@ function renderDpiStages(dpiConfig) {
       state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
     });
 
-    card.append(head, dpiInput);
+    const activeRow = document.createElement("label");
+    activeRow.className = "dpi-card-active";
+    const activeRadio = document.createElement("input");
+    activeRadio.type = "radio";
+    activeRadio.name = "activeDpiStage";
+    activeRadio.value = String(idx);
+    activeRadio.checked = isCurrent;
+    activeRadio.setAttribute("aria-label", t("dpi_stage_active_aria", { stage: st.stage }));
+    activeRadio.addEventListener("change", () => {
+      if (!activeRadio.checked) return;
+      state.mouse.dpi.current_stage = idx;
+      state.mouseDpiDirty = true;
+      state.mouseLastModel = state.mouse?.model || state.mouseLastModel || "Attack Shark X11";
+      grid.querySelectorAll(".dpi-card").forEach((c, cIdx) => {
+        c.classList.toggle("is-active", cIdx === idx);
+      });
+    });
+    const activeTxt = document.createElement("span");
+    activeTxt.textContent = t("dpi_stage_active");
+    activeRow.append(activeRadio, activeTxt);
+
+    card.append(head, dpiInput, activeRow);
     frag.appendChild(card);
   });
   grid.replaceChildren(frag);
@@ -2330,7 +2358,7 @@ function renderMouseUI(m, options = {}) {
     cacheBadge.classList.toggle("hidden", m.from_cache !== true);
   }
 
-  if (m.battery_percent !== null && m.battery_percent !== undefined) {
+  if (!options.preserveBattery && m.battery_percent !== null && m.battery_percent !== undefined) {
     renderMouseBattery({
       connected: m.connected,
       percent: m.battery_percent,
@@ -2419,7 +2447,7 @@ function renderMouseButtons(bindings, options = {}) {
   grid.replaceChildren(frag);
 }
 
-async function loadAttackSharkStatus(refresh = false) {
+async function loadAttackSharkStatus(refresh = false, options = {}) {
   try {
     const profile = getMouseProfile();
     const [statusRes, btnsRes] = await Promise.allSettled([
@@ -2440,7 +2468,7 @@ async function loadAttackSharkStatus(refresh = false) {
 
       if (modelSwapped) {
         const swapNotice = $("mouseModelSwapNotice");
-        renderMouseUI(fresh, { keepSwapNotice: true });
+        renderMouseUI(fresh, { keepSwapNotice: true, preserveBattery: Boolean(options.preserveBattery) });
         if (swapNotice) {
           swapNotice.textContent = t("mouse_model_swap_notice", {
             prev: prevModel,
@@ -2449,10 +2477,12 @@ async function loadAttackSharkStatus(refresh = false) {
           swapNotice.classList.remove("hidden");
         }
       } else if (hasDirtyMouseDraft()) {
-        renderMouseUI(fresh, { preserveDirtyDraft: true });
+        renderMouseUI(fresh, { preserveDirtyDraft: true, preserveBattery: Boolean(options.preserveBattery) });
       } else {
-        renderMouseUI(fresh);
+        renderMouseUI(fresh, { preserveBattery: Boolean(options.preserveBattery) });
       }
+      renderOverview();
+      renderUnifiedDevicesInventory();
 
       const nextProfile = getMouseProfile();
       if (nextProfile !== profile && !modelSwapped) {
@@ -2567,6 +2597,8 @@ async function applyMousePollingFromForm() {
     if (state.mouse) state.mouse.polling_rate_hz = hz;
     if (state.mouseConfirmed) state.mouseConfirmed.polling_rate_hz = hz;
     state.mousePollingDraft = hz;
+    renderOverview();
+    renderUnifiedDevicesInventory();
     showToast(t("toast_polling_set", { hz }));
     return true;
   } catch (err) {
@@ -2787,6 +2819,8 @@ async function applyMouseDpiFromForm() {
       if (diffEl) diffEl.classList.add("hidden");
       showToast(t("toast_mouse_dpi_saved"));
     }
+    renderOverview();
+    renderUnifiedDevicesInventory();
     return true;
   } catch (err) {
     reqCoord.complete(
@@ -3066,11 +3100,13 @@ function renderDpiStageTabs(containerEl, stages, activeIdx, onSelectStage) {
 
 function renderDynamicPollingPills(groupEl, rates, selectedHz, onSelectRate) {
   if (!groupEl) return;
+  const hasSelection =
+    selectedHz !== null && selectedHz !== undefined && Number.isFinite(Number(selectedHz));
   const frag = document.createDocumentFragment();
   rates.forEach((hz) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    const isActive = Number(hz) === Number(selectedHz);
+    const isActive = hasSelection && Number(hz) === Number(selectedHz);
     btn.className = isActive ? "seg-btn num-readout active" : "seg-btn num-readout";
     btn.setAttribute("role", "radio");
     btn.setAttribute("aria-checked", isActive ? "true" : "false");
@@ -3180,8 +3216,12 @@ function syncBloodyApplyButtonsState() {
   const connected = Boolean(state.bloodyStatus?.connected);
   const dpiBtn = $("btnApplyBloodyDpi");
   const pollBtn = $("btnApplyBloodyPolling");
+  const hasPollingSelection =
+    state.bloodyDraft?.pollingHz !== null &&
+    state.bloodyDraft?.pollingHz !== undefined &&
+    Number.isFinite(Number(state.bloodyDraft.pollingHz));
   if (dpiBtn) dpiBtn.disabled = !connected || reqCoord.isPending("bloody-dpi");
-  if (pollBtn) pollBtn.disabled = !connected || reqCoord.isPending("bloody-polling");
+  if (pollBtn) pollBtn.disabled = !connected || !hasPollingSelection || reqCoord.isPending("bloody-polling");
 }
 
 function renderBloodyDpiControls() {
@@ -3232,6 +3272,7 @@ function renderBloodyDpiControls() {
     state.bloodyDraft.pollingHz = hz;
     state.bloodyDraft.pollingDirty = true;
     setRadioGroupActive($("bloodyPollingGroup"), hz);
+    syncBloodyApplyButtonsState();
   });
   syncBloodyApplyButtonsState();
 }
@@ -3274,7 +3315,7 @@ function renderBloodyUI(st, options = {}) {
     st.active_stage < serverStages.length
       ? st.active_stage
       : 0;
-  const serverPolling = typeof st.polling_rate_hz === "number" ? st.polling_rate_hz : 1000;
+  const serverPolling = typeof st.polling_rate_hz === "number" ? st.polling_rate_hz : null;
 
   if (!preserveDirty || !state.bloodyDraft.dpiDirty || !state.bloodyDraft.initialized) {
     state.bloodyDraft.stages = serverStages;
@@ -3290,6 +3331,7 @@ function renderBloodyUI(st, options = {}) {
 }
 
 async function loadBloodyStatus() {
+  lastBloodyPollAt = Date.now();
   try {
     const st = await invoke("get_bloody_status");
     renderBloodyUI(st);
@@ -3353,6 +3395,7 @@ wireRadioGroupKeyboard($("bloodyPollingGroup"), (hz) => {
   state.bloodyDraft.pollingHz = hz;
   state.bloodyDraft.pollingDirty = true;
   setRadioGroupActive($("bloodyPollingGroup"), hz);
+  syncBloodyApplyButtonsState();
 });
 
 if ($("btnApplyBloodyDpi")) {
@@ -8459,6 +8502,7 @@ let windowVisible = true;
 let windowFocused = true;
 let presenceTimer = null;
 let presenceInFlight = false;
+let lastBloodyPollAt = 0;
 
 function isAppVisible() {
   return windowVisible && !document.hidden;
@@ -8477,6 +8521,17 @@ async function pollPresence() {
       renderNativeMouseUI();
     }
     syncPresenceUI(fresh);
+    const now = Date.now();
+    if (
+      state.presence.bloody_connected &&
+      isAppVisible() &&
+      !state.bloodyDraft?.dpiDirty &&
+      !state.bloodyDraft?.pollingDirty &&
+      now - lastBloodyPollAt >= 10000
+    ) {
+      lastBloodyPollAt = now;
+      loadBloodyStatus().catch(() => {});
+    }
   } catch (_) {
     // Ignore transient polling failures
   } finally {
@@ -9219,13 +9274,28 @@ function closeNavDrawer({ restoreFocus = true } = {}) {
   }
 }
 
+function getActiveAttackSharkDpi(dpiCfg) {
+  const stages = Array.isArray(dpiCfg?.stages) ? dpiCfg.stages : [];
+  if (!stages.length) return null;
+  const idx = Number(dpiCfg.current_stage);
+  if (Number.isInteger(idx) && idx >= 0 && idx < stages.length && stages[idx]?.dpi) {
+    return stages[idx].dpi;
+  }
+  const firstEnabled = stages.find((s) => s.enabled && s.dpi);
+  return firstEnabled ? firstEnabled.dpi : (stages[0]?.dpi ?? null);
+}
+
 function collectFamiliarDevices() {
   const list = [];
   const mouseBattReading = Reading.fromValue(state.mouseBattery?.percent);
   const hsBattReading = Reading.fromValue(state.headsetBattery?.percent);
 
   if (state.presence?.mouse_connected) {
-    const activeDpi = state.mouse?.dpi?.stages?.find((s) => s.enabled)?.dpi;
+    const activeDpi = getActiveAttackSharkDpi(state.mouse?.dpi);
+    const pollingHz =
+      typeof state.mouse?.polling_rate_hz === "number" && state.mouse.polling_rate_hz > 0
+        ? state.mouse.polling_rate_hz
+        : null;
     const mouseStatus = Reading.hasValue(mouseBattReading)
       ? `${Reading.getValue(mouseBattReading)}%${state.mouseBattery?.state === "charging" ? ` · ${t("ov_stat_charging")}` : ""}`
       : typeof activeDpi === "number"
@@ -9240,6 +9310,9 @@ function collectFamiliarDevices() {
     }
     if (typeof activeDpi === "number") {
       mouseMetrics.push({ icon: "dpi", text: t("ov_dpi_readout", { dpi: activeDpi }) });
+    }
+    if (pollingHz !== null) {
+      mouseMetrics.push({ icon: null, text: `${pollingHz} Hz` });
     }
     if (!mouseMetrics.length) {
       mouseMetrics.push({ icon: "plug", text: state.mouse?.connection_mode || t("ov_cap_usb_hid") });
@@ -10687,6 +10760,9 @@ async function init() {
     };
 
     await applyLoadedConfigToUI(overview.config, { isInitialStartup: true });
+    if (state.presence.mouse_connected) {
+      loadAttackSharkStatus(true, { preserveBattery: true }).catch(() => {});
+    }
     if (overview.preferred_headset_id !== undefined && overview.preferred_headset_id !== null) {
       state.preferredHeadsetId = overview.preferred_headset_id;
     }
@@ -10783,6 +10859,47 @@ async function init() {
       if (event.payload?.mouse) renderMouseBattery(event.payload.mouse);
       renderOverview();
       renderUnifiedDevicesInventory();
+    });
+
+    listen("mouse-dpi-changed", (event) => {
+      const payload = event.payload || {};
+      const stage = Number(payload.current_stage);
+      if (!Number.isInteger(stage) || stage < 0) return;
+      if (state.mouse?.dpi) {
+        state.mouse.dpi.current_stage = stage;
+        if (
+          typeof payload.dpi === "number" &&
+          state.mouse.dpi.stages?.[stage] &&
+          !state.mouseDpiDirty
+        ) {
+          state.mouse.dpi.stages[stage].dpi = payload.dpi;
+        }
+      }
+      if (state.mouseConfirmed?.dpi) {
+        state.mouseConfirmed.dpi.current_stage = stage;
+      }
+      const grid = $("dpiStagesGrid") || $("mouseDpiGrid");
+      if (grid) {
+        const cards = grid.querySelectorAll(".dpi-card");
+        grid.querySelectorAll('input[name="activeDpiStage"]').forEach((radio, idx) => {
+          const active = Number(radio.value) === stage;
+          radio.checked = active;
+          if (cards[idx]) cards[idx].classList.toggle("is-active", active);
+        });
+      }
+      renderOverview();
+      renderUnifiedDevicesInventory();
+      syncMouseTileUI();
+    });
+
+    listen("mouse-status-changed", (event) => {
+      const payload = event.payload;
+      if (!payload) return;
+      if (!hasDirtyMouseDraft()) {
+        renderMouseUI(payload);
+        renderOverview();
+        renderUnifiedDevicesInventory();
+      }
     });
 
     listen("widget-visibility-changed", (event) => {

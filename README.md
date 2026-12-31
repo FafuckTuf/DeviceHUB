@@ -16,7 +16,7 @@ If you own an **ASUS TUF** laptop, you probably know the pain: Armoury Crate is 
 
 ---
 
-### What it can do right now (v2.1.0)
+### What it can do right now (v2.1.1)
 
 #### 0. Calm Device Control Center, Compact Mode & Safe-Write Confirmations (New in v2.0.0)
 - **7-section Device Control Center + In-Window Compact Mode (`overview/compact`)**: replaces the shifting top device strip with permanent left navigation (`Overview`, `Devices`, `RGB Studio`, `Audio`, `Game Profiles`, `Test Lab`, `Settings`), matte graphite surfaces (`>= 7.64:1` dark-on-accent contrast across all 4 themes), `@media (forced-colors: active)`, `prefers-reduced-motion`, and responsive breakpoints down to `840×580` / `<640px`. Compact Mode switches layout inside the same window with zero extra WebView or CPU/GPU/RAM clutter.
@@ -141,7 +141,7 @@ The project is actively evolving! Planned future updates include:
 
 ---
 
-### Что уже умеет программа (v2.1.0)
+### Что уже умеет программа (v2.1.1)
 
 #### 0. Спокойный Device Control Center, компактный режим и защита от случайной записи (Новое в v2.0.0)
 - **7 постоянных разделов + компактный режим (`overview/compact`) в одном окне**: вместо прыгающей верхней полосы — боковая навигация (`Обзор`, `Устройства`, `RGB-студия`, `Аудио`, `Игровые профили`, `Лаборатория`, `Настройки`), матовая графитовая палитра (контраст `>= 7.64:1` тёмного текста на акцентах во всех 4 темах), поддержка `@media (forced-colors: active)`, `prefers-reduced-motion` и адаптивность вплоть до `840×580` / `<640px`. Компактный режим переключает компоновку без второго WebView и лишней телеметрии CPU/GPU/RAM.

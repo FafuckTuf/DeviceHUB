@@ -1,7 +1,7 @@
 // All static content and translations live at module level (no re-creation on render).
-// Facts verified against DeviceHUB v2.1.0 (4.8 MB release binary, 261 unit tests, 78 Tauri IPC commands, 1037 i18n keys).
+// Facts verified against DeviceHUB v2.1.1 (4.8 MB release binary, 266 unit tests, 78 Tauri IPC commands, 1039 i18n keys).
 
-export const VERSION = "2.1.0";
+export const VERSION = "2.1.1";
 export const REPO = "https://github.com/FafuckTuf/DeviceHUB";
 export const RELEASES_ALL = `${REPO}/releases`;
 export const LATEST_RELEASE_API = "https://api.github.com/repos/FafuckTuf/DeviceHUB/releases/latest";
@@ -71,8 +71,8 @@ export const COPY = {
     ctaPrimary: "Download for Windows",
     hero: {
       titleLines: ["Calm Control Center", "for RGB, audio and", "devices in 4.5 MB"],
-      sub: "DeviceHUB v2.1.0 adds native DPI & polling rate controls for A4Tech Bloody (A70/A80/A90/V7/V8/W70), Logitech G/MX (HID++ 2.0), Razer, SteelSeries, ASUS ROG, Hator, Lamzu, Pulsar & VGN alongside its flat matte Device Control Center.",
-      proof: "v2.1.0 · GPL-3.0 · 261 tests · 78 IPC commands · 1037 i18n keys · Zero telemetry",
+      sub: "DeviceHUB v2.1.1 adds native real-time DPI & polling rate controls for A4Tech Bloody (A70/A80/A90/V7/V8/W70), Logitech G/MX (HID++ 2.0), Razer, SteelSeries, ASUS ROG, Hator, Lamzu, Pulsar & VGN alongside its flat matte Device Control Center.",
+      proof: "v2.1.1 · GPL-3.0 · 266 tests · 78 IPC commands · 1039 i18n keys · Zero telemetry",
     },
     brandsTitle: "Works with hardware from",
     stats: [
@@ -277,7 +277,7 @@ export const COPY = {
     backHome: "Back to home",
     privacy: {
       title: "Privacy policy",
-      updated: "Last updated: DeviceHUB v2.1.0",
+      updated: "Last updated: DeviceHUB v2.1.1",
       intro: "DeviceHUB runs locally on your PC and never phones home.",
       sections: [
         {
@@ -300,7 +300,7 @@ export const COPY = {
     },
     terms: {
       title: "Terms of use",
-      updated: "Last updated: DeviceHUB v2.1.0",
+      updated: "Last updated: DeviceHUB v2.1.1",
       intro: "DeviceHUB is free and open source software licensed under GPL 3.0 only.",
       sections: [
         {
@@ -346,8 +346,8 @@ export const COPY = {
     ctaPrimary: "Завантажити для Windows",
     hero: {
       titleLines: ["Спокійний центр", "керування RGB, аудіо", "та пристроями в 4.5 МБ"],
-      sub: "DeviceHUB v2.1.0 додає нативне керування DPI та частотою опитування для A4Tech Bloody (A70/A80/A90/V7/V8/W70), Logitech G/MX (HID++ 2.0), Razer, SteelSeries, ASUS ROG, Hator, Lamzu, Pulsar і VGN у матовому Device Control Center.",
-      proof: "v2.1.0 · GPL-3.0 · 261 тест · 78 IPC-команд · 1037 ключів i18n · Нуль телеметрії",
+      sub: "DeviceHUB v2.1.1 додає нативне керування DPI у реальному часі та частотою опитування для A4Tech Bloody (A70/A80/A90/V7/V8/W70), Logitech G/MX (HID++ 2.0), Razer, SteelSeries, ASUS ROG, Hator, Lamzu, Pulsar і VGN у матовому Device Control Center.",
+      proof: "v2.1.1 · GPL-3.0 · 266 тестів · 78 IPC-команд · 1039 ключів i18n · Нуль телеметрії",
     },
     brandsTitle: "Працює з обладнанням від",
     stats: [
@@ -552,7 +552,7 @@ export const COPY = {
     backHome: "На головну",
     privacy: {
       title: "Політика приватності",
-      updated: "Оновлено: DeviceHUB v2.1.0",
+      updated: "Оновлено: DeviceHUB v2.1.1",
       intro: "DeviceHUB працює локально на вашому ПК і нікуди не надсилає дані.",
       sections: [
         {
@@ -575,7 +575,7 @@ export const COPY = {
     },
     terms: {
       title: "Умови використання",
-      updated: "Оновлено: DeviceHUB v2.1.0",
+      updated: "Оновлено: DeviceHUB v2.1.1",
       intro: "DeviceHUB є вільним програмним забезпеченням з відкритим кодом під ліцензією тільки GPL 3.0.",
       sections: [
         {
@@ -621,8 +621,8 @@ export const COPY = {
     ctaPrimary: "Скачать для Windows",
     hero: {
       titleLines: ["Спокойный центр", "управления RGB, аудио", "и устройствами в 4.5 МБ"],
-      sub: "DeviceHUB v2.1.0 добавляет нативное управление DPI и частотой опроса для A4Tech Bloody (A70/A80/A90/V7/V8/W70), Logitech G/MX (HID++ 2.0), Razer, SteelSeries, ASUS ROG, Hator, Lamzu, Pulsar и VGN в матовом Device Control Center.",
-      proof: "v2.1.0 · GPL-3.0 · 261 тест · 78 IPC-команд · 1037 ключей i18n · Ноль телеметрии",
+      sub: "DeviceHUB v2.1.1 добавляет нативное управление DPI в реальном времени и частотой опроса для A4Tech Bloody (A70/A80/A90/V7/V8/W70), Logitech G/MX (HID++ 2.0), Razer, SteelSeries, ASUS ROG, Hator, Lamzu, Pulsar и VGN в матовом Device Control Center.",
+      proof: "v2.1.1 · GPL-3.0 · 266 тестов · 78 IPC-команд · 1039 ключей i18n · Ноль телеметрии",
     },
     brandsTitle: "Работает с оборудованием от",
     stats: [
@@ -827,7 +827,7 @@ export const COPY = {
     backHome: "На главную",
     privacy: {
       title: "Политика конфиденциальности",
-      updated: "Обновлено: DeviceHUB v2.1.0",
+      updated: "Обновлено: DeviceHUB v2.1.1",
       intro: "DeviceHUB работает локально на вашем ПК и никуда не отправляет данные.",
       sections: [
         {
@@ -850,7 +850,7 @@ export const COPY = {
     },
     terms: {
       title: "Условия использования",
-      updated: "Обновлено: DeviceHUB v2.1.0",
+      updated: "Обновлено: DeviceHUB v2.1.1",
       intro: "DeviceHUB является свободным программным обеспечением с открытым кодом под лицензией только GPL-3.0.",
       sections: [
         {

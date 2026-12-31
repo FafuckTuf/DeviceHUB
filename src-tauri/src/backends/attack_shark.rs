@@ -35,19 +35,34 @@ where
     f(cache)
 }
 
-/// Enumerates Attack Shark HID candidates sorted with vendor-defined usage pages
-/// (`>= 0xFF00`) on interface 2 first.
+/// Priority key for sorting Attack Shark HID candidates.
+/// Command collection (`interface == 2 && usage_page == 0x000B`) has highest priority
+/// for Feature Reports, followed by vendor collections (`usage_page >= 0xFF00`),
+/// followed by other collections on `interface == 2`.
+fn candidate_priority_key(interface_number: i32, usage_page: u16) -> (u8, u8) {
+    let prio = if interface_number == 2 && usage_page == 0x000B {
+        0
+    } else if usage_page >= 0xFF00 {
+        1
+    } else if interface_number == 2 {
+        2
+    } else {
+        3
+    };
+    let iface_tie = if interface_number == 2 { 0 } else { 1 };
+    (prio, iface_tie)
+}
+
+/// Enumerates Attack Shark HID candidates sorted with the command collection
+/// (`interface == 2 && usage_page == 0x000B`) first, then vendor-defined usage pages
+/// (`>= 0xFF00`), then interface 2.
 fn sorted_candidates(api: &HidApi) -> Vec<&hidapi::DeviceInfo> {
     let mut candidates: Vec<_> = api
         .device_list()
         .filter(|d| d.vendor_id() == VENDOR_ID && PIDS.contains(&d.product_id()))
         .collect();
 
-    candidates.sort_by_key(|d| {
-        let usage_score = if d.usage_page() >= 0xFF00 { 0 } else { 1 };
-        let iface_score = if d.interface_number() == 2 { 0 } else { 1 };
-        (usage_score, iface_score)
-    });
+    candidates.sort_by_key(|d| candidate_priority_key(d.interface_number(), d.usage_page()));
     candidates
 }
 
@@ -458,7 +473,8 @@ pub fn build_dpi_report(cfg: &MouseDpiConfig) -> [u8; DPI_LEN] {
     buf[5] = if active_mask == 0 { 0x3F } else { active_mask };
     buf[6] = double_mask;
     buf[7] = 0x20;
-    buf[24] = cfg.current_stage.min((MAX_DPI_STAGES - 1) as u8);
+    // Attack Shark X11 wire byte 24 is 1-based (1..=8), whereas internal `current_stage` is 0-based (0..=7).
+    buf[24] = (cfg.current_stage.saturating_add(1)).clamp(1, MAX_DPI_STAGES as u8);
     buf[49] = 0x02; // confirmation flash
 
     let sum = checksum16(&buf, 3, 50);
@@ -612,6 +628,112 @@ pub fn with_static_color(base: &MouseLightingConfig, color: RgbColor) -> MouseLi
     }
 }
 
+/// Parses and validates a raw Feature Report `0x04` DPI response buffer.
+pub fn parse_dpi_response(raw: &[u8]) -> Result<MouseDpiConfig, String> {
+    if raw.len() < 52 {
+        return Err(format!(
+            "Short Attack Shark DPI response: {} bytes (expected >= 52)",
+            raw.len()
+        ));
+    }
+    if raw[0] != RID_DPI {
+        return Err(format!(
+            "Unexpected Attack Shark DPI report ID: 0x{:02X}",
+            raw[0]
+        ));
+    }
+    let expected = u16::from_be_bytes([raw[50], raw[51]]);
+    let actual = checksum16(raw, 3, 50);
+    if expected != 0 && actual != expected {
+        return Err(format!(
+            "Invalid Attack Shark DPI report checksum: expected 0x{expected:04X}, got 0x{actual:04X}"
+        ));
+    }
+
+    let active_mask = raw[5];
+    let double_mask = raw[6];
+    let mut stages = Vec::with_capacity(MAX_DPI_STAGES);
+    for i in 0..MAX_DPI_STAGES {
+        let base = 25 + 3 * i;
+        if 16 + i >= raw.len() || base + 2 >= raw.len() {
+            break;
+        }
+        let x = raw[8 + i];
+        let y = raw[16 + i];
+        let is_double = ((double_mask >> i) & 1) != 0;
+        stages.push(MouseDpiStage {
+            stage: (i + 1) as u8,
+            dpi: bytes_to_dpi(x, y, is_double),
+            enabled: ((active_mask >> i) & 1) != 0,
+            color: RgbColor::new(raw[base], raw[base + 1], raw[base + 2]),
+        });
+    }
+    Ok(MouseDpiConfig {
+        profile: raw[2].clamp(1, 5),
+        lift_off_distance: (raw[3] >> 4).min(2),
+        angle_snap: (raw[3] & 0x0F) == 1,
+        motion_sync: (raw[4] >> 4) == 1,
+        ripple_control: (raw[4] & 0x0F) == 1,
+        current_stage: raw[24].saturating_sub(1).min((MAX_DPI_STAGES - 1) as u8),
+        stages,
+    })
+}
+
+/// Parses and strictly validates a raw Feature Report `0x06` polling rate response buffer.
+pub fn parse_polling_response(raw: &[u8]) -> Result<u16, String> {
+    if raw.len() < 5 || raw[0] != RID_POLL {
+        return Err("Invalid Attack Shark polling rate response header".into());
+    }
+    if raw[4] != 0 && raw[4] != !raw[3] {
+        return Err(format!(
+            "Attack Shark polling rate complement mismatch: raw[3]=0x{:02X}, raw[4]=0x{:02X}",
+            raw[3], raw[4]
+        ));
+    }
+    match raw[3] {
+        0x08 => Ok(125),
+        0x04 => Ok(250),
+        0x02 => Ok(500),
+        0x01 => Ok(1000),
+        other => Err(format!(
+            "Invalid Attack Shark polling rate code: 0x{other:02X}"
+        )),
+    }
+}
+
+/// Partial live hardware read from the Attack Shark X11 where each sub-report is `Some`
+/// only when its HID feature read and validation succeeded.
+#[derive(Debug, Clone)]
+pub struct PartialMouseStatus {
+    pub connected: bool,
+    pub connection_mode: String,
+    pub polling_rate_hz: Option<u16>,
+    pub battery_percent: Option<u8>,
+    pub battery_state: Option<String>,
+    pub dpi: Option<MouseDpiConfig>,
+    pub lighting: Option<MouseLightingConfig>,
+}
+
+fn descriptor_trimmed_len(rid: u8) -> Option<usize> {
+    match rid {
+        RID_DPI => Some(52),
+        RID_LIGHT => Some(13),
+        RID_POLL => Some(7),
+        _ => None,
+    }
+}
+
+fn probe_read_grant(dev: &HidDevice) -> bool {
+    for probe_len in [7usize, GRANT_LEN] {
+        let mut probe = [0u8; GRANT_LEN];
+        probe[0] = RID_READ;
+        if dev.get_feature_report(&mut probe[..probe_len]).is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
 pub struct AttackSharkController;
 
 impl Default for AttackSharkController {
@@ -721,9 +843,7 @@ impl AttackSharkController {
             cache.preferred_feature_pid,
         ) {
             if let Ok(dev) = cache.api.open_path(&path) {
-                let mut probe = [0u8; GRANT_LEN];
-                probe[0] = RID_READ;
-                if dev.get_feature_report(&mut probe).is_ok() {
+                if probe_read_grant(&dev) {
                     return Ok((dev, Self::connection_mode_for_pid(pid)));
                 }
             }
@@ -747,9 +867,7 @@ impl AttackSharkController {
         // Probe with a harmless GET_FEATURE 0xA0 to identify the config collection
         for (path, pid) in &candidate_info {
             if let Ok(dev) = cache.api.open_path(path) {
-                let mut probe = [0u8; GRANT_LEN];
-                probe[0] = RID_READ;
-                if dev.get_feature_report(&mut probe).is_ok() {
+                if probe_read_grant(&dev) {
                     cache.preferred_feature_path = Some(path.clone());
                     cache.preferred_feature_pid = Some(*pid);
                     return Ok((dev, Self::connection_mode_for_pid(*pid)));
@@ -780,103 +898,189 @@ impl AttackSharkController {
         grant[3] = 0x00;
         grant[4] = param;
 
-        dev.send_feature_report(&grant)
-            .map_err(|e| format!("Grant SET_FEATURE 0xA0 failed: {e}"))?;
+        let mut sent_grant_len = None;
+        let mut last_grant_err = String::new();
+        for grant_len in [7usize, GRANT_LEN] {
+            match dev.send_feature_report(&grant[..grant_len]) {
+                Ok(()) => {
+                    sent_grant_len = Some(grant_len);
+                    break;
+                }
+                Err(e) => {
+                    last_grant_err = e.to_string();
+                }
+            }
+        }
+        let sent_len = sent_grant_len
+            .ok_or_else(|| format!("Grant SET_FEATURE 0xA0 failed: {last_grant_err}"))?;
 
-        thread::sleep(Duration::from_millis(260));
-
-        let mut grant_resp = [0u8; GRANT_LEN];
-        grant_resp[0] = RID_READ;
-        if let Err(e) = dev.get_feature_report(&mut grant_resp) {
-            log::debug!("Grant GET_FEATURE 0xA0 ack read skipped: {e}");
+        let ack_lens = if sent_len == 7 {
+            [7usize, GRANT_LEN]
+        } else {
+            [GRANT_LEN, 7usize]
+        };
+        let mut granted = false;
+        for _ in 0..8 {
+            thread::sleep(Duration::from_millis(40));
+            for ack_len in ack_lens {
+                let mut grant_resp = [0u8; GRANT_LEN];
+                grant_resp[0] = RID_READ;
+                if let Ok(n) = dev.get_feature_report(&mut grant_resp[..ack_len]) {
+                    if n >= 2 && grant_resp[0] == RID_READ && grant_resp[1] == 0x01 {
+                        granted = true;
+                    }
+                    break;
+                }
+            }
+            if granted {
+                break;
+            }
+        }
+        if !granted {
+            log::debug!(
+                "Grant GET_FEATURE 0xA0 did not return 0x01 ack for 0x{rid:02X} within 320ms; attempting read anyway"
+            );
         }
 
-        let mut payload = vec![0u8; len];
-        payload[0] = rid;
-        let read = dev
-            .get_feature_report(&mut payload)
-            .map_err(|e| format!("GET_FEATURE 0x{rid:02X} failed: {e}"))?;
-        if read < 4 {
-            return Err(format!(
-                "Short read for 0x{rid:02X}: got {read}/{len} bytes"
-            ));
+        let mut try_lens = Vec::with_capacity(2);
+        if let Some(trimmed) = descriptor_trimmed_len(rid) {
+            if trimmed < len {
+                try_lens.push(trimmed);
+            }
         }
-        if payload[0] != rid {
-            return Err(format!(
-                "Unexpected report ID for 0x{rid:02X}: got 0x{:02X}",
-                payload[0]
-            ));
+        try_lens.push(len);
+
+        let mut last_err = format!("GET_FEATURE 0x{rid:02X} failed");
+        for try_len in try_lens {
+            let mut payload = vec![0u8; try_len];
+            payload[0] = rid;
+            match dev.get_feature_report(&mut payload) {
+                Ok(read) => {
+                    if read < 4 {
+                        last_err =
+                            format!("Short read for 0x{rid:02X}: got {read}/{try_len} bytes");
+                        continue;
+                    }
+                    if payload[0] != rid {
+                        last_err = format!(
+                            "Unexpected report ID for 0x{rid:02X}: got 0x{:02X}",
+                            payload[0]
+                        );
+                        continue;
+                    }
+                    // Zero-pad if descriptor returned trimmed transfer size (e.g. 52 vs 56, 13 vs 15, 7 vs 9)
+                    payload.truncate(read);
+                    payload.resize(len, 0);
+                    return Ok(payload);
+                }
+                Err(e) => {
+                    last_err = format!("GET_FEATURE 0x{rid:02X} ({try_len}B) failed: {e}");
+                }
+            }
         }
-        // Zero-pad if descriptor returned trimmed transfer size (e.g. 52 vs 56, 13 vs 15)
-        payload.resize(len, 0);
-        Ok(payload)
+
+        Err(last_err)
+    }
+
+    /// Reads only the hardware sub-reports that succeed and pass validation, leaving failed reads as `None`.
+    pub fn read_status_partial(&self) -> PartialMouseStatus {
+        let res = with_hid_cache(|cache| {
+            let (dev, conn_mode) = Self::open_feature_device_cached(cache)?;
+            let dpi = match Self::read_dpi_internal(&dev) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    log::warn!("Attack Shark read_dpi failed: {e}");
+                    None
+                }
+            };
+            let lighting = match Self::read_lighting_internal(&dev) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    log::warn!("Attack Shark read_lighting failed: {e}");
+                    None
+                }
+            };
+            let polling_rate_hz = match Self::read_polling_internal(&dev) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    log::warn!("Attack Shark read_polling failed: {e}");
+                    None
+                }
+            };
+            let (battery_percent, battery_state) = Self::poll_battery_internal(&dev);
+            Ok(PartialMouseStatus {
+                connected: true,
+                connection_mode: conn_mode,
+                polling_rate_hz,
+                battery_percent,
+                battery_state,
+                dpi,
+                lighting,
+            })
+        });
+
+        match res {
+            Ok(partial) => partial,
+            Err(e) => {
+                log::debug!("Attack Shark read_status_partial could not open device: {e}");
+                PartialMouseStatus {
+                    connected: false,
+                    connection_mode: "Disconnected".into(),
+                    polling_rate_hz: None,
+                    battery_percent: None,
+                    battery_state: None,
+                    dpi: None,
+                    lighting: None,
+                }
+            }
+        }
+    }
+
+    /// Merges a partial hardware read onto `fallback` without fabricating defaults for failed sub-reads.
+    /// Returns `(status, any_live_read_ok)`.
+    pub fn merge_status_with_fallback(
+        partial: &PartialMouseStatus,
+        fallback: &MouseStatus,
+    ) -> (MouseStatus, bool) {
+        if !partial.connected {
+            return (fallback.clone(), false);
+        }
+        let any_live_read_ok = partial.dpi.is_some()
+            || partial.lighting.is_some()
+            || partial.polling_rate_hz.is_some();
+        let status = MouseStatus {
+            connected: true,
+            model: "Attack Shark X11".into(),
+            connection_mode: partial.connection_mode.clone(),
+            polling_rate_hz: partial.polling_rate_hz.unwrap_or(fallback.polling_rate_hz),
+            battery_percent: partial.battery_percent.or(fallback.battery_percent),
+            battery_state: partial
+                .battery_state
+                .clone()
+                .or_else(|| fallback.battery_state.clone()),
+            dpi: partial.dpi.clone().unwrap_or_else(|| fallback.dpi.clone()),
+            lighting: partial
+                .lighting
+                .clone()
+                .unwrap_or_else(|| fallback.lighting.clone()),
+        };
+        (status, any_live_read_ok)
+    }
+
+    /// Reads live status, falling back per-field to `fallback` instead of fabricating defaults on failed reads.
+    /// Returns `(status, any_live_read_ok)`.
+    pub fn read_status_with_fallback(&self, fallback: &MouseStatus) -> (MouseStatus, bool) {
+        let partial = self.read_status_partial();
+        Self::merge_status_with_fallback(&partial, fallback)
     }
 
     pub fn read_status(&self) -> MouseStatus {
-        let res = with_hid_cache(|cache| {
-            let (dev, conn_mode) = Self::open_feature_device_cached(cache)?;
-            let dpi = Self::read_dpi_internal(&dev).unwrap_or_else(|e| {
-                log::warn!("Attack Shark read_dpi failed: {e}");
-                MouseDpiConfig::default()
-            });
-            let lighting = Self::read_lighting_internal(&dev).unwrap_or_else(|e| {
-                log::warn!("Attack Shark read_lighting failed: {e}");
-                MouseLightingConfig::default()
-            });
-            let polling_rate_hz = Self::read_polling_internal(&dev).unwrap_or_else(|e| {
-                log::warn!("Attack Shark read_polling failed: {e}");
-                1000
-            });
-            Ok((dev, conn_mode, dpi, lighting, polling_rate_hz))
-        });
-
-        let Ok((dev, conn_mode, dpi, lighting, polling_rate_hz)) = res else {
-            return MouseStatus::default();
-        };
-
-        let (battery_percent, battery_state) = Self::poll_battery_internal(&dev);
-
-        MouseStatus {
-            connected: true,
-            model: "Attack Shark X11".into(),
-            connection_mode: conn_mode,
-            polling_rate_hz,
-            battery_percent,
-            battery_state,
-            dpi,
-            lighting,
-        }
+        self.read_status_with_fallback(&MouseStatus::default()).0
     }
 
     fn read_dpi_internal(dev: &HidDevice) -> Result<MouseDpiConfig, String> {
         let raw = Self::read_feature_with_grant(dev, RID_DPI, DPI_LEN, 1)?;
-        let active_mask = raw[5];
-        let double_mask = raw[6];
-        let mut stages = Vec::with_capacity(MAX_DPI_STAGES);
-        for i in 0..MAX_DPI_STAGES {
-            let base = 25 + 3 * i;
-            if 16 + i >= raw.len() || base + 2 >= raw.len() {
-                break;
-            }
-            let x = raw[8 + i];
-            let y = raw[16 + i];
-            let is_double = ((double_mask >> i) & 1) != 0;
-            stages.push(MouseDpiStage {
-                stage: (i + 1) as u8,
-                dpi: bytes_to_dpi(x, y, is_double),
-                enabled: ((active_mask >> i) & 1) != 0,
-                color: RgbColor::new(raw[base], raw[base + 1], raw[base + 2]),
-            });
-        }
-        Ok(MouseDpiConfig {
-            profile: raw[2].clamp(1, 5),
-            lift_off_distance: (raw[3] >> 4).min(2),
-            angle_snap: (raw[3] & 0x0F) == 1,
-            motion_sync: (raw[4] >> 4) == 1,
-            ripple_control: (raw[4] & 0x0F) == 1,
-            current_stage: raw[24].min((MAX_DPI_STAGES - 1) as u8),
-            stages,
-        })
+        parse_dpi_response(&raw)
     }
 
     fn read_lighting_internal(dev: &HidDevice) -> Result<MouseLightingConfig, String> {
@@ -902,14 +1106,7 @@ impl AttackSharkController {
 
     fn read_polling_internal(dev: &HidDevice) -> Result<u16, String> {
         let raw = Self::read_feature_with_grant(dev, RID_POLL, POLL_LEN, 1)?;
-        let hz = match raw[3] {
-            0x08 => 125,
-            0x04 => 250,
-            0x02 => 500,
-            0x01 => 1000,
-            _ => 1000,
-        };
-        Ok(hz)
+        parse_polling_response(&raw)
     }
 
     fn poll_battery_internal(dev: &HidDevice) -> (Option<u8>, Option<String>) {
@@ -947,7 +1144,11 @@ impl AttackSharkController {
             }
             let mut out = Vec::new();
             for info in sorted_candidates(&cache.api) {
-                if info.interface_number() == 2 || info.usage_page() >= 0xFF00 {
+                if info.interface_number() == 2
+                    || info.usage_page() >= 0xFF00
+                    || info.usage_page() == 0x000A
+                    || info.usage_page() == 0x000B
+                {
                     if let Ok(dev) = info.open_device(&cache.api) {
                         out.push(dev);
                     }
@@ -970,6 +1171,26 @@ impl AttackSharkController {
             return Some((buf[4].min(100), state.into()));
         }
         None
+    }
+
+    /// Parses an interrupt-IN Report `0x03` DPI cycle event (`03 <dev_id> 10 <stage_1based> ...`)
+    /// into a 0-based stage index (`0..=7`).
+    pub fn parse_dpi_cycle_event(buf: &[u8]) -> Option<u8> {
+        if buf.len() >= 4 && buf[0] == RID_EVENT && buf[2] == 0x10 && (1..=8).contains(&buf[3]) {
+            Some(buf[3] - 1)
+        } else {
+            None
+        }
+    }
+
+    /// Parses an interrupt-IN Report `0x03` profile changed event (`03 <dev_id> 80 <profile> ...`)
+    /// into a 1-based profile number (`1..=5`).
+    pub fn parse_profile_changed_event(buf: &[u8]) -> Option<u8> {
+        if buf.len() >= 4 && buf[0] == RID_EVENT && buf[2] == 0x80 && (1..=5).contains(&buf[3]) {
+            Some(buf[3])
+        } else {
+            None
+        }
     }
 
     pub fn apply_dpi(&self, cfg: &MouseDpiConfig) -> Result<(), String> {
@@ -1225,7 +1446,7 @@ mod tests {
         expected[7] = 0x20; // constant marker
         expected[8..14].copy_from_slice(&[0x12, 0x25, 0x38, 0x4B, 0x75, 0x81]);
         expected[16..22].copy_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x01]);
-        expected[24] = 0x01; // current_stage
+        expected[24] = 0x02; // current_stage (0-based 1 => 1-based wire 2)
         expected[25..43].copy_from_slice(&[
             255, 0, 0, // stage 1 red
             0, 255, 0, // stage 2 green
@@ -1236,7 +1457,7 @@ mod tests {
         ]);
         expected[49] = 0x02; // confirmation flash
         expected[50] = 0x0B; // checksum BE high
-        expected[51] = 0x2B; // checksum BE low
+        expected[51] = 0x2C; // checksum BE low
         assert_eq!(report, expected);
     }
 
@@ -1276,7 +1497,7 @@ mod tests {
         assert_eq!(report[9], 0x98);
         assert_eq!(report[16], 0x01);
         assert_eq!(report[17], 0x01);
-        assert_eq!(report[24], 7);
+        assert_eq!(report[24], 8);
         assert_eq!(report[49], 0x02);
         let sum = checksum16(&report, 3, 50);
         assert_eq!(
@@ -1438,5 +1659,169 @@ mod tests {
         assert_eq!(bytes_to_dpi(0xEB, 0x01, true), 20100);
         // Same x_byte with y_byte == 0 must NOT trigger DPI_MAGIC (index 199 -> 10000 * 2 = 20000)
         assert_eq!(bytes_to_dpi(0xEB, 0x00, true), 20000);
+    }
+
+    #[test]
+    fn candidate_priority_prefers_interface2_usage_000b_then_vendor_then_iface2() {
+        let p_cmd = candidate_priority_key(2, 0x000B);
+        let p_vendor_i2 = candidate_priority_key(2, 0xFF00);
+        let p_vendor_i1 = candidate_priority_key(1, 0xFF01);
+        let p_event = candidate_priority_key(2, 0x000A);
+        let p_other = candidate_priority_key(0, 0x0001);
+        assert!(p_cmd < p_vendor_i2);
+        assert!(p_vendor_i2 < p_vendor_i1);
+        assert!(p_vendor_i1 < p_event);
+        assert!(p_event < p_other);
+    }
+
+    #[test]
+    fn dpi_report_current_stage_one_based_roundtrip_and_checksum() {
+        for stage_0based in 0u8..8 {
+            let cfg = MouseDpiConfig {
+                current_stage: stage_0based,
+                ..Default::default()
+            };
+            let raw = build_dpi_report(&cfg);
+            assert_eq!(
+                raw[24],
+                stage_0based + 1,
+                "wire byte 24 must be 1-based for stage {stage_0based}"
+            );
+
+            let parsed = parse_dpi_response(&raw).expect("valid DPI response");
+            assert_eq!(parsed.current_stage, stage_0based);
+            assert_eq!(parsed.stages.len(), MAX_DPI_STAGES);
+            assert_eq!(parsed.stages[0].dpi, 800);
+            assert_eq!(parsed.stages[1].dpi, 1600);
+        }
+
+        // Corrupt checksum must fail validation
+        let mut corrupt = build_dpi_report(&MouseDpiConfig::default());
+        corrupt[51] ^= 0xFF;
+        assert!(parse_dpi_response(&corrupt).is_err());
+
+        // Zeroed checksum field is tolerated when firmware omits checksum
+        let mut zero_sum = build_dpi_report(&MouseDpiConfig::default());
+        zero_sum[50] = 0;
+        zero_sum[51] = 0;
+        assert!(parse_dpi_response(&zero_sum).is_ok());
+    }
+
+    #[test]
+    fn parse_polling_response_strict_validation() {
+        for (hz, code) in [(125u16, 0x08u8), (250, 0x04), (500, 0x02), (1000, 0x01)] {
+            let valid = [RID_POLL, 0x09, 0x01, code, !code, 0, 0, 0, 0];
+            assert_eq!(parse_polling_response(&valid).unwrap(), hz);
+
+            let zero_complement = [RID_POLL, 0x09, 0x01, code, 0x00, 0, 0, 0, 0];
+            assert_eq!(parse_polling_response(&zero_complement).unwrap(), hz);
+        }
+
+        // Invalid rate byte
+        assert!(parse_polling_response(&[RID_POLL, 0x09, 0x01, 0x00, 0x00]).is_err());
+        assert!(parse_polling_response(&[RID_POLL, 0x09, 0x01, 0x03, !0x03]).is_err());
+        // Complement mismatch
+        assert!(parse_polling_response(&[RID_POLL, 0x09, 0x01, 0x01, 0x55]).is_err());
+        // Wrong report ID
+        assert!(parse_polling_response(&[0xA0, 0x09, 0x01, 0x01, !0x01]).is_err());
+    }
+
+    #[test]
+    fn parse_dpi_cycle_and_profile_changed_events() {
+        for stage_1based in 1u8..=8 {
+            let pkt = [RID_EVENT, 0x01, 0x10, stage_1based, 0x00];
+            assert_eq!(
+                AttackSharkController::parse_dpi_cycle_event(&pkt),
+                Some(stage_1based - 1)
+            );
+        }
+        assert_eq!(
+            AttackSharkController::parse_dpi_cycle_event(&[RID_EVENT, 0x01, 0x10, 0x00, 0x00]),
+            None
+        );
+        assert_eq!(
+            AttackSharkController::parse_dpi_cycle_event(&[RID_EVENT, 0x01, 0x10, 0x09, 0x00]),
+            None
+        );
+        assert_eq!(
+            AttackSharkController::parse_dpi_cycle_event(&[RID_EVENT, 0x01, 0x10]),
+            None
+        );
+
+        for profile in 1u8..=5 {
+            let pkt = [RID_EVENT, 0x01, 0x80, profile, 0x00];
+            assert_eq!(
+                AttackSharkController::parse_profile_changed_event(&pkt),
+                Some(profile)
+            );
+        }
+        assert_eq!(
+            AttackSharkController::parse_profile_changed_event(&[RID_EVENT, 0x01, 0x80, 0x00]),
+            None
+        );
+        assert_eq!(
+            AttackSharkController::parse_profile_changed_event(&[RID_EVENT, 0x01, 0x80, 0x06]),
+            None
+        );
+        assert_eq!(
+            AttackSharkController::parse_profile_changed_event(&[0x04, 0x01, 0x80, 0x01]),
+            None
+        );
+    }
+
+    #[test]
+    fn merge_status_with_fallback_preserves_saved_values_on_failed_reads() {
+        let fallback = MouseStatus {
+            connected: false,
+            model: "Attack Shark X11".into(),
+            connection_mode: "Disconnected".into(),
+            polling_rate_hz: 500,
+            battery_percent: Some(64),
+            battery_state: Some("discharging".into()),
+            dpi: MouseDpiConfig {
+                current_stage: 0,
+                ..Default::default()
+            },
+            lighting: MouseLightingConfig::default(),
+        };
+
+        // All sub-reads fail => preserves fallback 500 Hz & stage 0, reports any_live_read_ok = false
+        let partial_fail = PartialMouseStatus {
+            connected: true,
+            connection_mode: "2.4GHz Wireless".into(),
+            polling_rate_hz: None,
+            battery_percent: None,
+            battery_state: None,
+            dpi: None,
+            lighting: None,
+        };
+        let (merged_fail, any_ok_fail) =
+            AttackSharkController::merge_status_with_fallback(&partial_fail, &fallback);
+        assert!(!any_ok_fail);
+        assert!(merged_fail.connected);
+        assert_eq!(merged_fail.polling_rate_hz, 500);
+        assert_eq!(merged_fail.dpi.current_stage, 0);
+        assert_eq!(merged_fail.battery_percent, Some(64));
+
+        // Partial live read (DPI succeeds, polling fails) => updates DPI, keeps fallback 500 Hz, any_ok = true
+        let live_dpi = MouseDpiConfig {
+            current_stage: 3,
+            ..Default::default()
+        };
+        let partial_dpi_only = PartialMouseStatus {
+            connected: true,
+            connection_mode: "2.4GHz Wireless".into(),
+            polling_rate_hz: None,
+            battery_percent: Some(80),
+            battery_state: Some("charging".into()),
+            dpi: Some(live_dpi),
+            lighting: None,
+        };
+        let (merged_partial, any_ok_partial) =
+            AttackSharkController::merge_status_with_fallback(&partial_dpi_only, &fallback);
+        assert!(any_ok_partial);
+        assert_eq!(merged_partial.dpi.current_stage, 3);
+        assert_eq!(merged_partial.polling_rate_hz, 500);
+        assert_eq!(merged_partial.battery_percent, Some(80));
     }
 }

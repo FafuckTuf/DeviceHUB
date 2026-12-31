@@ -1596,22 +1596,35 @@ pub async fn get_mouse_status(
     let do_refresh = refresh.unwrap_or(false);
 
     if do_refresh {
+        let fallback_batt = cached_batt.clone();
+        let fallback_saved = saved.clone();
         let live_opt = tauri::async_runtime::spawn_blocking(move || {
             let ctrl = AttackSharkController::new();
             if !ctrl.is_connected() {
                 return None;
             }
-            let st = ctrl.read_status();
-            if st.connected {
-                Some(st)
-            } else {
-                None
+            let fallback = MouseStatus {
+                connected: true,
+                model: ctrl.device_name(),
+                connection_mode: "2.4GHz / USB".to_string(),
+                polling_rate_hz: fallback_saved.polling_rate_hz,
+                battery_percent: fallback_batt.percent,
+                battery_state: fallback_batt.state,
+                dpi: fallback_saved.dpi,
+                lighting: fallback_saved.lighting,
+            };
+            let partial = ctrl.read_status_partial();
+            if !partial.connected {
+                return None;
             }
+            let (live, any_live_read_ok) =
+                AttackSharkController::merge_status_with_fallback(&partial, &fallback);
+            Some((partial, live, any_live_read_ok))
         })
         .await
         .map_err(|e| e.to_string())?;
 
-        if let Some(mut live) = live_opt {
+        if let Some((partial, mut live, any_live_read_ok)) = live_opt {
             if live.battery_percent.is_none() {
                 live.battery_percent = cached_batt.percent;
                 live.battery_state = cached_batt.state;
@@ -1621,17 +1634,25 @@ pub async fn get_mouse_status(
                 bg.mouse.percent = live.battery_percent;
                 bg.mouse.state = live.battery_state.clone();
             }
-            let cfg_snapshot = {
-                let mut cfg = lock_unpoisoned(&state.config);
-                cfg.mouse.polling_rate_hz = live.polling_rate_hz;
-                cfg.mouse.dpi = live.dpi.clone();
-                cfg.mouse.lighting = live.lighting.clone();
-                cfg.clone()
-            };
-            state.schedule_save(cfg_snapshot);
+            if any_live_read_ok {
+                let cfg_snapshot = {
+                    let mut cfg = lock_unpoisoned(&state.config);
+                    if let Some(hz) = partial.polling_rate_hz {
+                        cfg.mouse.polling_rate_hz = hz;
+                    }
+                    if let Some(dpi) = partial.dpi {
+                        cfg.mouse.dpi = dpi;
+                    }
+                    if let Some(lighting) = partial.lighting {
+                        cfg.mouse.lighting = lighting;
+                    }
+                    cfg.clone()
+                };
+                state.schedule_save(cfg_snapshot);
+            }
             return Ok(MouseStatusResponse {
                 status: live,
-                from_cache: false,
+                from_cache: !any_live_read_ok,
             });
         }
 

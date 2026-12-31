@@ -1222,6 +1222,25 @@ input[type="range"] {
   min-width: 0;
 }
 
+.dpi-card.is-active {
+  border-color: var(--accent, var(--fusion));
+  background: color-mix(in srgb, var(--accent, var(--fusion)) 9%, var(--surface-in));
+}
+
+.dpi-card-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dpi-card.is-active .dpi-card-active {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .dpi-card-head {
   display: flex;
   justify-content: space-between;

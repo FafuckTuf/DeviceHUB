@@ -221,6 +221,8 @@
   "dpi_stage_label": "Stage {stage}",
   "dpi_stage_color_aria": "Колір рівня DPI {stage}",
   "dpi_stage_value_aria": "Значення DPI рівня {stage}",
+  "dpi_stage_active": "Активний",
+  "dpi_stage_active_aria": "Обрати рівень DPI {stage} активним",
   "mouse_buttons_title": "ПЕРЕНАЗНАЧЕННЯ КНОПОК МИШКИ",
   "save_buttons": "ЗАПИСАТИ КНОПКИ",
   "btn_action_left_click": "Лівий клік",

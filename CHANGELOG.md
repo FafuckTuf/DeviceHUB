@@ -5,6 +5,15 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2027-01-01
+
+### Fixed
+- **Real-Time DPI & Accurate Polling Rate Readback (Attack Shark X11 & Bloody)**:
+  - Fixed Attack Shark X11 `raw[24]` active DPI stage offset (`1..=8` wire 1-based ↔ `0..=7` internal 0-based) and strict DPI checksum + polling-rate inverse-byte validation so failed HID reads never fabricate `1000 Hz` or default DPI stages.
+  - Fixed Windows `HidD_GetFeature` descriptor buffer lengths (`52/13/7` before `56/15/9`), `0xA0` read-grant acknowledgment polling (`grant_resp[1] == 0x01`), and prioritized the `interface 2 / usage_page 0x000B` command collection.
+  - Added live Interrupt-IN Report `0x03` listeners for hardware DPI button press (`0x10`, emitting `mouse-dpi-changed` immediately) and profile switches (`0x80`, emitting `mouse-status-changed`).
+  - Fixed Overview mouse DPI readout to read `stages[current_stage]` (instead of always showing stage 0), added live hardware refresh on startup/reconnect, added throttled Bloody status polling when visible, and stopped highlighting `1000 Hz` as live when Bloody polling readback is unavailable.
+
 ## [2.1.0] - 2027-01-01
 
 ### Added

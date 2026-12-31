@@ -221,6 +221,8 @@
   "dpi_stage_label": "Stage {stage}",
   "dpi_stage_color_aria": "DPI stage {stage} color",
   "dpi_stage_value_aria": "DPI stage {stage} value",
+  "dpi_stage_active": "Active stage",
+  "dpi_stage_active_aria": "Set DPI stage {stage} as active",
   "mouse_buttons_title": "MOUSE BUTTON REMAPPING",
   "save_buttons": "SAVE BUTTONS",
   "btn_action_left_click": "Left Click",

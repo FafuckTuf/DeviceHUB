@@ -1343,9 +1343,10 @@ pub fn run() {
                         last_mouse_info = Some(initial_connected.mouse);
                     }
 
+                    let timeout_ms = if devices.len() <= 1 { 250 } else { 40 };
                     'poll: loop {
                         for dev in &devices {
-                            match dev.read_timeout(&mut buf, 500) {
+                            match dev.read_timeout(&mut buf, timeout_ms) {
                                 Ok(0) => continue,
                                 Ok(n) => {
                                     if let Some((pct, state_str)) =
@@ -1392,6 +1393,97 @@ pub fn run() {
                                             }
                                             last_mouse_info = Some(next);
                                         }
+                                    }
+
+                                    if let Some(stage_0based) =
+                                        AttackSharkController::parse_dpi_cycle_event(&buf[..n])
+                                    {
+                                        let st = app_mouse.state::<AppState>();
+                                        let (clamped_stage, dpi_val, cfg_snapshot) = {
+                                            let mut cfg = lock_unpoisoned(&st.config);
+                                            let max_idx = cfg.mouse.dpi.stages.len().saturating_sub(1);
+                                            let clamped = (stage_0based as usize).min(max_idx) as u8;
+                                            cfg.mouse.dpi.current_stage = clamped;
+                                            let dpi = cfg
+                                                .mouse
+                                                .dpi
+                                                .stages
+                                                .get(clamped as usize)
+                                                .map(|s| s.dpi);
+                                            (clamped, dpi, cfg.clone())
+                                        };
+                                        st.schedule_save(cfg_snapshot);
+                                        let payload = serde_json::json!({
+                                            "current_stage": clamped_stage,
+                                            "dpi": dpi_val,
+                                        });
+                                        if let Err(e) = app_mouse.emit("mouse-dpi-changed", &payload) {
+                                            log::debug!(
+                                                "Failed to emit mouse-dpi-changed: {e}"
+                                            );
+                                        }
+                                    }
+
+                                    if let Some(profile) =
+                                        AttackSharkController::parse_profile_changed_event(&buf[..n])
+                                    {
+                                        let app_refresh = app_mouse.clone();
+                                        tauri::async_runtime::spawn_blocking(move || {
+                                            let st = app_refresh.state::<AppState>();
+                                            let cached_batt =
+                                                lock_unpoisoned(&st.battery_summary).mouse.clone();
+                                            let saved = lock_unpoisoned(&st.config).mouse.clone();
+                                            let ctrl = AttackSharkController::new();
+                                            let fallback = crate::backends::attack_shark::MouseStatus {
+                                                connected: true,
+                                                model: ctrl.device_name(),
+                                                connection_mode: "2.4GHz / USB".into(),
+                                                polling_rate_hz: saved.polling_rate_hz,
+                                                battery_percent: cached_batt.percent,
+                                                battery_state: cached_batt.state.clone(),
+                                                dpi: saved.dpi,
+                                                lighting: saved.lighting,
+                                            };
+                                            let partial = ctrl.read_status_partial();
+                                            let (mut live, any_live_read_ok) =
+                                                AttackSharkController::merge_status_with_fallback(
+                                                    &partial,
+                                                    &fallback,
+                                                );
+                                            live.dpi.profile = profile;
+                                            if live.battery_percent.is_none() {
+                                                live.battery_percent = cached_batt.percent;
+                                                live.battery_state = cached_batt.state;
+                                            }
+                                            if any_live_read_ok {
+                                                let cfg_snapshot = {
+                                                    let mut cfg = lock_unpoisoned(&st.config);
+                                                    if let Some(hz) = partial.polling_rate_hz {
+                                                        cfg.mouse.polling_rate_hz = hz;
+                                                    }
+                                                    if let Some(dpi) = partial.dpi {
+                                                        cfg.mouse.dpi = dpi;
+                                                    }
+                                                    if let Some(lighting) = partial.lighting {
+                                                        cfg.mouse.lighting = lighting;
+                                                    }
+                                                    cfg.mouse.dpi.profile = profile;
+                                                    cfg.clone()
+                                                };
+                                                st.schedule_save(cfg_snapshot);
+                                            }
+                                            let resp = crate::commands::MouseStatusResponse {
+                                                status: live,
+                                                from_cache: !any_live_read_ok,
+                                            };
+                                            if let Err(e) =
+                                                app_refresh.emit("mouse-status-changed", &resp)
+                                            {
+                                                log::debug!(
+                                                    "Failed to emit mouse-status-changed: {e}"
+                                                );
+                                            }
+                                        });
                                     }
                                 }
                                 Err(e) => {
