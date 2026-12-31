@@ -20,6 +20,14 @@ const CONTROL_CENTER_ENABLED =
 const reqCoord = createRequestCoordinator();
 const routeCoord = createRouteCoordinator("overview");
 
+async function safeInvoke(cmd, args = undefined, fallback = null) {
+  try {
+    return await invoke(cmd, args);
+  } catch (_) {
+    return fallback;
+  }
+}
+
 function syncShellMode() {
   const isCc = Boolean(CONTROL_CENTER_ENABLED);
   document.body.dataset.shell = isCc ? "control-center" : "legacy";
@@ -283,7 +291,8 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     if (state.mouseButtons.length) renderMouseButtons(state.mouseButtons, { preserveDirty: true });
     if (state.mouseBattery) renderMouseBattery(state.mouseBattery);
     if (state.headsetBattery) renderHeadsetBattery(state.headsetBattery);
-    if (state.bloodyStatus) renderBloodyUI(state.bloodyStatus);
+    if (state.bloodyStatus) renderBloodyUI(state.bloodyStatus, { preserveDirty: true });
+    renderNativeMouseUI();
     if (state.motospeedStatus) renderMotospeedUI(state.motospeedStatus);
     updateMotospeedLabels();
     if (state.peripheralsLoaded) renderConnectedPeripherals(state.peripherals);
@@ -370,6 +379,7 @@ function applyPlatformUI() {
   const canWinPointer = caps.pointerSettings.kind === "writable";
   toggleHidden("btnOpenWinPointerFromMouse", !canWinPointer);
   toggleHidden("btnOpenWinPointerFromBloody", !canWinPointer);
+  toggleHidden("btnOpenWinPointerFromNativeMouse", !canWinPointer);
   if (CONTROL_CENTER_ENABLED) {
     toggleHidden("cardWinMouse", !canWinPointer);
   }
@@ -448,6 +458,17 @@ const state = {
   mouseBattery: null,
   headsetBattery: null,
   bloodyStatus: null,
+  bloodyDraft: {
+    stages: [800, 1200, 1600, 2400, 3200],
+    activeStage: 0,
+    pollingHz: 1000,
+    dpiDirty: false,
+    pollingDirty: false,
+    initialized: false,
+  },
+  configurableMice: [],
+  selectedNativeMouseId: null,
+  nativeMouseDraft: null,
   audioDevices: [],
   peripherals: [],
   peripheralsLoaded: false,
@@ -1142,7 +1163,7 @@ function setActiveTab(target, options = {}) {
   const btn = document.querySelector(`.dev-tile[data-tab="${target}"]`);
   const panel = $(`tab-${target}`) || $(`panel-${target}`);
   if (!panel) return;
-  if (!btn && target !== "overview") return;
+  if (!btn && target !== "overview" && target !== "native-mouse") return;
 
   if (target !== "settings") {
     state.lastNonSettingsTab = target;
@@ -1206,7 +1227,9 @@ function setActiveTab(target, options = {}) {
                 ? "devices/mouse"
                 : target === "bloody"
                   ? "devices/bloody"
-                  : target === "audio"
+                  : target === "native-mouse"
+                    ? "devices/native-mouse"
+                    : target === "audio"
                     ? "audio/outputs"
                     : target === "settings"
                       ? "settings/general"
@@ -1243,6 +1266,8 @@ function setActiveTab(target, options = {}) {
       tasks.push(loadWindowsMouseSettings());
     }
     Promise.allSettled(tasks);
+  } else if (target === "native-mouse") {
+    loadConfigurableMice({ silent: true });
   } else if (target === "audio") {
     const audioTasks = [
       loadAudioDevices(),
@@ -2953,9 +2978,268 @@ $("btnMotoApply").addEventListener("click", async () => {
   }
 });
 
+// --- Shared Mouse DPI & Polling Helpers (Bloody & Multi-Vendor Native Mice) ---
+const DEFAULT_BLOODY_STAGES = [800, 1200, 1600, 2400, 3200];
+
+function quantizeDpiValue(raw, min, max, step) {
+  const safeMin = Math.max(50, Number(min) || 100);
+  const safeMax = Math.max(safeMin, Number(max) || 10000);
+  const safeStep = Math.max(1, Number(step) || 100);
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return safeMin;
+  const clamped = Math.max(safeMin, Math.min(safeMax, num));
+  const stepped = safeMin + Math.round((clamped - safeMin) / safeStep) * safeStep;
+  return Math.max(safeMin, Math.min(safeMax, stepped));
+}
+
+function updateRangeSliderFill(slider, value, min, max) {
+  if (!slider) return;
+  const lo = Number(min);
+  const hi = Number(max);
+  const v = Number(value);
+  const pct = hi > lo ? Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100)) : 0;
+  slider.style.setProperty("--slider-pct", `${pct}%`);
+}
+
+function setInlineNotice(el, message, kind = "hidden") {
+  if (!el) return;
+  if (!message || kind === "hidden") {
+    el.textContent = "";
+    el.classList.add("hidden");
+    el.classList.remove("is-ok", "cc-notice-warn");
+    return;
+  }
+  el.textContent = message;
+  el.classList.remove("hidden", "is-ok", "cc-notice-warn");
+  if (kind === "ok") el.classList.add("is-ok");
+  else if (kind === "warn") el.classList.add("cc-notice-warn");
+}
+
+function setRadioGroupActive(groupEl, val) {
+  if (!groupEl) return;
+  const target = String(val);
+  groupEl.querySelectorAll("button").forEach((b) => {
+    const active = b.dataset.val === target;
+    b.classList.toggle("active", active);
+    if (b.getAttribute("role") === "radio") {
+      b.setAttribute("aria-checked", active ? "true" : "false");
+    }
+  });
+}
+
+function wireRadioGroupKeyboard(groupEl, onSelect) {
+  if (!groupEl) return;
+  groupEl.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const btns = Array.from(groupEl.querySelectorAll("button:not(:disabled)"));
+    if (!btns.length) return;
+    const curIdx = btns.indexOf(document.activeElement);
+    const activeIdx = curIdx >= 0 ? curIdx : btns.findIndex((b) => b.classList.contains("active"));
+    let nextIdx = activeIdx >= 0 ? activeIdx : 0;
+    if (e.key === "ArrowRight") nextIdx = (nextIdx + 1) % btns.length;
+    else if (e.key === "ArrowLeft") nextIdx = (nextIdx - 1 + btns.length) % btns.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = btns.length - 1;
+    e.preventDefault();
+    const targetBtn = btns[nextIdx];
+    targetBtn.focus();
+    onSelect(Number(targetBtn.dataset.val));
+  });
+}
+
+function renderDpiStageTabs(containerEl, stages, activeIdx, onSelectStage) {
+  if (!containerEl) return;
+  const frag = document.createDocumentFragment();
+  stages.forEach((dpi, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = idx === activeIdx ? "nm-stage-tab active num-readout" : "nm-stage-tab num-readout";
+    btn.dataset.stageIdx = String(idx);
+    btn.setAttribute("aria-pressed", idx === activeIdx ? "true" : "false");
+    btn.setAttribute("aria-label", t("mouse_stage_active_aria", { stage: idx + 1 }));
+    btn.textContent = `${t("nm_stage_btn_label", { n: idx + 1 })} · ${dpi}`;
+    btn.addEventListener("click", () => onSelectStage(idx));
+    frag.appendChild(btn);
+  });
+  containerEl.replaceChildren(frag);
+}
+
+function renderDynamicPollingPills(groupEl, rates, selectedHz, onSelectRate) {
+  if (!groupEl) return;
+  const frag = document.createDocumentFragment();
+  rates.forEach((hz) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isActive = Number(hz) === Number(selectedHz);
+    btn.className = isActive ? "seg-btn num-readout active" : "seg-btn num-readout";
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", isActive ? "true" : "false");
+    btn.dataset.val = String(hz);
+    btn.textContent = `${hz} Hz`;
+    btn.addEventListener("click", () => onSelectRate(Number(hz)));
+    frag.appendChild(btn);
+  });
+  groupEl.replaceChildren(frag);
+}
+
+function resizeDpiStageList(existing, count, min, max, step) {
+  const safeCount = Math.max(1, count);
+  const next = existing.slice(0, safeCount);
+  while (next.length < safeCount) {
+    const idx = next.length;
+    const fallback = DEFAULT_BLOODY_STAGES[idx] ?? Math.min(max, (next[idx - 1] || 800) + 400);
+    next.push(quantizeDpiValue(fallback, min, max, step));
+  }
+  return next;
+}
+
+function bindDpiSliderAndInput({
+  sliderId,
+  inputId,
+  quantizeNoteId,
+  getBounds,
+  getActiveDpi,
+  onDpiChange,
+}) {
+  const slider = $(sliderId);
+  const input = $(inputId);
+  const noteEl = $(quantizeNoteId);
+
+  if (slider) {
+    slider.addEventListener("input", () => {
+      const { min, max, step } = getBounds();
+      const val = quantizeDpiValue(slider.value, min, max, step);
+      onDpiChange(val);
+      if (input) input.value = String(val);
+      updateRangeSliderFill(slider, val, min, max);
+      setInlineNotice(noteEl, "", "hidden");
+    });
+  }
+
+  if (input) {
+    input.addEventListener("input", () => {
+      const rawText = input.value.trim();
+      if (!rawText) return;
+      const raw = Number(rawText);
+      if (!Number.isFinite(raw)) return;
+      const { min, max, step } = getBounds();
+      if (raw >= min && raw <= max) {
+        const quantized = quantizeDpiValue(raw, min, max, step);
+        onDpiChange(quantized);
+        if (slider) {
+          slider.value = String(quantized);
+          updateRangeSliderFill(slider, quantized, min, max);
+        }
+        if (raw !== quantized) {
+          setInlineNotice(
+            noteEl,
+            t("mouse_dpi_quantize_preview", { requested: raw, applied: quantized, step }),
+            "warn"
+          );
+        } else {
+          setInlineNotice(noteEl, "", "hidden");
+        }
+      }
+    });
+
+    input.addEventListener("change", () => {
+      const { min, max, step } = getBounds();
+      const rawText = input.value.trim();
+      const raw = rawText === "" ? getActiveDpi() : Number(rawText);
+      const quantized = quantizeDpiValue(raw, min, max, step);
+      onDpiChange(quantized);
+      input.value = String(quantized);
+      if (slider) {
+        slider.value = String(quantized);
+        updateRangeSliderFill(slider, quantized, min, max);
+      }
+      if (Number.isFinite(raw) && raw !== quantized) {
+        setInlineNotice(
+          noteEl,
+          t("mouse_dpi_quantize_preview", { requested: raw, applied: quantized, step }),
+          "warn"
+        );
+      } else {
+        setInlineNotice(noteEl, "", "hidden");
+      }
+    });
+  }
+}
+
 // --- A4Tech Bloody Mouse ---
-function renderBloodyUI(st) {
+function getBloodyBounds() {
+  const st = state.bloodyStatus;
+  return {
+    min: Number(st?.dpi_min) || 100,
+    max: Number(st?.dpi_max) || 10000,
+    step: Number(st?.dpi_step) || 100,
+  };
+}
+
+function syncBloodyApplyButtonsState() {
+  const connected = Boolean(state.bloodyStatus?.connected);
+  const dpiBtn = $("btnApplyBloodyDpi");
+  const pollBtn = $("btnApplyBloodyPolling");
+  if (dpiBtn) dpiBtn.disabled = !connected || reqCoord.isPending("bloody-dpi");
+  if (pollBtn) pollBtn.disabled = !connected || reqCoord.isPending("bloody-polling");
+}
+
+function renderBloodyDpiControls() {
+  const { min, max, step } = getBloodyBounds();
+  const draft = state.bloodyDraft;
+  const activeIdx = Math.max(0, Math.min(draft.stages.length - 1, draft.activeStage || 0));
+  draft.activeStage = activeIdx;
+  const activeDpi = quantizeDpiValue(draft.stages[activeIdx] ?? 1600, min, max, step);
+  draft.stages[activeIdx] = activeDpi;
+
+  const rangeNote = $("bloodyDpiRangeNote");
+  if (rangeNote) rangeNote.textContent = t("bloody_dpi_range_note", { min, max, step });
+  if ($("bloodyDpiMinLbl")) $("bloodyDpiMinLbl").textContent = String(min);
+  if ($("bloodyDpiMidLbl")) $("bloodyDpiMidLbl").textContent = String(Math.round((min + max) / 2));
+  if ($("bloodyDpiMaxLbl")) $("bloodyDpiMaxLbl").textContent = String(max);
+
+  const countSel = $("bloodyStageCountSelect");
+  if (countSel) countSel.value = String(draft.stages.length);
+
+  renderDpiStageTabs($("bloodyStageTabs"), draft.stages, activeIdx, (nextIdx) => {
+    state.bloodyDraft.activeStage = nextIdx;
+    setInlineNotice($("bloodyDpiQuantizeNote"), "", "hidden");
+    renderBloodyDpiControls();
+  });
+
+  const slider = $("bloodyDpiSlider");
+  const input = $("bloodyDpiInput");
+  if (slider) {
+    slider.min = String(min);
+    slider.max = String(max);
+    slider.step = String(step);
+    slider.value = String(activeDpi);
+    updateRangeSliderFill(slider, activeDpi, min, max);
+  }
+  if (input) {
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(activeDpi);
+  }
+
+  const supportedRates =
+    Array.isArray(state.bloodyStatus?.supported_polling_rates) &&
+    state.bloodyStatus.supported_polling_rates.length
+      ? state.bloodyStatus.supported_polling_rates
+      : [125, 250, 500, 1000];
+  renderDynamicPollingPills($("bloodyPollingGroup"), supportedRates, draft.pollingHz, (hz) => {
+    state.bloodyDraft.pollingHz = hz;
+    state.bloodyDraft.pollingDirty = true;
+    setRadioGroupActive($("bloodyPollingGroup"), hz);
+  });
+  syncBloodyApplyButtonsState();
+}
+
+function renderBloodyUI(st, options = {}) {
+  if (!st) return;
   state.bloodyStatus = st;
+  const preserveDirty = Boolean(options.preserveDirty);
   $("dotBloody").classList.toggle("online", Boolean(st.connected));
   const model = st.model || "A4Tech Bloody";
   $("bloodyModelTitle").textContent = model;
@@ -2966,16 +3250,52 @@ function renderBloodyUI(st) {
     ? t("bloody_connected")
     : t("bloody_disconnected");
   $("badgeBloody").classList.toggle("online", Boolean(st.connected));
+
+  const srcBadge = $("badgeBloodySettingsSource");
+  if (srcBadge) {
+    const isLive = Boolean(st.settings_read_live);
+    srcBadge.textContent = isLive ? t("mouse_source_live") : t("mouse_source_estimated");
+    srcBadge.classList.toggle("is-live", isLive);
+  }
+
   if (st.brightness !== null && st.brightness !== undefined) {
     setActiveInGroup("bloodyBrightGroup", st.brightness);
     $("lblBloodyBright").textContent = `${[0, 33, 66, 100][st.brightness] ?? 100}%`;
   }
+
+  const { min, max, step } = getBloodyBounds();
+  const serverStages =
+    Array.isArray(st.dpi_stages) && st.dpi_stages.length
+      ? st.dpi_stages.slice(0, 5).map((v) => quantizeDpiValue(v, min, max, step))
+      : [...DEFAULT_BLOODY_STAGES];
+  const serverActive =
+    typeof st.active_stage === "number" &&
+    st.active_stage >= 0 &&
+    st.active_stage < serverStages.length
+      ? st.active_stage
+      : 0;
+  const serverPolling = typeof st.polling_rate_hz === "number" ? st.polling_rate_hz : 1000;
+
+  if (!preserveDirty || !state.bloodyDraft.dpiDirty || !state.bloodyDraft.initialized) {
+    state.bloodyDraft.stages = serverStages;
+    state.bloodyDraft.activeStage = serverActive;
+    state.bloodyDraft.dpiDirty = false;
+  }
+  if (!preserveDirty || !state.bloodyDraft.pollingDirty || !state.bloodyDraft.initialized) {
+    state.bloodyDraft.pollingHz = serverPolling;
+    state.bloodyDraft.pollingDirty = false;
+  }
+  state.bloodyDraft.initialized = true;
+  renderBloodyDpiControls();
 }
 
 async function loadBloodyStatus() {
   try {
     const st = await invoke("get_bloody_status");
     renderBloodyUI(st);
+    setInlineNotice($("bloodyDpiErrorNotice"), "", "hidden");
+    renderOverview();
+    renderUnifiedDevicesInventory();
   } catch (err) {
     showToast(t("toast_bloody_error", { err }));
   }
@@ -2992,12 +3312,603 @@ document.querySelectorAll("#bloodyBrightGroup button").forEach((btn) => {
     try {
       await invoke("set_bloody_brightness", { level });
       if (state.bloodyStatus) state.bloodyStatus.brightness = level;
+      renderOverview();
       showToast(t("toast_bloody_set", { pct }));
     } catch (err) {
       showToast(t("toast_bloody_error", { err }));
     }
   });
 });
+
+if ($("bloodyStageCountSelect")) {
+  $("bloodyStageCountSelect").addEventListener("change", () => {
+    const { min, max, step } = getBloodyBounds();
+    const count = Math.max(1, Math.min(5, Number($("bloodyStageCountSelect").value) || 1));
+    state.bloodyDraft.stages = resizeDpiStageList(state.bloodyDraft.stages, count, min, max, step);
+    state.bloodyDraft.activeStage = Math.min(state.bloodyDraft.activeStage, count - 1);
+    state.bloodyDraft.dpiDirty = true;
+    setInlineNotice($("bloodyDpiQuantizeNote"), "", "hidden");
+    renderBloodyDpiControls();
+  });
+}
+
+bindDpiSliderAndInput({
+  sliderId: "bloodyDpiSlider",
+  inputId: "bloodyDpiInput",
+  quantizeNoteId: "bloodyDpiQuantizeNote",
+  getBounds: getBloodyBounds,
+  getActiveDpi: () => state.bloodyDraft.stages[state.bloodyDraft.activeStage] ?? 1600,
+  onDpiChange: (val) => {
+    state.bloodyDraft.stages[state.bloodyDraft.activeStage] = val;
+    state.bloodyDraft.dpiDirty = true;
+    renderDpiStageTabs($("bloodyStageTabs"), state.bloodyDraft.stages, state.bloodyDraft.activeStage, (nextIdx) => {
+      state.bloodyDraft.activeStage = nextIdx;
+      setInlineNotice($("bloodyDpiQuantizeNote"), "", "hidden");
+      renderBloodyDpiControls();
+    });
+  },
+});
+
+wireRadioGroupKeyboard($("bloodyPollingGroup"), (hz) => {
+  state.bloodyDraft.pollingHz = hz;
+  state.bloodyDraft.pollingDirty = true;
+  setRadioGroupActive($("bloodyPollingGroup"), hz);
+});
+
+if ($("btnApplyBloodyDpi")) {
+  $("btnApplyBloodyDpi").addEventListener("click", async () => {
+    if (!state.bloodyStatus?.connected) return;
+    const guard = reqCoord.begin("bloody-dpi", "apply_bloody_dpi", "bloody");
+    if (!guard.allowed) return;
+    setInlineNotice($("bloodyDpiErrorNotice"), "", "hidden");
+    syncBloodyApplyButtonsState();
+    try {
+      const nextSt = await invoke("apply_bloody_dpi", {
+        stages: [...state.bloodyDraft.stages],
+        activeStage: state.bloodyDraft.activeStage,
+        pollingRateHz: state.bloodyDraft.pollingHz ?? state.bloodyStatus.polling_rate_hz ?? null,
+      });
+      if (!reqCoord.isCurrent("bloody-dpi", guard.opSeq, "bloody", guard.generation)) return;
+      reqCoord.complete(
+        "bloody-dpi",
+        guard.opSeq,
+        "bloody",
+        guard.generation,
+        RequestState.verified("apply_bloody_dpi", "bloody", guard.opSeq, nextSt)
+      );
+      state.bloodyDraft.dpiDirty = false;
+      state.bloodyDraft.pollingDirty = false;
+      setInlineNotice($("bloodyDpiQuantizeNote"), "", "hidden");
+      renderBloodyUI(nextSt);
+      renderOverview();
+      renderUnifiedDevicesInventory();
+      const appliedDpi =
+        nextSt?.current_dpi ?? state.bloodyDraft.stages[state.bloodyDraft.activeStage];
+      showToast(t("toast_bloody_dpi_applied", { dpi: appliedDpi }));
+    } catch (err) {
+      reqCoord.complete(
+        "bloody-dpi",
+        guard.opSeq,
+        "bloody",
+        guard.generation,
+        RequestState.failed("apply_bloody_dpi", "bloody", guard.opSeq, String(err))
+      );
+      setInlineNotice($("bloodyDpiErrorNotice"), t("toast_bloody_error", { err }), "error");
+    } finally {
+      syncBloodyApplyButtonsState();
+    }
+  });
+}
+
+if ($("btnApplyBloodyPolling")) {
+  $("btnApplyBloodyPolling").addEventListener("click", async () => {
+    if (!state.bloodyStatus?.connected) return;
+    const guard = reqCoord.begin("bloody-polling", "apply_bloody_polling", "bloody");
+    if (!guard.allowed) return;
+    setInlineNotice($("bloodyDpiErrorNotice"), "", "hidden");
+    syncBloodyApplyButtonsState();
+    try {
+      const hz = Number(state.bloodyDraft.pollingHz) || 1000;
+      const nextSt = await invoke("apply_bloody_polling", { hz });
+      if (!reqCoord.isCurrent("bloody-polling", guard.opSeq, "bloody", guard.generation)) return;
+      reqCoord.complete(
+        "bloody-polling",
+        guard.opSeq,
+        "bloody",
+        guard.generation,
+        RequestState.verified("apply_bloody_polling", "bloody", guard.opSeq, nextSt)
+      );
+      state.bloodyDraft.pollingDirty = false;
+      renderBloodyUI(nextSt, { preserveDirty: true });
+      renderOverview();
+      renderUnifiedDevicesInventory();
+      showToast(
+        t("toast_bloody_polling_applied", {
+          hz: nextSt?.polling_rate_hz ?? hz,
+        })
+      );
+    } catch (err) {
+      reqCoord.complete(
+        "bloody-polling",
+        guard.opSeq,
+        "bloody",
+        guard.generation,
+        RequestState.failed("apply_bloody_polling", "bloody", guard.opSeq, String(err))
+      );
+      setInlineNotice($("bloodyDpiErrorNotice"), t("toast_bloody_error", { err }), "error");
+    } finally {
+      syncBloodyApplyButtonsState();
+    }
+  });
+}
+
+// --- Universal Multi-Vendor Native Mice (#tab-native-mouse) ---
+function isAttackSharkDuplicate(dev) {
+  if (!state.presence?.mouse_connected || !dev) return false;
+  const hay = `${dev.driver_id || ""} ${dev.vid_pid || ""} ${dev.model_name || ""}`.toLowerCase();
+  return dev.driver_id === "attack_shark" || hay.includes("1d57:fa60") || hay.includes("attack shark");
+}
+
+function getNonBloodyConfigurableMice() {
+  return (Array.isArray(state.configurableMice) ? state.configurableMice : []).filter(
+    (d) => d && d.driver_id !== "bloody" && !isAttackSharkDuplicate(d)
+  );
+}
+
+function getSelectedNativeMouse() {
+  const list = getNonBloodyConfigurableMice();
+  if (!list.length) return null;
+  return list.find((d) => d.id === state.selectedNativeMouseId) || list[0];
+}
+
+function getNativeMouseBounds(dev = getSelectedNativeMouse()) {
+  return {
+    min: Number(dev?.dpi_min) || 100,
+    max: Number(dev?.dpi_max) || 26000,
+    step: Number(dev?.dpi_step) || 50,
+  };
+}
+
+function syncNativeMouseDraftFromDevice(dev, options = {}) {
+  if (!dev) {
+    state.nativeMouseDraft = null;
+    return;
+  }
+  const force = Boolean(options.force);
+  const existing = state.nativeMouseDraft;
+  if (!force && existing && existing.deviceId === dev.id && (existing.dpiDirty || existing.pollingDirty)) {
+    return;
+  }
+  const { min, max, step } = getNativeMouseBounds(dev);
+  const maxStages = Math.max(1, Number(dev.max_dpi_stages) || 1);
+  const hasStages = Boolean(dev.supports_dpi_stages) && maxStages > 1;
+  const rawStages =
+    hasStages && Array.isArray(dev.dpi_stages) && dev.dpi_stages.length
+      ? dev.dpi_stages.slice(0, maxStages)
+      : [dev.current_dpi ?? DEFAULT_BLOODY_STAGES[0]];
+  const stages = rawStages.map((v) => quantizeDpiValue(v, min, max, step));
+  const activeStage =
+    hasStages &&
+    typeof dev.active_stage === "number" &&
+    dev.active_stage >= 0 &&
+    dev.active_stage < stages.length
+      ? dev.active_stage
+      : 0;
+  const rates = Array.isArray(dev.supported_polling_rates) ? dev.supported_polling_rates : [];
+  const pollingHz =
+    typeof dev.polling_rate_hz === "number"
+      ? dev.polling_rate_hz
+      : rates.length
+        ? rates[0]
+        : 1000;
+  state.nativeMouseDraft = {
+    deviceId: dev.id,
+    stages,
+    activeStage,
+    pollingHz,
+    dpiDirty: false,
+    pollingDirty: false,
+  };
+}
+
+function applyConfigurableMiceList(list) {
+  if (!Array.isArray(list)) return;
+  const prevId = state.selectedNativeMouseId;
+  state.configurableMice = list;
+  const nonBloody = getNonBloodyConfigurableMice();
+  if (prevId && !nonBloody.some((d) => d.id === prevId)) {
+    reqCoord.bumpGeneration(`native-mouse:${prevId}`);
+    state.selectedNativeMouseId = nonBloody[0]?.id || null;
+  } else if (!prevId && nonBloody.length) {
+    state.selectedNativeMouseId = nonBloody[0].id;
+  } else if (!nonBloody.length) {
+    state.selectedNativeMouseId = null;
+  }
+  syncNativeMouseDraftFromDevice(getSelectedNativeMouse());
+}
+
+function syncNativeMouseApplyButtonsState(dev = getSelectedNativeMouse()) {
+  const dpiBtn = $("btnNmApplyDpi");
+  const pollBtn = $("btnNmApplyPolling");
+  const hasDev = Boolean(dev);
+  if (dpiBtn) dpiBtn.disabled = !hasDev || !dev.supports_dpi || reqCoord.isPending("native-mouse-dpi");
+  if (pollBtn) {
+    pollBtn.disabled =
+      !hasDev || !dev.supports_polling_rate || reqCoord.isPending("native-mouse-polling");
+  }
+}
+
+function renderNativeMouseDpiControls(dev) {
+  const draft = state.nativeMouseDraft;
+  if (!dev || !draft) return;
+  const { min, max, step } = getNativeMouseBounds(dev);
+  const maxStages = Math.max(1, Number(dev.max_dpi_stages) || 1);
+  const showStages = Boolean(dev.supports_dpi_stages) && maxStages > 1;
+
+  if ($("nmDpiRangeNote")) {
+    $("nmDpiRangeNote").textContent = t("bloody_dpi_range_note", { min, max, step });
+  }
+  if ($("nmDpiMinLbl")) $("nmDpiMinLbl").textContent = String(min);
+  if ($("nmDpiMidLbl")) $("nmDpiMidLbl").textContent = String(Math.round((min + max) / 2));
+  if ($("nmDpiMaxLbl")) $("nmDpiMaxLbl").textContent = String(max);
+
+  const stagesRow = $("nmStagesRow");
+  if (stagesRow) stagesRow.classList.toggle("hidden", !showStages);
+
+  if (showStages) {
+    const countSel = $("nmStageCountSelect");
+    if (countSel) {
+      const frag = document.createDocumentFragment();
+      for (let i = 1; i <= maxStages; i++) {
+        const opt = document.createElement("option");
+        opt.value = String(i);
+        opt.textContent = String(i);
+        frag.appendChild(opt);
+      }
+      countSel.replaceChildren(frag);
+      countSel.value = String(Math.min(maxStages, draft.stages.length));
+    }
+    draft.activeStage = Math.max(0, Math.min(draft.stages.length - 1, draft.activeStage || 0));
+    renderDpiStageTabs($("nmStageTabs"), draft.stages, draft.activeStage, (nextIdx) => {
+      state.nativeMouseDraft.activeStage = nextIdx;
+      setInlineNotice($("nmDpiQuantizeNote"), "", "hidden");
+      renderNativeMouseDpiControls(getSelectedNativeMouse());
+    });
+  } else {
+    draft.activeStage = 0;
+  }
+
+  const activeDpi = quantizeDpiValue(draft.stages[draft.activeStage] ?? dev.current_dpi ?? 1600, min, max, step);
+  draft.stages[draft.activeStage] = activeDpi;
+
+  const slider = $("nmDpiSlider");
+  const input = $("nmDpiInput");
+  if (slider) {
+    slider.min = String(min);
+    slider.max = String(max);
+    slider.step = String(step);
+    slider.value = String(activeDpi);
+    updateRangeSliderFill(slider, activeDpi, min, max);
+  }
+  if (input) {
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(activeDpi);
+  }
+}
+
+function renderNativeMouseUI() {
+  const nonBloody = getNonBloodyConfigurableMice();
+  const dev = getSelectedNativeMouse();
+  if (dev) {
+    state.selectedNativeMouseId = dev.id;
+    syncNativeMouseDraftFromDevice(dev);
+  }
+
+  const selectWrap = $("nmDeviceSelectWrap");
+  const selectEl = $("nmDeviceSelect");
+  if (selectWrap && selectEl) {
+    selectWrap.classList.toggle("hidden", nonBloody.length <= 1);
+    const frag = document.createDocumentFragment();
+    nonBloody.forEach((d) => {
+      const opt = document.createElement("option");
+      opt.value = d.id;
+      opt.textContent = d.brand ? `${d.brand} · ${d.model_name}` : d.model_name;
+      frag.appendChild(opt);
+    });
+    selectEl.replaceChildren(frag);
+    if (dev) selectEl.value = dev.id;
+  }
+
+  const emptyEl = $("nmEmptyState");
+  const dpiCard = $("nmDpiCard");
+  const pollCard = $("nmPollingCard");
+  const srcBadge = $("badgeNmSource");
+
+  if (!dev) {
+    if ($("nmModelTitle")) $("nmModelTitle").textContent = t("nm_page_title_default");
+    if ($("nmVidPidTag")) {
+      $("nmVidPidTag").textContent = "—";
+      $("nmVidPidTag").classList.add("hidden");
+    }
+    if ($("nmTransportBadge")) {
+      $("nmTransportBadge").textContent = t("nm_subtitle_empty");
+      $("nmTransportBadge").classList.remove("online");
+    }
+    if (srcBadge) srcBadge.classList.add("hidden");
+    if (emptyEl) emptyEl.classList.remove("hidden");
+    if (dpiCard) dpiCard.classList.add("hidden");
+    if (pollCard) pollCard.classList.add("hidden");
+    syncNativeMouseApplyButtonsState(null);
+    return;
+  }
+
+  if (emptyEl) emptyEl.classList.add("hidden");
+  if ($("nmModelTitle")) {
+    $("nmModelTitle").textContent =
+      dev.brand && !String(dev.model_name || "").toLowerCase().startsWith(dev.brand.toLowerCase())
+        ? `${dev.brand} ${dev.model_name}`
+        : dev.model_name || dev.brand || t("nm_page_title_default");
+  }
+  if ($("nmVidPidTag")) {
+    $("nmVidPidTag").textContent = dev.vid_pid || "—";
+    $("nmVidPidTag").classList.toggle("hidden", !dev.vid_pid);
+  }
+  if ($("nmTransportBadge")) {
+    const parts = [dev.brand, dev.transport].filter(Boolean);
+    $("nmTransportBadge").textContent = parts.join(" · ") || t("ov_stat_connected");
+    $("nmTransportBadge").classList.add("online");
+  }
+  if (srcBadge) {
+    const isLive = Boolean(dev.settings_read_live);
+    srcBadge.textContent = isLive ? t("mouse_source_live") : t("mouse_source_session");
+    srcBadge.classList.toggle("is-live", isLive);
+    srcBadge.classList.remove("hidden");
+  }
+
+  if (dpiCard) {
+    dpiCard.classList.toggle("hidden", !dev.supports_dpi);
+    if (dev.supports_dpi) {
+      renderNativeMouseDpiControls(dev);
+    }
+  }
+
+  const rates = Array.isArray(dev.supported_polling_rates) ? dev.supported_polling_rates : [];
+  const showPolling = Boolean(dev.supports_polling_rate) && rates.length > 0;
+  if (pollCard) {
+    pollCard.classList.toggle("hidden", !showPolling);
+    if (showPolling) {
+      renderDynamicPollingPills(
+        $("nmPollingGroup"),
+        rates,
+        state.nativeMouseDraft?.pollingHz ?? dev.polling_rate_hz ?? rates[0],
+        (hz) => {
+          if (state.nativeMouseDraft) {
+            state.nativeMouseDraft.pollingHz = hz;
+            state.nativeMouseDraft.pollingDirty = true;
+          }
+          setRadioGroupActive($("nmPollingGroup"), hz);
+        }
+      );
+    }
+  }
+
+  syncNativeMouseApplyButtonsState(dev);
+}
+
+async function loadConfigurableMice(options = {}) {
+  const list = await safeInvoke("list_configurable_mice", undefined, null);
+  if (!Array.isArray(list)) {
+    if (!options.silent) renderNativeMouseUI();
+    return null;
+  }
+  applyConfigurableMiceList(list);
+  renderNativeMouseUI();
+  renderOverview();
+  renderUnifiedDevicesInventory();
+  renderSectionHeader();
+  return list;
+}
+
+if ($("nmDeviceSelect")) {
+  $("nmDeviceSelect").addEventListener("change", () => {
+    state.selectedNativeMouseId = $("nmDeviceSelect").value || null;
+    syncNativeMouseDraftFromDevice(getSelectedNativeMouse(), { force: true });
+    setInlineNotice($("nmDpiQuantizeNote"), "", "hidden");
+    setInlineNotice($("nmStatusNotice"), "", "hidden");
+    renderNativeMouseUI();
+  });
+}
+
+if ($("btnNmRefresh")) {
+  $("btnNmRefresh").addEventListener("click", async () => {
+    setInlineNotice($("nmStatusNotice"), "", "hidden");
+    await loadConfigurableMice();
+  });
+}
+
+if ($("nmStageCountSelect")) {
+  $("nmStageCountSelect").addEventListener("change", () => {
+    const dev = getSelectedNativeMouse();
+    if (!dev || !state.nativeMouseDraft) return;
+    const { min, max, step } = getNativeMouseBounds(dev);
+    const maxStages = Math.max(1, Number(dev.max_dpi_stages) || 1);
+    const count = Math.max(1, Math.min(maxStages, Number($("nmStageCountSelect").value) || 1));
+    state.nativeMouseDraft.stages = resizeDpiStageList(
+      state.nativeMouseDraft.stages,
+      count,
+      min,
+      max,
+      step
+    );
+    state.nativeMouseDraft.activeStage = Math.min(state.nativeMouseDraft.activeStage, count - 1);
+    state.nativeMouseDraft.dpiDirty = true;
+    setInlineNotice($("nmDpiQuantizeNote"), "", "hidden");
+    renderNativeMouseDpiControls(dev);
+  });
+}
+
+bindDpiSliderAndInput({
+  sliderId: "nmDpiSlider",
+  inputId: "nmDpiInput",
+  quantizeNoteId: "nmDpiQuantizeNote",
+  getBounds: () => getNativeMouseBounds(getSelectedNativeMouse()),
+  getActiveDpi: () => state.nativeMouseDraft?.stages?.[state.nativeMouseDraft.activeStage] ?? 1600,
+  onDpiChange: (val) => {
+    const dev = getSelectedNativeMouse();
+    if (!dev || !state.nativeMouseDraft) return;
+    state.nativeMouseDraft.stages[state.nativeMouseDraft.activeStage] = val;
+    state.nativeMouseDraft.dpiDirty = true;
+    if (dev.supports_dpi_stages && Number(dev.max_dpi_stages) > 1) {
+      renderDpiStageTabs(
+        $("nmStageTabs"),
+        state.nativeMouseDraft.stages,
+        state.nativeMouseDraft.activeStage,
+        (nextIdx) => {
+          state.nativeMouseDraft.activeStage = nextIdx;
+          setInlineNotice($("nmDpiQuantizeNote"), "", "hidden");
+          renderNativeMouseDpiControls(getSelectedNativeMouse());
+        }
+      );
+    }
+  },
+});
+
+wireRadioGroupKeyboard($("nmPollingGroup"), (hz) => {
+  if (state.nativeMouseDraft) {
+    state.nativeMouseDraft.pollingHz = hz;
+    state.nativeMouseDraft.pollingDirty = true;
+  }
+  setRadioGroupActive($("nmPollingGroup"), hz);
+});
+
+async function applyNativeMouseDpiFromForm() {
+  const dev = getSelectedNativeMouse();
+  if (!dev || !dev.supports_dpi || !state.nativeMouseDraft) return false;
+  const targetKey = `native-mouse:${dev.id}`;
+  const guard = reqCoord.begin("native-mouse-dpi", "apply_native_mouse_dpi", targetKey);
+  if (!guard.allowed) return false;
+  setInlineNotice($("nmStatusNotice"), "", "hidden");
+  syncNativeMouseApplyButtonsState(dev);
+  try {
+    const hasStages = Boolean(dev.supports_dpi_stages) && Number(dev.max_dpi_stages) > 1;
+    const dpiVal = Number(state.nativeMouseDraft.stages[state.nativeMouseDraft.activeStage]) || 1600;
+    const updated = await invoke("apply_native_mouse_dpi", {
+      deviceId: dev.id,
+      dpi: dpiVal,
+      stages: hasStages ? [...state.nativeMouseDraft.stages] : null,
+      activeStage: hasStages ? state.nativeMouseDraft.activeStage : null,
+    });
+    if (!reqCoord.isCurrent("native-mouse-dpi", guard.opSeq, targetKey, guard.generation)) {
+      return false;
+    }
+    reqCoord.complete(
+      "native-mouse-dpi",
+      guard.opSeq,
+      targetKey,
+      guard.generation,
+      RequestState.verified("apply_native_mouse_dpi", targetKey, guard.opSeq, updated)
+    );
+    if (updated && updated.id) {
+      state.configurableMice = state.configurableMice.map((m) =>
+        m.id === updated.id ? updated : m
+      );
+      state.selectedNativeMouseId = updated.id;
+    }
+    if (state.nativeMouseDraft) state.nativeMouseDraft.dpiDirty = false;
+    syncNativeMouseDraftFromDevice(getSelectedNativeMouse(), { force: true });
+    setInlineNotice($("nmDpiQuantizeNote"), "", "hidden");
+    renderNativeMouseUI();
+    renderOverview();
+    renderUnifiedDevicesInventory();
+    const appliedDpi = updated?.current_dpi ?? dpiVal;
+    const msg = t("nm_dpi_applied_ok", {
+      name: updated?.model_name || dev.model_name,
+      dpi: appliedDpi,
+    });
+    setInlineNotice($("nmStatusNotice"), msg, "ok");
+    showToast(msg);
+    return true;
+  } catch (err) {
+    reqCoord.complete(
+      "native-mouse-dpi",
+      guard.opSeq,
+      targetKey,
+      guard.generation,
+      RequestState.failed("apply_native_mouse_dpi", targetKey, guard.opSeq, String(err))
+    );
+    setInlineNotice($("nmStatusNotice"), t("nm_apply_error", { op: "DPI", err }), "error");
+    return false;
+  } finally {
+    syncNativeMouseApplyButtonsState(getSelectedNativeMouse());
+  }
+}
+
+async function applyNativeMousePollingFromForm() {
+  const dev = getSelectedNativeMouse();
+  if (!dev || !dev.supports_polling_rate || !state.nativeMouseDraft) return false;
+  const targetKey = `native-mouse:${dev.id}`;
+  const guard = reqCoord.begin("native-mouse-polling", "apply_native_mouse_polling", targetKey);
+  if (!guard.allowed) return false;
+  setInlineNotice($("nmStatusNotice"), "", "hidden");
+  syncNativeMouseApplyButtonsState(dev);
+  try {
+    const hz = Number(state.nativeMouseDraft.pollingHz) || 1000;
+    const updated = await invoke("apply_native_mouse_polling", {
+      deviceId: dev.id,
+      hz,
+    });
+    if (!reqCoord.isCurrent("native-mouse-polling", guard.opSeq, targetKey, guard.generation)) {
+      return false;
+    }
+    reqCoord.complete(
+      "native-mouse-polling",
+      guard.opSeq,
+      targetKey,
+      guard.generation,
+      RequestState.verified("apply_native_mouse_polling", targetKey, guard.opSeq, updated)
+    );
+    if (updated && updated.id) {
+      state.configurableMice = state.configurableMice.map((m) =>
+        m.id === updated.id ? updated : m
+      );
+      state.selectedNativeMouseId = updated.id;
+    }
+    if (state.nativeMouseDraft) state.nativeMouseDraft.pollingDirty = false;
+    syncNativeMouseDraftFromDevice(getSelectedNativeMouse(), { force: true });
+    renderNativeMouseUI();
+    renderOverview();
+    renderUnifiedDevicesInventory();
+    const appliedHz = updated?.polling_rate_hz ?? hz;
+    const msg = t("nm_polling_applied_ok", {
+      name: updated?.model_name || dev.model_name,
+      hz: appliedHz,
+    });
+    setInlineNotice($("nmStatusNotice"), msg, "ok");
+    showToast(msg);
+    return true;
+  } catch (err) {
+    reqCoord.complete(
+      "native-mouse-polling",
+      guard.opSeq,
+      targetKey,
+      guard.generation,
+      RequestState.failed("apply_native_mouse_polling", targetKey, guard.opSeq, String(err))
+    );
+    setInlineNotice($("nmStatusNotice"), t("nm_apply_error", { op: t("nm_polling_cap"), err }), "error");
+    return false;
+  } finally {
+    syncNativeMouseApplyButtonsState(getSelectedNativeMouse());
+  }
+}
+
+if ($("btnNmApplyDpi")) {
+  $("btnNmApplyDpi").addEventListener("click", applyNativeMouseDpiFromForm);
+}
+if ($("btnNmApplyPolling")) {
+  $("btnNmApplyPolling").addEventListener("click", applyNativeMousePollingFromForm);
+}
 
 // --- Gamepad Tester, Circularity, Deadzone/Curve Tuning, Gyroscope & Emulator ---
 function getGamepadAccentColor() {
@@ -4225,7 +5136,19 @@ function renderConnectedPeripherals(items) {
         cfgBtn.className = "cc-btn cc-btn-outline cc-btn-sm";
         cfgBtn.textContent = t("cc_configure_btn");
         cfgBtn.setAttribute("aria-label", `${t("cc_configure_btn")} ${nameEl.textContent}`);
-        cfgBtn.addEventListener("click", () => navigateRoute(routeTarget));
+        cfgBtn.addEventListener("click", () => {
+          if (routeTarget === "devices/native-mouse" && dev.vid_pid) {
+            const vp = String(dev.vid_pid).toLowerCase();
+            const match = getNonBloodyConfigurableMice().find(
+              (m) => m.vid_pid && m.vid_pid.toLowerCase() === vp
+            );
+            if (match) {
+              state.selectedNativeMouseId = match.id;
+              syncNativeMouseDraftFromDevice(match, { force: true });
+            }
+          }
+          navigateRoute(routeTarget);
+        });
         footer.appendChild(cfgBtn);
       }
       if (dev.vid_pid || dev.manufacturer || dev.detail) {
@@ -4596,10 +5519,16 @@ async function loadDevicesTab() {
   if (refreshBtn) refreshBtn.disabled = true;
 
   try {
-    const [peripheralsRes, nativeRgbRes] = await Promise.allSettled([
+    const [peripheralsRes, nativeRgbRes, miceRes] = await Promise.allSettled([
       invoke("scan_connected_peripherals"),
       invoke("scan_native_rgb_devices"),
+      safeInvoke("list_configurable_mice", undefined, null),
     ]);
+
+    if (miceRes.status === "fulfilled" && Array.isArray(miceRes.value)) {
+      applyConfigurableMiceList(miceRes.value);
+      renderNativeMouseUI();
+    }
 
     if (peripheralsRes.status === "fulfilled") {
       state.overviewErrors.peripherals = null;
@@ -5569,6 +6498,9 @@ function syncPresenceUI(presence) {
   }
   if (Boolean(prev.bloody_connected) !== Boolean(presence.bloody_connected)) {
     reqCoord.bumpGeneration("bloody");
+    if (presence.bloody_connected) {
+      loadBloodyStatus().catch(() => {});
+    }
   }
 
   state.presence = {
@@ -7536,7 +8468,14 @@ async function pollPresence() {
   if (presenceInFlight || !isAppVisible()) return;
   presenceInFlight = true;
   try {
-    const fresh = await invoke("get_presence");
+    const [fresh, mice] = await Promise.all([
+      invoke("get_presence"),
+      safeInvoke("list_configurable_mice", undefined, null),
+    ]);
+    if (Array.isArray(mice)) {
+      applyConfigurableMiceList(mice);
+      renderNativeMouseUI();
+    }
     syncPresenceUI(fresh);
   } catch (_) {
     // Ignore transient polling failures
@@ -7610,6 +8549,13 @@ const SECTION_SUBNAV_MAP = Object.freeze({
     { route: "devices", labelKey: "cc_sub_all_devices", visible: () => true },
     { route: "devices/mouse", labelKey: "mouse_tile_default", visible: () => Boolean(state.presence?.mouse_connected) },
     { route: "devices/bloody", labelKey: "bloody_tile_default", visible: () => Boolean(state.presence?.bloody_connected) },
+    {
+      route: "devices/native-mouse",
+      labelKey: "cc_sub_native_mouse",
+      visible: () =>
+        getNonBloodyConfigurableMice().length > 0 ||
+        routeCoord.getSnapshot().route === "devices/native-mouse",
+    },
     { route: "devices/pointer", labelKey: "cc_sub_pointer", visible: () => state.capabilities?.pointerSettings?.kind === "writable" },
     { route: "devices/monitors", labelKey: "hub_sub_monitors", visible: () => state.capabilities?.monitorsDdc?.kind === "writable" },
     { route: "devices/gamepad", labelKey: "gp_tile_default", visible: () => isGamepadConnected() },
@@ -7823,7 +8769,15 @@ function describeRgbColorName(rgb) {
 
 function resolvePeripheralRoute(dev) {
   if (!dev) return null;
-  if (dev.support === "native_mouse") return "devices/mouse";
+  if (dev.support === "native_mouse") {
+    const vp = String(dev.vid_pid || "").toLowerCase();
+    if (vp.startsWith("09da")) return "devices/bloody";
+    const match = getNonBloodyConfigurableMice().find(
+      (m) => m.vid_pid && m.vid_pid.toLowerCase() === vp
+    );
+    if (match) return "devices/native-mouse";
+    return "devices/mouse";
+  }
   if (dev.support === "native_rgb") {
     const lower = `${dev.name || ""} ${dev.detail || ""}`.toLowerCase();
     if (lower.includes("motospeed") || lower.includes("evision")) return "rgb/motospeed";
@@ -7837,8 +8791,14 @@ function resolvePeripheralRoute(dev) {
   }
   if (dev.category === "controller") return isGamepadConnected() ? "devices/gamepad" : null;
   if (dev.category === "headset") return "audio/headset";
-  if (dev.category === "mouse" && state.capabilities?.pointerSettings?.kind === "writable") {
-    return "devices/pointer";
+  if (dev.category === "mouse") {
+    const vp = String(dev.vid_pid || "").toLowerCase();
+    const match = getNonBloodyConfigurableMice().find(
+      (m) => m.vid_pid && m.vid_pid.toLowerCase() === vp
+    );
+    if (match) return "devices/native-mouse";
+    if (vp.startsWith("09da")) return "devices/bloody";
+    if (state.capabilities?.pointerSettings?.kind === "writable") return "devices/pointer";
   }
   return null;
 }
@@ -8198,6 +9158,17 @@ function navigateRoute(nextRoute, options = {}) {
   if (snap.route === "devices/mouse" && state.presence?.mouse_connected && !state.mouseLoadedOnce) {
     loadAttackSharkStatus(false);
   }
+  if (snap.route === "devices/native-mouse") {
+    if (snap.param) {
+      const match = getNonBloodyConfigurableMice().find((d) => d.id === snap.param);
+      if (match) {
+        state.selectedNativeMouseId = match.id;
+        syncNativeMouseDraftFromDevice(match, { force: true });
+      }
+    }
+    loadConfigurableMice({ silent: true });
+    renderNativeMouseUI();
+  }
   if (snap.baseRoute === "rgb/native" || snap.route === "rgb/native") {
     loadDevicesTab();
   }
@@ -8292,24 +9263,87 @@ function collectFamiliarDevices() {
   }
 
   if (state.presence?.bloody_connected) {
-    const bloodyPct = state.bloodyStatus?.brightness != null ? `${[0, 33, 66, 100][state.bloodyStatus.brightness] ?? 100}%` : t("ov_stat_connected");
+    const st = state.bloodyStatus;
+    const bloodyDpi =
+      typeof st?.current_dpi === "number"
+        ? st.current_dpi
+        : Array.isArray(st?.dpi_stages) && st.dpi_stages.length
+          ? st.dpi_stages[st.active_stage ?? 0]
+          : null;
+    const bloodyHz = typeof st?.polling_rate_hz === "number" ? st.polling_rate_hz : null;
+    const bloodyPct =
+      st?.brightness != null ? `${[0, 33, 66, 100][st.brightness] ?? 100}%` : null;
+    const bloodyMetrics = [];
+    if (typeof bloodyDpi === "number") {
+      bloodyMetrics.push({ icon: "dpi", text: t("ov_dpi_readout", { dpi: bloodyDpi }) });
+    }
+    if (typeof bloodyHz === "number") {
+      bloodyMetrics.push({ icon: null, text: `${bloodyHz} Hz` });
+    }
+    if (bloodyPct !== null) {
+      bloodyMetrics.push({ icon: "sun", text: bloodyPct });
+    }
+    if (!bloodyMetrics.length) {
+      bloodyMetrics.push({ icon: "dpi", text: t("ov_stat_connected") });
+    }
+    const bloodyStatusText = bloodyMetrics.map((m) => m.text).join(" · ");
     list.push({
       id: "mouse:bloody",
       kind: "mouse",
-      name: state.bloodyStatus?.model || "A4Tech Bloody",
-      caps: [t("ov_cap_lighting")],
-      connText: t("ov_stat_connected"),
+      name: st?.model || "A4Tech Bloody",
+      caps: [t("ov_cap_dpi"), t("ov_cap_lighting")],
+      connText: st?.settings_read_live ? t("mouse_source_live") : t("ov_stat_connected"),
       connLevel: "ok",
-      metrics: [{ icon: "sun", text: bloodyPct }],
-      statusText: bloodyPct,
-      compactMetric: bloodyPct,
+      metrics: bloodyMetrics,
+      statusText: bloodyStatusText,
+      compactMetric:
+        typeof bloodyDpi === "number"
+          ? t("ov_dpi_readout", { dpi: bloodyDpi })
+          : bloodyPct || t("ov_stat_connected"),
       route: "devices/bloody",
       controllable: true,
       driver: "Bloody USB HID",
       transport: "USB HID",
-      vidPid: state.bloodyStatus?.pid_hex || "09DA",
+      vidPid: st?.pid_hex || "09DA",
     });
   }
+
+  getNonBloodyConfigurableMice().forEach((dev) => {
+    const dpiText =
+      typeof dev.current_dpi === "number" ? t("ov_dpi_readout", { dpi: dev.current_dpi }) : null;
+    const pollingText =
+      typeof dev.polling_rate_hz === "number" ? `${dev.polling_rate_hz} Hz` : null;
+    const metrics = [];
+    if (dpiText) metrics.push({ icon: "dpi", text: dpiText });
+    if (pollingText) metrics.push({ icon: null, text: pollingText });
+    if (!metrics.length) {
+      metrics.push({ icon: "dpi", text: dev.transport || t("ov_stat_connected") });
+    }
+    const caps = [];
+    if (dev.supports_dpi) caps.push(t("ov_cap_dpi"));
+    if (dev.supports_polling_rate) caps.push(t("nm_polling_cap"));
+    if (!caps.length) caps.push(t("ov_cap_dpi"));
+    const statusText = [dpiText, pollingText].filter(Boolean).join(" · ") || t("ov_stat_connected");
+    list.push({
+      id: `native-mouse:${dev.id}`,
+      nativeMouseId: dev.id,
+      kind: "mouse",
+      name: dev.model_name || dev.brand || t("mouse_tile_default"),
+      dpiText,
+      pollingText,
+      caps,
+      connText: dev.settings_read_live ? t("mouse_source_live") : t("ov_stat_connected"),
+      connLevel: "ok",
+      metrics,
+      statusText,
+      compactMetric: dpiText || pollingText || t("ov_stat_connected"),
+      route: "devices/native-mouse",
+      controllable: true,
+      driver: dev.brand || dev.driver_id || t("devices_sup_native_mouse"),
+      transport: dev.transport || "USB HID",
+      vidPid: dev.vid_pid || "—",
+    });
+  });
 
   if (state.presence?.tuf_connected) {
     const pct = Reading.fromValue(state.kb?.brightness);
@@ -8478,6 +9512,7 @@ function collectFamiliarDevices() {
   if (
     !state.presence?.mouse_connected &&
     !state.presence?.bloody_connected &&
+    getNonBloodyConfigurableMice().length === 0 &&
     state.capabilities?.pointerSettings?.kind === "writable" &&
     state.winMouse?.detected_mouse_name
   ) {
@@ -8522,6 +9557,14 @@ function renderOverviewStatusRow() {
     } else if (state.presence?.bloody_connected) {
       mouseDot.className = "ov-status-dot is-ok";
       mouseTxt.textContent = state.bloodyStatus?.model || t("ov_stat_connected");
+      if (mouseBattIco) mouseBattIco.classList.add("hidden");
+    } else if (getNonBloodyConfigurableMice().length > 0) {
+      const nm = getNonBloodyConfigurableMice()[0];
+      mouseDot.className = "ov-status-dot is-ok";
+      mouseTxt.textContent =
+        typeof nm.current_dpi === "number"
+          ? `${t("ov_stat_connected")} · ${t("ov_dpi_readout", { dpi: nm.current_dpi })}`
+          : t("ov_stat_connected");
       if (mouseBattIco) mouseBattIco.classList.add("hidden");
     } else if (state.winMouse?.detected_mouse_name && state.capabilities?.pointerSettings?.kind === "writable") {
       mouseDot.className = "ov-status-dot is-ok";
@@ -8880,6 +9923,10 @@ function renderOverview() {
     cfgBtn.append(cfgLbl, chevSvg);
     cfgBtn.setAttribute("aria-label", `${t("cc_configure_btn")} ${item.name}`);
     cfgBtn.addEventListener("click", () => {
+      if (item.nativeMouseId) {
+        state.selectedNativeMouseId = item.nativeMouseId;
+        syncNativeMouseDraftFromDevice(getSelectedNativeMouse(), { force: true });
+      }
       navigateRoute(item.route, {
         fromOverviewCompact: snap.compactMode,
       });
@@ -8942,7 +9989,13 @@ function renderUnifiedDevicesInventory() {
     btn.className = "cc-btn cc-btn-outline cc-btn-sm";
     btn.textContent = item.controllable ? t("cc_configure_btn") : t("devices_details_btn");
     btn.setAttribute("aria-label", `${btn.textContent} ${item.name}`);
-    btn.addEventListener("click", () => navigateRoute(item.route));
+    btn.addEventListener("click", () => {
+      if (item.nativeMouseId) {
+        state.selectedNativeMouseId = item.nativeMouseId;
+        syncNativeMouseDraftFromDevice(getSelectedNativeMouse(), { force: true });
+      }
+      navigateRoute(item.route);
+    });
 
     top.append(info, btn);
     row.appendChild(top);
@@ -9303,10 +10356,18 @@ function wireControlCenterControls() {
     backBtn.addEventListener("click", performCcBackNavigation);
   }
 
-  [$("btnOpenWinPointerFromMouse"), $("btnOpenWinPointerFromBloody")].forEach((btn) => {
+  [$("btnOpenWinPointerFromMouse"), $("btnOpenWinPointerFromBloody"), $("btnOpenWinPointerFromNativeMouse")].forEach((btn) => {
     if (btn) {
       btn.addEventListener("click", () => {
         navigateRoute("devices/pointer");
+      });
+    }
+  });
+
+  [$("btnOpenSupportedMiceFromDevices"), $("btnOpenSupportedMiceFromPointer")].forEach((btn) => {
+    if (btn) {
+      btn.addEventListener("click", () => {
+        navigateRoute("devices/native-mouse");
       });
     }
   });
@@ -9400,11 +10461,18 @@ function wireControlCenterControls() {
     chip.addEventListener("click", () => {
       let target = chip.dataset.route || "devices";
       if (chip.id === "ovStatMouse" && !state.presence?.mouse_connected) {
-        target = state.presence?.bloody_connected
-          ? "devices/bloody"
-          : state.capabilities?.pointerSettings?.kind === "writable"
-            ? "devices/pointer"
-            : "devices";
+        if (state.presence?.bloody_connected) {
+          target = "devices/bloody";
+        } else if (getNonBloodyConfigurableMice().length > 0) {
+          const firstNm = getNonBloodyConfigurableMice()[0];
+          state.selectedNativeMouseId = firstNm.id;
+          syncNativeMouseDraftFromDevice(firstNm, { force: true });
+          target = "devices/native-mouse";
+        } else if (state.capabilities?.pointerSettings?.kind === "writable") {
+          target = "devices/pointer";
+        } else {
+          target = "devices";
+        }
       } else if (chip.id === "ovStatKeyboard" && !state.presence?.tuf_connected) {
         target = state.presence?.motospeed_connected ? "rgb/motospeed" : "rgb/tuf";
       }
@@ -9581,12 +10649,13 @@ async function init() {
   try {
     // Pre-fetch browser-guess translations in parallel with backend startup calls
     const guessLang = getBrowserPreferredLang();
-    const [overviewRes, , winMouseRes, peripheralsRes, nativeRgbRes] = await Promise.allSettled([
+    const [overviewRes, , winMouseRes, peripheralsRes, nativeRgbRes, miceRes] = await Promise.allSettled([
       invoke("get_overview"),
       loadTranslations(guessLang),
       invoke("get_windows_mouse_settings"),
       invoke("scan_connected_peripherals"),
       invoke("scan_native_rgb_devices"),
+      safeInvoke("list_configurable_mice", undefined, null),
     ]);
 
     if (overviewRes.status !== "fulfilled") {
@@ -9649,6 +10718,15 @@ async function init() {
       renderNativeRgbDevices(nativeRgbRes.value);
     } else {
       updateNativeRgbCountBadge(0);
+    }
+
+    if (miceRes.status === "fulfilled" && Array.isArray(miceRes.value)) {
+      applyConfigurableMiceList(miceRes.value);
+      renderNativeMouseUI();
+    }
+
+    if (overview.bloody_connected) {
+      loadBloodyStatus().catch(() => {});
     }
 
     renderSystemModel(state.systemModel);

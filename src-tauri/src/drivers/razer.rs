@@ -48,18 +48,18 @@ pub enum RazerMatrixType {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct RazerDeviceSpec {
-    pid: u16,
-    name: &'static str,
-    category: &'static str,
-    matrix_type: RazerMatrixType,
-    transaction_id: u8,
-    led_id: u8,
-    interface_number: i32,
-    usage_page: u16,
-    usage: u16,
-    max_brightness: u8,
-    supports_breathing: bool,
+pub(crate) struct RazerDeviceSpec {
+    pub(crate) pid: u16,
+    pub(crate) name: &'static str,
+    pub(crate) category: &'static str,
+    pub(crate) matrix_type: RazerMatrixType,
+    pub(crate) transaction_id: u8,
+    pub(crate) led_id: u8,
+    pub(crate) interface_number: i32,
+    pub(crate) usage_page: u16,
+    pub(crate) usage: u16,
+    pub(crate) max_brightness: u8,
+    pub(crate) supports_breathing: bool,
 }
 
 const fn mouse_std(
@@ -394,6 +394,12 @@ fn lookup_spec(pid: u16) -> Option<&'static RazerDeviceSpec> {
     DEVICES.iter().find(|d| d.pid == pid)
 }
 
+pub(crate) fn lookup_mouse_spec(pid: u16) -> Option<&'static RazerDeviceSpec> {
+    DEVICES
+        .iter()
+        .find(|d| d.pid == pid && d.category == "mouse")
+}
+
 pub fn is_supported_vid_pid(vid: u16, pid: u16) -> bool {
     vid == RAZER_VID && lookup_spec(pid).is_some()
 }
@@ -409,7 +415,12 @@ pub fn razer_calculate_crc(report: &[u8; RAZER_REPORT_LEN]) -> u8 {
     crc
 }
 
-fn create_report(tx_id: u8, cmd_class: u8, cmd_id: u8, data_size: u8) -> [u8; RAZER_REPORT_LEN] {
+pub(crate) fn create_report(
+    tx_id: u8,
+    cmd_class: u8,
+    cmd_id: u8,
+    data_size: u8,
+) -> [u8; RAZER_REPORT_LEN] {
     let mut buf = [0u8; RAZER_REPORT_LEN];
     buf[0] = 0x00; // report_id
     buf[1] = 0x00; // status = RAZER_STATUS_NEW
@@ -422,7 +433,7 @@ fn create_report(tx_id: u8, cmd_class: u8, cmd_id: u8, data_size: u8) -> [u8; RA
     buf
 }
 
-fn finalize_report(mut report: [u8; RAZER_REPORT_LEN]) -> [u8; RAZER_REPORT_LEN] {
+pub(crate) fn finalize_report(mut report: [u8; RAZER_REPORT_LEN]) -> [u8; RAZER_REPORT_LEN] {
     report[89] = razer_calculate_crc(&report);
     report[90] = 0x00; // reserved
     report
@@ -556,7 +567,7 @@ fn scale_brightness(percent: u8, max_brightness: u8) -> u8 {
     ((pct * max_b + 50) / 100) as u8
 }
 
-fn candidate_rank(info: &DeviceInfo, spec: &RazerDeviceSpec) -> u8 {
+pub(crate) fn candidate_rank(info: &DeviceInfo, spec: &RazerDeviceSpec) -> u8 {
     let iface_match = info.interface_number() == spec.interface_number;
     let page_usage_match = spec.usage_page == 0
         || (info.usage_page() == spec.usage_page && info.usage() == spec.usage);
@@ -585,7 +596,7 @@ pub struct RazerHidDriver;
 
 /// Derives a physical-device deduplication key so multiple HID interfaces on one
 /// physical device collapse while distinct physical devices of the same PID stay separate.
-fn physical_device_key(pid: u16, serial_number: Option<&str>, path: &str) -> String {
+pub(crate) fn physical_device_key(pid: u16, serial_number: Option<&str>, path: &str) -> String {
     if let Some(serial) = serial_number.map(str::trim).filter(|s| !s.is_empty()) {
         return format!("{pid:04X}:serial:{serial}");
     }

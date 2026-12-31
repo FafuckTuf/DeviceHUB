@@ -5,6 +5,24 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2027-01-01
+
+### Added
+- **Full A4Tech Bloody DPI & Polling Rate Control (`src-tauri/src/backends/bloody.rs`)**:
+  - Added verified Feature Report `0x07` sensitivity/DPI (`0x02` query & read-modify-write, `0x05` device status fallback, `0x0D` live DPI/stage/polling apply, `0x0A` save) and polling rate (`0x0E`) support for **Bloody A70, A80, A90, A60, V5, V7, V8, V8M, R3, R7, R8, R70, R90 Plus, R36 Ultra, RT5, AL9/AL90, J95S, P85, W70 Max** (`100–10 000 DPI` in `100 DPI` steps, up to 5 stages, `125 / 250 / 500 / 1000 Hz`).
+  - Upgraded the Bloody tab UI (`#tab-bloody`) with a 5-stage DPI editor, filled-track DPI slider + numeric input with quantization preview, polling rate selector, and live/estimated readout badge alongside backlight brightness (`0–3`).
+- **Universal Multi-Vendor Native Mouse Settings Engine (`src-tauri/src/drivers/mouse_settings.rs`)**:
+  - **Logitech G & MX (HID++ 2.0 `0x046D`)**: dynamic `IRoot (0x00)` discovery for `0x2201` Adjustable DPI and `0x8060` Adjustable Report Rate across direct USB/BT and Lightspeed/Unifying/Bolt receivers.
+  - **Razer (`0x1532`)**: 91-byte XOR-CRC HID DPI X/Y (`0x04/0x85`, `0x04/0x05`), DPI stages (`0x04/0x06`), legacy polling (`0x00/0x05`), and extended 8K polling (`0x00/0x40`) across 35+ verified Razer mice.
+  - **SteelSeries (`0x1038`)**: verified `rivalcfg` DPI & polling protocols for Rival 3, Aerox 3, Rival 110/106, Rival 310/Sensei 310, Sensei Ten, and Prime / Prime+.
+  - **ASUS ROG (`0x0B05`)**: verified `0x51 0x31` DPI/stage/polling + `0x50 0x03` save for ROG Gladius II/III, Keris, Harpe Ace, Chakram, and Strix Impact II.
+  - **CompX Report-8 Family (`0x3554`, `0x3710`, `0x379A`)**: verified `0x55`-checksummed flash read/write for **Hator Quasar 3 Ultra**, **Lamzu Atlantis**, **Pulsar**, and **VGN / VXE / Teevolution** mice.
+  - Added 5 async Tauri IPC commands (`apply_bloody_dpi`, `apply_bloody_polling`, `list_configurable_mice`, `apply_native_mouse_dpi`, `apply_native_mouse_polling`) and the dynamic `#tab-native-mouse` UI (`devices/native-mouse`) integrated into Overview and Devices.
+
+### Verified
+- **261 / 261** Rust unit tests passing (`259` lib including 12 new golden-byte HID protocol tests + `2` bin), **0** Clippy warnings (`-D warnings`), **14/14** automated `T01–T14` checks, and **1037 / 1037 / 1037** localized keys across `en` / `uk` / `ru`.
+- Protocol encoders are verified against upstream open-source references (`OpenMouse-Project/mouse-protocol`, `libratbag`, `OpenRazer`, `rivalcfg`) and covered by golden-byte unit tests; live physical testing on individual mouse models (including Bloody A70 and third-party vendor models) remains distinct from automated tests.
+
 ## [2.0.1] - 2027-01-01
 
 ### Changed & Polished

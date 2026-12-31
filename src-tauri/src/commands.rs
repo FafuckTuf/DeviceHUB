@@ -46,6 +46,7 @@ use crate::config::{
     sanitize_hotkey_bindings, AppConfig, ColorPreset, ConfigSaver, HotkeyBindings, KeyboardConfig,
     TufPowerFlags,
 };
+use crate::drivers::mouse_settings::{self, ConfigurableMouseDevice};
 use crate::drivers::{DriverRegistry, NativeRgbDevice, NativeRgbRequest};
 use crate::game_profiles::{
     list_running_apps as gp_list_running_apps, sanitize_game_profile_rule, ActiveGameProfileEvent,
@@ -1843,6 +1844,62 @@ pub async fn set_bloody_brightness(level: u8) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || BloodyController::new().set_brightness(level))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn apply_bloody_dpi(
+    stages: Vec<u16>,
+    active_stage: u8,
+    polling_rate_hz: Option<u16>,
+) -> Result<BloodyStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        BloodyController::new().apply_dpi(&stages, active_stage, polling_rate_hz)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn apply_bloody_polling(hz: u16) -> Result<BloodyStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || BloodyController::new().apply_polling_rate(hz))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Scans all connected mice supported by native vendor DPI/polling protocols.
+#[tauri::command]
+pub async fn list_configurable_mice() -> Result<Vec<ConfigurableMouseDevice>, String> {
+    tauri::async_runtime::spawn_blocking(mouse_settings::list_configurable_mice)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Applies DPI (or DPI stages) to a native configurable mouse by `device_id`.
+#[tauri::command]
+pub async fn apply_native_mouse_dpi(
+    device_id: String,
+    dpi: u16,
+    stages: Option<Vec<u16>>,
+    active_stage: Option<u8>,
+) -> Result<ConfigurableMouseDevice, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        mouse_settings::apply_native_mouse_dpi(&device_id, dpi, stages, active_stage)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Applies polling rate (`hz`) to a native configurable mouse by `device_id`.
+#[tauri::command]
+pub async fn apply_native_mouse_polling(
+    device_id: String,
+    hz: u16,
+) -> Result<ConfigurableMouseDevice, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        mouse_settings::apply_native_mouse_polling(&device_id, hz)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

@@ -1,5 +1,6 @@
 pub mod hyperx;
 pub mod logitech;
+pub mod mouse_settings;
 pub mod razer;
 pub mod redragon;
 pub mod steelseries;
@@ -51,7 +52,7 @@ pub trait RgbPeripheralDriver: Send + Sync {
 
 static DRIVER_HID_API: Mutex<Option<HidApi>> = Mutex::new(None);
 
-fn with_shared_hid_api<T, F>(f: F) -> Result<T, String>
+pub(crate) fn with_shared_hid_api<T, F>(f: F) -> Result<T, String>
 where
     F: FnOnce(&HidApi) -> Result<T, String>,
 {

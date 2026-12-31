@@ -1303,9 +1303,10 @@
         <div class="fusion-panel win-mouse-card" id="cardWinMouse">
           <div class="mini-head wrap-head">
             <span class="panel-title no-margin" data-i18n="win_mouse_title">WINDOWS POINTER &amp; ACCELERATION (UNIVERSAL — ANY MOUSE)</span>
-            <div class="inline-form">
+            <div class="inline-form wrap-row">
               <span class="support-badge sup-windows-native" id="lblWinMouseCardName">Windows Pointer</span>
               <span class="vid-pid-badge num-readout" id="lblWinMouseCardVidPid" translate="no">—</span>
+              <button type="button" class="cc-btn cc-btn-outline cc-btn-sm cc-pointer-entry" id="btnOpenSupportedMiceFromPointer" data-i18n="nm_supported_mice_btn">Supported Mice</button>
             </div>
           </div>
 
@@ -1483,12 +1484,68 @@
         <div class="sub-header">
           <div class="header-title-wrap">
             <h2><span id="bloodyModelTitle" translate="no">A4Tech Bloody</span> <span class="model-tag num-readout" id="bloodyPidTag" translate="no">VID 09DA</span></h2>
-            <span class="stage-status" id="badgeBloody" data-i18n="bloody_searching">Searching for device…</span>
+            <div class="inline-form wrap-row">
+              <span class="stage-status" id="badgeBloody" data-i18n="bloody_searching">Searching for device…</span>
+              <span class="badge-pill" id="badgeBloodySettingsSource" data-i18n="mouse_source_estimated">Estimated / Default</span>
+            </div>
           </div>
           <div class="inline-form wrap-row">
             <button type="button" class="cc-btn cc-btn-outline cc-btn-sm cc-pointer-entry" id="btnOpenWinPointerFromBloody" data-i18n="win_pointer_link_btn">Windows Pointer Settings ↗</button>
             <button type="button" class="f-btn ghost" id="btnRefreshBloody" data-i18n="refresh_btn" aria-label="Refresh Bloody mouse status" data-i18n-aria-label="bloody_refresh_aria">↻ Refresh</button>
           </div>
+        </div>
+
+        <div class="fusion-panel" id="bloodyDpiPanel">
+          <div class="mini-head wrap-head">
+            <span class="panel-title no-margin" data-i18n="bloody_dpi_panel_title">DPI &amp; SENSOR (A4TECH BLOODY)</span>
+            <span class="cc-meta-text num-readout" id="bloodyDpiRangeNote">100 – 10000 DPI · step 100</span>
+          </div>
+
+          <div class="nm-stages-bar">
+            <div class="nm-stage-tabs" id="bloodyStageTabs" role="group" aria-label="DPI stages" data-i18n-aria-label="bloody_stages_count_aria"></div>
+            <div class="inline-form">
+              <label class="cc-meta-text" for="bloodyStageCountSelect" data-i18n="bloody_stages_count_label">STAGES</label>
+              <select id="bloodyStageCountSelect" class="cc-select nm-stage-count-select num-readout" aria-label="Number of active DPI stages" data-i18n-aria-label="bloody_stages_count_aria">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5" selected>5</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="nm-dpi-control-row">
+            <div class="nm-dpi-slider-wrap">
+              <input type="range" id="bloodyDpiSlider" class="ov-range-slider" min="100" max="10000" step="100" value="1600" aria-label="Bloody DPI slider" data-i18n-aria-label="bloody_dpi_slider_aria" />
+              <div class="moto-scale-labels num-readout" aria-hidden="true">
+                <span id="bloodyDpiMinLbl">100</span>
+                <span id="bloodyDpiMidLbl">5000</span>
+                <span id="bloodyDpiMaxLbl">10000</span>
+              </div>
+            </div>
+            <div class="nm-dpi-input-wrap">
+              <input type="number" id="bloodyDpiInput" class="nm-dpi-input num-readout" min="100" max="10000" step="100" value="1600" inputmode="numeric" aria-label="Bloody DPI numeric value" data-i18n-aria-label="bloody_dpi_input_aria" />
+              <button type="button" class="cc-btn cc-btn-accent" id="btnApplyBloodyDpi" data-i18n="bloody_apply_dpi_btn">Apply DPI</button>
+            </div>
+          </div>
+
+          <div class="cc-inline-notice cc-notice-warn hidden" id="bloodyDpiQuantizeNote" role="status" aria-live="polite"></div>
+
+          <div class="slider-block spacer-top-sm">
+            <div class="slider-head">
+              <span data-i18n="mouse_polling_label">POLLING RATE</span>
+              <button type="button" class="cc-btn cc-btn-outline cc-btn-sm" id="btnApplyBloodyPolling" data-i18n="mouse_apply_polling_btn">Apply polling rate</button>
+            </div>
+            <div class="segmented" id="bloodyPollingGroup" role="radiogroup" aria-label="Polling rate" data-i18n-aria-label="mouse_polling_label">
+              <button type="button" class="seg-btn num-readout" role="radio" aria-checked="false" data-val="125">125 Hz</button>
+              <button type="button" class="seg-btn num-readout" role="radio" aria-checked="false" data-val="250">250 Hz</button>
+              <button type="button" class="seg-btn num-readout" role="radio" aria-checked="false" data-val="500">500 Hz</button>
+              <button type="button" class="seg-btn num-readout active" role="radio" aria-checked="true" data-val="1000">1000 Hz</button>
+            </div>
+          </div>
+
+          <div class="cc-inline-notice hidden" id="bloodyDpiErrorNotice" role="alert"></div>
         </div>
 
         <div class="fusion-panel">
@@ -1509,6 +1566,94 @@
         </div>
 
         <div id="bloodyWinMouseMount" class="hidden"></div>
+      </section>
+
+      <!-- TAB 2C: MULTI-VENDOR NATIVE MICE -->
+      <section class="tab-panel" id="tab-native-mouse" role="region" aria-labelledby="nmPageTitle">
+        <div class="sub-header">
+          <div class="header-title-wrap">
+            <h2 id="nmPageTitle">
+              <span id="nmModelTitle" data-i18n="nm_page_title_default">Mouse Settings</span>
+              <span class="model-tag num-readout" id="nmVidPidTag" translate="no">—</span>
+            </h2>
+            <div class="inline-form wrap-row">
+              <span class="stage-status" id="nmTransportBadge" data-i18n="nm_subtitle_empty">Connect a supported gaming mouse or click Refresh to scan USB HID devices</span>
+              <span class="badge-pill hidden" id="badgeNmSource" data-i18n="mouse_source_session">Session / Default</span>
+            </div>
+          </div>
+          <div class="inline-form wrap-row">
+            <div class="inline-form hidden" id="nmDeviceSelectWrap">
+              <label class="cc-meta-text" for="nmDeviceSelect" data-i18n="nm_device_select_label">MOUSE</label>
+              <select id="nmDeviceSelect" class="cc-select nm-device-select" aria-label="Select mouse device" data-i18n-aria-label="nm_device_select_aria"></select>
+            </div>
+            <button type="button" class="cc-btn cc-btn-outline cc-btn-sm cc-pointer-entry" id="btnOpenWinPointerFromNativeMouse" data-i18n="win_pointer_link_btn">Windows Pointer Settings ↗</button>
+            <button type="button" class="f-btn ghost" id="btnNmRefresh" data-i18n="refresh_btn" aria-label="Rescan configurable mice" data-i18n-aria-label="nm_refresh_aria">↻ Refresh</button>
+          </div>
+        </div>
+
+        <div class="cc-inline-notice hidden" id="nmStatusNotice" role="status" aria-live="polite"></div>
+
+        <div class="fusion-panel empty-state hidden" id="nmEmptyState">
+          <div class="empty-ico" aria-hidden="true">🖱</div>
+          <strong data-i18n="nm_empty_title">No multi-vendor HID mouse detected right now</strong>
+          <span class="muted-text" data-i18n="nm_empty_desc">Plug in a supported Logitech G / MX, Razer, SteelSeries, ASUS ROG, Hator, Lamzu, Pulsar, or VGN mouse and click Refresh. Attack Shark X11 and A4Tech Bloody have dedicated tabs when connected.</span>
+        </div>
+
+        <div class="fusion-panel hidden" id="nmDpiCard">
+          <div class="mini-head wrap-head">
+            <span class="panel-title no-margin" data-i18n="nm_dpi_panel_title">DPI &amp; STAGES</span>
+            <span class="cc-meta-text num-readout" id="nmDpiRangeNote">100 – 26000 DPI · step 50</span>
+          </div>
+
+          <div class="nm-stages-bar hidden" id="nmStagesRow">
+            <div class="nm-stage-tabs" id="nmStageTabs" role="group" aria-label="DPI stages" data-i18n-aria-label="bloody_stages_count_aria"></div>
+            <div class="inline-form">
+              <label class="cc-meta-text" for="nmStageCountSelect" data-i18n="bloody_stages_count_label">STAGES</label>
+              <select id="nmStageCountSelect" class="cc-select nm-stage-count-select num-readout" aria-label="Number of active DPI stages" data-i18n-aria-label="bloody_stages_count_aria"></select>
+            </div>
+          </div>
+
+          <div class="nm-dpi-control-row">
+            <div class="nm-dpi-slider-wrap">
+              <input type="range" id="nmDpiSlider" class="ov-range-slider" min="100" max="26000" step="50" value="1600" aria-label="Mouse DPI slider" data-i18n-aria-label="nm_dpi_slider_aria" />
+              <div class="moto-scale-labels num-readout" aria-hidden="true">
+                <span id="nmDpiMinLbl">100</span>
+                <span id="nmDpiMidLbl">13050</span>
+                <span id="nmDpiMaxLbl">26000</span>
+              </div>
+            </div>
+            <div class="nm-dpi-input-wrap">
+              <input type="number" id="nmDpiInput" class="nm-dpi-input num-readout" min="100" max="26000" step="50" value="1600" inputmode="numeric" aria-label="Mouse DPI numeric value" data-i18n-aria-label="nm_dpi_input_aria" />
+              <button type="button" class="cc-btn cc-btn-accent" id="btnNmApplyDpi" data-i18n="nm_apply_dpi_btn">Apply DPI</button>
+            </div>
+          </div>
+
+          <div class="cc-inline-notice cc-notice-warn hidden" id="nmDpiQuantizeNote" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="fusion-panel hidden" id="nmPollingCard">
+          <div class="mini-head wrap-head">
+            <span class="panel-title no-margin" data-i18n="nm_polling_panel_title">POLLING RATE</span>
+            <button type="button" class="cc-btn cc-btn-accent" id="btnNmApplyPolling" data-i18n="nm_apply_polling_btn">Apply Polling Rate</button>
+          </div>
+          <div class="segmented" id="nmPollingGroup" role="radiogroup" aria-label="Polling rate" data-i18n-aria-label="nm_polling_panel_title"></div>
+        </div>
+
+        <div class="fusion-panel">
+          <details class="cc-details" id="nmSupportedFamiliesDetails">
+            <summary data-i18n="nm_supported_families_summary">Supported mouse families</summary>
+            <p class="muted-text spacer-top-sm" data-i18n="nm_supported_families_desc">Direct USB HID / 2.4GHz DPI and polling rate support without vendor bloatware:</p>
+            <div class="nm-families-list" translate="no">
+              <span class="badge-pill">Attack Shark</span>
+              <span class="badge-pill">A4Tech Bloody</span>
+              <span class="badge-pill">Logitech G / MX (HID++ 2.0)</span>
+              <span class="badge-pill">Razer</span>
+              <span class="badge-pill">SteelSeries</span>
+              <span class="badge-pill">ASUS ROG</span>
+              <span class="badge-pill">Hator / Lamzu / Pulsar / VGN</span>
+            </div>
+          </details>
+        </div>
       </section>
 
       <!-- TAB 3: HEADSET & AUDIO -->
@@ -1629,9 +1774,10 @@
               <h2><span data-i18n="devices_title">Connected Peripherals</span></h2>
               <span class="stage-status" data-i18n="devices_subtitle">All detected keyboards, mice, headsets, and controllers on this PC</span>
             </div>
-            <div class="inline-form">
+            <div class="inline-form wrap-row">
               <span class="badge-pill num-readout hidden" id="badgeDevicesTotal"></span>
               <span class="badge-pill badge-ok num-readout hidden" id="badgeDevicesNative"></span>
+              <button type="button" class="cc-btn cc-btn-outline cc-btn-sm cc-pointer-entry" id="btnOpenSupportedMiceFromDevices" data-i18n="nm_supported_mice_btn">Supported Mice</button>
               <button type="button" class="f-btn ghost" id="btnRefreshDevices" data-i18n="refresh_btn" aria-label="Rescan connected peripherals" data-i18n-aria-label="devices_refresh_aria">↻ Refresh</button>
             </div>
           </div>

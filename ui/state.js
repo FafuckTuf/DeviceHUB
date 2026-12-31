@@ -415,6 +415,7 @@
     "devices/mouse": { section: "devices", legacyTab: "mouse", legacyHubSub: null, focusId: "btnRefreshMouse", titleKey: "cc_nav_devices" },
     "devices/pointer": { section: "devices", legacyTab: "mouse", legacyHubSub: null, focusId: "cardWinMouse", titleKey: "cc_sub_pointer" },
     "devices/bloody": { section: "devices", legacyTab: "bloody", legacyHubSub: null, focusId: "bloodyBrightGroup", titleKey: "cc_nav_devices" },
+    "devices/native-mouse": { section: "devices", legacyTab: "native-mouse", legacyHubSub: null, focusId: "nmPageTitle", titleKey: "cc_sub_native_mouse" },
     "devices/monitors": { section: "devices", legacyTab: "hub", legacyHubSub: "monitors", focusId: "monitorsList", titleKey: "hub_sub_monitors" },
     "devices/gamepad": { section: "devices", legacyTab: "hub", legacyHubSub: "gamepad", focusId: "gpDeviceSelect", titleKey: "gp_tile_default" },
     "rgb": { section: "rgb", legacyTab: "keyboard", legacyHubSub: null, focusId: "kbEffectGroup", titleKey: "cc_nav_rgb" },
