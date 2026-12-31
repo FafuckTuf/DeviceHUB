@@ -292,7 +292,7 @@ async function applyLanguage(lang, rerenderDynamic = true) {
     } else {
       updateNativeRgbCountBadge(0);
     }
-    if (state.audioDevices.length) {
+    if (Array.isArray(state.audioDevices) && state.audioDevices.length) {
       renderAudioDevices(state.audioDevices);
       renderPreferredHeadsetOptions(state.audioDevices);
     }
@@ -359,7 +359,7 @@ function applyPlatformUI() {
   toggleHidden("audioAppsMacosNote", !isMac);
   toggleHidden("gamesMacosUnsupportedNote", !isMac);
   toggleHidden("btnGpLinkMonitors", caps.monitorsDdc.kind !== "writable");
-  if (state.audioDevices.length) {
+  if (Array.isArray(state.audioDevices) && state.audioDevices.length) {
     renderAudioDevices(state.audioDevices);
   }
 
@@ -1695,25 +1695,32 @@ document.querySelectorAll("#kbSpeedGroup button").forEach((btn) => {
 });
 
 // --- Profiles P1 / P2 / P3 ---
+async function selectProfileBank(idx) {
+  if (!Number.isInteger(idx) || idx < 0 || idx > 2) return false;
+  try {
+    const kb = await invoke("select_profile", { index: idx });
+    state.activeProfile = idx;
+    state.kb = kb;
+    if (kb.brightness > 0) state.lastNonzeroBrightness = kb.brightness;
+    document.querySelectorAll("#profilePills .prof-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.profile) === idx);
+    });
+    syncTufEditFromConfirmed();
+    setActiveInGroup("kbEffectGroup", kb.brightness === 0 ? "off" : kb.effect);
+    setActiveInGroup("kbSpeedGroup", kb.speed);
+    updateAccentUI();
+    renderOverview();
+    showToast(t("toast_profile_activated", { num: idx + 1 }));
+    return true;
+  } catch (err) {
+    showToast(t("toast_profile_error", { err }));
+    return false;
+  }
+}
+
 document.querySelectorAll("#profilePills .prof-btn").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const idx = Number(btn.dataset.profile);
-    try {
-      const kb = await invoke("select_profile", { index: idx });
-      state.activeProfile = idx;
-      state.kb = kb;
-      if (kb.brightness > 0) state.lastNonzeroBrightness = kb.brightness;
-      document.querySelectorAll("#profilePills .prof-btn").forEach((b) => {
-        b.classList.toggle("active", Number(b.dataset.profile) === idx);
-      });
-      syncTufEditFromConfirmed();
-      setActiveInGroup("kbEffectGroup", kb.brightness === 0 ? "off" : kb.effect);
-      setActiveInGroup("kbSpeedGroup", kb.speed);
-      updateAccentUI();
-      showToast(t("toast_profile_activated", { num: idx + 1 }));
-    } catch (err) {
-      showToast(t("toast_profile_error", { err }));
-    }
+  btn.addEventListener("click", () => {
+    selectProfileBank(Number(btn.dataset.profile));
   });
 });
 
@@ -4635,6 +4642,7 @@ $("btnRefreshDevices").addEventListener("click", loadDevicesTab);
 function renderPreferredHeadsetOptions(devices) {
   const sel = $("settingPreferredHeadset");
   if (!sel) return;
+  const deviceList = Array.isArray(devices) ? devices : [];
   const savedId = state.preferredHeadsetId || "";
   const frag = document.createDocumentFragment();
 
@@ -4643,7 +4651,7 @@ function renderPreferredHeadsetOptions(devices) {
   autoOpt.textContent = t("preferred_headset_auto");
   frag.appendChild(autoOpt);
 
-  const outputs = devices.filter((d) => d.kind === "output");
+  const outputs = deviceList.filter((d) => d.kind === "output");
   const sorted = [...outputs].sort((a, b) => {
     const aScore = (a.is_headset || a.is_headset_match ? 0 : 1) * 2 + (a.is_default ? 0 : 1);
     const bScore = (b.is_headset || b.is_headset_match ? 0 : 1) * 2 + (b.is_default ? 0 : 1);
@@ -4729,11 +4737,13 @@ async function setDefaultAudioOutput(deviceId) {
 function renderAudioDevices(devices) {
   const outList = $("audioOutputsList");
   const inList = $("audioInputsList");
+  if (!outList || !inList) return;
+  const deviceList = Array.isArray(devices) ? devices : [];
   const outFrag = document.createDocumentFragment();
   const inFrag = document.createDocumentFragment();
   const canSwitchOutput = state.capabilities?.audioOutputSwitch?.kind === "writable";
 
-  devices.forEach((dev) => {
+  deviceList.forEach((dev) => {
     const item = document.createElement("div");
     item.className = `audio-item ${dev.is_headset_match ? "headset" : ""}`;
 
@@ -4827,7 +4837,8 @@ function renderAudioDevices(devices) {
 
 async function loadAudioDevices() {
   try {
-    const devices = await invoke("list_audio_devices");
+    const raw = await invoke("list_audio_devices");
+    const devices = Array.isArray(raw) ? raw : [];
     state.audioDevices = devices;
     state.overviewErrors.audio = null;
     renderAudioDevices(devices);
@@ -7633,15 +7644,16 @@ const SECTION_SUBNAV_MAP = Object.freeze({
   ],
 });
 
-function createDeviceSilhouetteSvg(kind) {
+function createStudioDeviceSvg(kind) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 36 26");
-  svg.setAttribute("width", "36");
-  svg.setAttribute("height", "26");
+  svg.setAttribute("class", "ov-device-svg-studio");
+  svg.setAttribute("viewBox", "0 0 112 72");
+  svg.setAttribute("width", "112");
+  svg.setAttribute("height", "72");
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-width", "1.6");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
@@ -7652,29 +7664,161 @@ function createDeviceSilhouetteSvg(kind) {
     svg.appendChild(el);
   };
 
-  if (kind === "mouse") {
-    add("rect", { x: 11, y: 2.5, width: 14, height: 21, rx: 7 });
-    add("line", { x1: 18, y1: 6.5, x2: 18, y2: 10.5 });
-    add("line", { x1: 11.5, y1: 11.5, x2: 24.5, y2: 11.5 });
+  if (kind === "headset") {
+    add("path", { d: "M30 42V32a26 26 0 0 1 52 0v10", "stroke-width": "3.2", stroke: "#58585E" });
+    add("path", { d: "M34 32a22 22 0 0 1 44 0", "stroke-width": "1.2", stroke: "#7A7A82" });
+    add("rect", { x: 22, y: 36, width: 14, height: 24, rx: 6, fill: "#232326", stroke: "#5C5C64" });
+    add("rect", { x: 76, y: 36, width: 14, height: 24, rx: 6, fill: "#232326", stroke: "#5C5C64" });
+    add("path", { d: "M28 42v12M84 42v12", stroke: "#3E3E44" });
   } else if (kind === "keyboard") {
-    add("rect", { x: 3, y: 5.5, width: 30, height: 15, rx: 2.5 });
-    add("path", { d: "M7 10h2M12 10h2M17 10h2M22 10h2M27 10h2M8 14h2M13 14h2M18 14h2M23 14h2M11 17.5h14" });
-  } else if (kind === "headset") {
-    add("path", { d: "M9 15.5V12a9 9 0 0 1 18 0v3.5" });
-    add("rect", { x: 6.5, y: 14, width: 4.5, height: 8, rx: 2 });
-    add("rect", { x: 25, y: 14, width: 4.5, height: 8, rx: 2 });
-  } else if (kind === "gamepad") {
-    add("path", { d: "M10 8.5h16a4.5 4.5 0 0 1 4.4 5.4l-1.1 5a2.6 2.6 0 0 1-4.5 1.1L22 17h-8l-2.8 3a2.6 2.6 0 0 1-4.5-1.1l-1.1-5A4.5 4.5 0 0 1 10 8.5Z" });
-    add("path", { d: "M10.5 13h3M12 11.5v3M23.5 12.2h.01M25.5 14h.01" });
+    add("rect", { x: 10, y: 18, width: 92, height: 36, rx: 5, fill: "#222225", stroke: "#505058" });
+    add("path", { d: "M18 28h8M30 28h8M42 28h8M54 28h8M66 28h8M78 28h16M18 36h12M34 36h8M46 36h8M58 36h8M70 36h8M82 36h12M20 44h10M34 44h42M80 44h14", stroke: "#7A7A82", "stroke-width": "1.5" });
   } else if (kind === "monitor") {
-    add("rect", { x: 4, y: 3.5, width: 28, height: 16, rx: 2 });
-    add("path", { d: "M13 22.5h10M18 19.5v3" });
+    add("rect", { x: 14, y: 10, width: 84, height: 44, rx: 4, fill: "#202023", stroke: "#56565E" });
+    add("rect", { x: 19, y: 15, width: 74, height: 34, rx: 2, fill: "#171719", stroke: "#323236", "stroke-width": "1" });
+    add("path", { d: "M44 62h24M56 54v8", stroke: "#686870", "stroke-width": "2" });
+  } else if (kind === "mouse") {
+    add("rect", { x: 40, y: 8, width: 32, height: 56, rx: 16, fill: "#222225", stroke: "#585860" });
+    add("line", { x1: 56, y1: 18, x2: 56, y2: 28, stroke: "#8A8A92", "stroke-width": "2" });
+    add("line", { x1: 42, y1: 31, x2: 70, y2: 31, stroke: "#3C3C42" });
+  } else if (kind === "gamepad") {
+    add("path", { d: "M28 22h56a12 12 0 0 1 11.8 14.5l-2.8 14a6.8 6.8 0 0 1-11.8 3l-7.2-8.5H38l-7.2 8.5a6.8 6.8 0 0 1-11.8-3l-2.8-14A12 12 0 0 1 28 22Z", fill: "#222225", stroke: "#585860" });
+    add("path", { d: "M34 35h9M38.5 30.5v9", stroke: "#8E8E96" });
+    add("circle", { cx: 74, cy: 32, r: 1.6, fill: "#8E8E96", stroke: "none" });
+    add("circle", { cx: 79, cy: 37, r: 1.6, fill: "#8E8E96", stroke: "none" });
   } else {
-    add("rect", { x: 6, y: 4, width: 24, height: 18, rx: 2.5 });
-    add("rect", { x: 11, y: 9, width: 8, height: 8, rx: 1 });
-    add("path", { d: "M23 9.5v7M26 9.5v7" });
+    add("rect", { x: 24, y: 12, width: 64, height: 48, rx: 5, fill: "#222225", stroke: "#54545C" });
+    add("rect", { x: 36, y: 24, width: 22, height: 22, rx: 3, fill: "#18181A", stroke: "#686870" });
+    add("path", { d: "M68 24v22M76 24v22", stroke: "#7A7A82" });
   }
   return svg;
+}
+
+function createOverviewDeviceThumbnail(item) {
+  const makeImg = (src) => {
+    const img = document.createElement("img");
+    img.className = "ov-device-photo";
+    img.src = src;
+    img.alt = "";
+    img.width = 136;
+    img.height = 84;
+    return img;
+  };
+
+  if (
+    item.id === "mouse:attack_shark" ||
+    item.id === "mouse:bloody" ||
+    item.id === "pointer:windows" ||
+    item.kind === "mouse"
+  ) {
+    return makeImg("assets/devices/mouse.jpg");
+  }
+  if (item.id === "keyboard:tuf" && item.kind === "keyboard") {
+    return makeImg("assets/devices/tuf.jpg");
+  }
+  if (item.id === "audio:headset") {
+    if (/earbuds|buds|pods|tws|realme|airpods/i.test(item.name || "")) {
+      return makeImg("assets/devices/earbuds.jpg");
+    }
+    return createStudioDeviceSvg("headset");
+  }
+  if (item.kind === "gamepad") {
+    return makeImg("assets/devices/gamepad.jpg");
+  }
+  return createStudioDeviceSvg(item.kind);
+}
+
+function createMetricIconSvg(kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "ov-metric-ico");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.4");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const add = (tag, attrs) => {
+    const el = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+    svg.appendChild(el);
+  };
+
+  if (kind === "battery") {
+    add("rect", { x: 1.5, y: 4, width: 11.5, height: 8, rx: 1.4 });
+    add("rect", { x: 3.2, y: 5.7, width: 6.2, height: 4.6, rx: 0.5, fill: "currentColor", stroke: "none" });
+    add("line", { x1: 14.5, y1: 6.5, x2: 14.5, y2: 9.5 });
+  } else if (kind === "dpi") {
+    add("circle", { cx: 8, cy: 8, r: 4.5 });
+    add("path", { d: "M8 1.8v2.2M8 12v2.2M1.8 8H4M12 8h2.2" });
+  } else if (kind === "keyboard") {
+    add("rect", { x: 1.5, y: 3.8, width: 13, height: 8.4, rx: 1.5 });
+    add("path", { d: "M4 6.8h1M7.5 6.8h1M11 6.8h1M4.5 9.6h7" });
+  } else if (kind === "sun") {
+    add("circle", { cx: 8, cy: 8, r: 2.6 });
+    add("path", { d: "M8 1.8v1.4M8 12.8v1.4M3.6 3.6l1 1M11.4 11.4l1 1M1.8 8h1.4M12.8 8h1.4M3.6 12.4l1-1M11.4 4.6l1-1" });
+  } else if (kind === "gamepad") {
+    add("rect", { x: 1.8, y: 4.5, width: 12.4, height: 7, rx: 3.5 });
+    add("path", { d: "M5 6.8v2.4M3.8 8h2.4" });
+  } else {
+    add("circle", { cx: 8, cy: 8, r: 4.5 });
+    add("circle", { cx: 8, cy: 8, r: 1.5, fill: "currentColor", stroke: "none" });
+  }
+  return svg;
+}
+
+function formatEffectDisplayName(effect) {
+  const keyMap = {
+    static: "fx_static_name",
+    breathing: "fx_breathing_name",
+    strobe: "fx_strobe_name",
+    "color-cycle": "fx_cycle_name",
+    "dual-fade": "fx_dual_fade_name",
+    "dual-pulse": "fx_dual_pulse_name",
+    "audio-reactive": "fx_audio_name",
+    "battery-level": "fx_battery_name",
+    off: "fx_off_name",
+  };
+  const norm = String(effect || "static").toLowerCase();
+  if (keyMap[norm]) return t(keyMap[norm]);
+  if (norm === "screen-sync") return "Screen Sync";
+  return norm.charAt(0).toUpperCase() + norm.slice(1);
+}
+
+function describeRgbColorName(rgb) {
+  if (!rgb || typeof rgb.r !== "number" || typeof rgb.g !== "number" || typeof rgb.b !== "number") {
+    return "";
+  }
+  const r = Math.max(0, Math.min(255, rgb.r));
+  const g = Math.max(0, Math.min(255, rgb.g));
+  const b = Math.max(0, Math.min(255, rgb.b));
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  const s = max === 0 ? 0 : d / max;
+  const v = max / 255;
+
+  if (s < 0.14 && v > 0.72) return t("ov_color_white");
+  if (s < 0.14 || d === 0) return rgbToHex({ r, g, b });
+
+  let h = 0;
+  if (max === r) h = ((g - b) / d) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+
+  if (h < 15 || h >= 345) return t("ov_color_red");
+  if (h < 45) return t("ov_color_orange");
+  if (h < 70) return t("ov_color_yellow");
+  if (h < 160) return t("ov_color_green");
+  if (h < 205) return t("ov_color_cyan");
+  if (h < 255) return t("ov_color_blue");
+  if (h < 295) return t("ov_color_purple");
+  return t("ov_color_magenta");
 }
 
 function resolvePeripheralRoute(dev) {
@@ -8116,11 +8260,27 @@ function collectFamiliarDevices() {
       : typeof activeDpi === "number"
         ? t("ov_dpi_readout", { dpi: activeDpi })
         : t("ov_stat_connected");
+    const mouseMetrics = [];
+    if (Reading.hasValue(mouseBattReading)) {
+      mouseMetrics.push({
+        icon: "battery",
+        text: `${Reading.getValue(mouseBattReading)}%${state.mouseBattery?.state === "charging" ? ` · ${t("ov_stat_charging")}` : ""}`,
+      });
+    }
+    if (typeof activeDpi === "number") {
+      mouseMetrics.push({ icon: "dpi", text: t("ov_dpi_readout", { dpi: activeDpi }) });
+    }
+    if (!mouseMetrics.length) {
+      mouseMetrics.push({ icon: "plug", text: state.mouse?.connection_mode || t("ov_cap_usb_hid") });
+    }
     list.push({
       id: "mouse:attack_shark",
       kind: "mouse",
       name: state.mouse?.model || "Attack Shark X11",
       caps: [t("ov_cap_dpi"), t("ov_cap_lighting")],
+      connText: state.mouse?.from_cache ? t("mouse_from_cache") : t("ov_stat_connected"),
+      connLevel: state.mouse?.from_cache ? "warn" : "ok",
+      metrics: mouseMetrics,
       statusText: mouseStatus,
       compactMetric: typeof activeDpi === "number" ? t("ov_dpi_readout", { dpi: activeDpi }) : mouseStatus,
       route: "devices/mouse",
@@ -8138,6 +8298,9 @@ function collectFamiliarDevices() {
       kind: "mouse",
       name: state.bloodyStatus?.model || "A4Tech Bloody",
       caps: [t("ov_cap_lighting")],
+      connText: t("ov_stat_connected"),
+      connLevel: "ok",
+      metrics: [{ icon: "sun", text: bloodyPct }],
       statusText: bloodyPct,
       compactMetric: bloodyPct,
       route: "devices/bloody",
@@ -8150,16 +8313,28 @@ function collectFamiliarDevices() {
 
   if (state.presence?.tuf_connected) {
     const pct = Reading.fromValue(state.kb?.brightness);
-    const brightText = Reading.hasValue(pct) ? `${Reading.getValue(pct)}%` : "";
+    const brightVal = Reading.hasValue(pct) ? Reading.getValue(pct) : null;
+    const brightText = brightVal !== null ? `${brightVal}%` : "";
     const effectName = state.kb?.effect ? String(state.kb.effect) : "static";
-    const tufStatus = brightText ? `${effectName} · ${brightText}` : effectName;
+    const effectLabel = formatEffectDisplayName(brightVal === 0 ? "off" : effectName);
+    const colorLabel = state.kb?.color ? describeRgbColorName(state.kb.color) : "";
+    const tufStatus = brightText ? `${effectLabel} · ${brightText}` : effectLabel;
+    const tufMetrics = [{ icon: "keyboard", text: effectLabel }];
+    if (colorLabel) {
+      tufMetrics.push({ icon: "sun", text: colorLabel });
+    } else if (brightText) {
+      tufMetrics.push({ icon: "sun", text: brightText });
+    }
     list.push({
       id: "keyboard:tuf",
       kind: state.motherboard?.is_laptop === false ? "motherboard" : "keyboard",
       name: state.systemModel?.short_name || state.motherboard?.short_name || "ASUS TUF",
       caps: [t("ov_cap_one_zone"), t("ov_cap_color")],
+      connText: t("ov_stat_connected"),
+      connLevel: "ok",
+      metrics: tufMetrics,
       statusText: tufStatus,
-      compactMetric: effectName,
+      compactMetric: effectLabel,
       route: "rgb/tuf",
       controllable: true,
       driver: "ASUS ATKACPI",
@@ -8175,6 +8350,9 @@ function collectFamiliarDevices() {
       kind: "keyboard",
       name: motoName,
       caps: [t("ov_cap_usb_hid"), t("ov_cap_lighting")],
+      connText: t("ov_stat_connected"),
+      connLevel: "ok",
+      metrics: [{ icon: "keyboard", text: t("ov_cap_usb_hid") }],
       statusText: t("ov_stat_connected"),
       compactMetric: t("ov_stat_connected"),
       route: "rgb/motospeed",
@@ -8191,6 +8369,9 @@ function collectFamiliarDevices() {
       kind: dev.category === "mouse" ? "mouse" : dev.category === "headset" ? "headset" : "keyboard",
       name: dev.model_name || dev.brand || t("cc_sub_native_rgb"),
       caps: [t("ov_cap_native_rgb"), t("ov_cap_color")],
+      connText: t("ov_stat_ready"),
+      connLevel: "ok",
+      metrics: [{ icon: "sun", text: t("ov_cap_native_rgb") }],
       statusText: t("ov_stat_ready"),
       compactMetric: t("ov_stat_ready"),
       route: "rgb/native",
@@ -8218,6 +8399,9 @@ function collectFamiliarDevices() {
       kind: "headset",
       name: hsName,
       caps: [t("ov_cap_audio"), t("ov_cap_battery")],
+      connText: t("ov_stat_connected"),
+      connLevel: "ok",
+      metrics: [{ icon: "battery", text: hsStatus }],
       statusText: hsStatus,
       compactMetric: compactHs,
       route: "audio/headset",
@@ -8234,6 +8418,9 @@ function collectFamiliarDevices() {
       kind: "gamepad",
       name: gp.name || t("gp_tile_default"),
       caps: [t("ov_cap_controller"), t("ov_cap_calibration")],
+      connText: t("ov_stat_connected"),
+      connLevel: "ok",
+      metrics: [{ icon: "gamepad", text: gp.backend || t("ov_cap_controller") }],
       statusText: gp.backend || t("ov_stat_connected"),
       compactMetric: t("ov_stat_connected"),
       route: "devices/gamepad",
@@ -8246,12 +8433,19 @@ function collectFamiliarDevices() {
 
   (state.monitors || []).filter((m) => m.supports_ddc).forEach((mon) => {
     const bReading = Reading.fromValue(mon.brightness);
-    const bText = Reading.hasValue(bReading) ? `${Reading.getValue(bReading)}%` : t("ov_cap_ddc");
+    const hasBright = Reading.hasValue(bReading);
+    const bText = hasBright ? `${Reading.getValue(bReading)}%` : t("ov_cap_ddc");
+    const monMetrics = hasBright
+      ? [{ icon: "sun", text: `${Reading.getValue(bReading)}%` }, { icon: null, text: t("ov_cap_ddc") }]
+      : [{ icon: null, text: t("ov_cap_ddc") }];
     list.push({
       id: `monitor:${mon.id}`,
       kind: "monitor",
       name: mon.name || mon.id,
       caps: [t("ov_cap_ddc"), t("ov_cap_brightness")],
+      connText: t("ov_stat_connected"),
+      connLevel: "ok",
+      metrics: monMetrics,
       statusText: bText,
       compactMetric: bText,
       route: "devices/monitors",
@@ -8268,6 +8462,9 @@ function collectFamiliarDevices() {
       kind: "motherboard",
       name: `OpenRGB (${state.openrgb.devices.length})`,
       caps: [t("ov_cap_sdk"), t("ov_cap_color")],
+      connText: t("ov_stat_connected"),
+      connLevel: "ok",
+      metrics: [{ icon: "sun", text: `${state.openrgb.devices.length} ${t("ov_cap_sdk")}` }],
       statusText: state.openrgb.message || t("ov_stat_connected"),
       compactMetric: `${state.openrgb.devices.length}`,
       route: "rgb/openrgb",
@@ -8289,6 +8486,9 @@ function collectFamiliarDevices() {
       kind: "mouse",
       name: state.winMouse.detected_mouse_name,
       caps: [t("ov_cap_pointer")],
+      connText: t("ov_stat_ready"),
+      connLevel: "ok",
+      metrics: [{ icon: "dpi", text: `${state.winMouse.pointer_speed ?? 10}/20` }],
       statusText: `${state.winMouse.pointer_speed ?? 10}/20`,
       compactMetric: `${state.winMouse.pointer_speed ?? 10}/20`,
       route: "devices/pointer",
@@ -8308,22 +8508,29 @@ function renderOverviewStatusRow() {
 
   const mouseDot = $("ovStatMouseDot");
   const mouseTxt = $("ovStatMouseText");
+  const mouseBattIco = $("ovStatMouseBattIco");
   if (mouseTxt && mouseDot) {
     if (state.presence?.mouse_connected) {
       mouseDot.className = "ov-status-dot is-ok";
-      const pctText = Reading.hasValue(mouseBatt)
-        ? `${Reading.getValue(mouseBatt)}%`
-        : t("ov_batt_unavailable");
-      mouseTxt.textContent = `Attack Shark X11 · ${pctText}`;
+      if (Reading.hasValue(mouseBatt)) {
+        mouseTxt.textContent = `${t("ov_stat_connected")} · ${Reading.getValue(mouseBatt)}%`;
+        if (mouseBattIco) mouseBattIco.classList.remove("hidden");
+      } else {
+        mouseTxt.textContent = t("ov_stat_batt_unavailable");
+        if (mouseBattIco) mouseBattIco.classList.add("hidden");
+      }
     } else if (state.presence?.bloody_connected) {
       mouseDot.className = "ov-status-dot is-ok";
-      mouseTxt.textContent = state.bloodyStatus?.model || "A4Tech Bloody";
+      mouseTxt.textContent = state.bloodyStatus?.model || t("ov_stat_connected");
+      if (mouseBattIco) mouseBattIco.classList.add("hidden");
     } else if (state.winMouse?.detected_mouse_name && state.capabilities?.pointerSettings?.kind === "writable") {
       mouseDot.className = "ov-status-dot is-ok";
       mouseTxt.textContent = state.winMouse.detected_mouse_name;
+      if (mouseBattIco) mouseBattIco.classList.add("hidden");
     } else {
       mouseDot.className = "ov-status-dot";
       mouseTxt.textContent = t("ov_stat_mouse_none");
+      if (mouseBattIco) mouseBattIco.classList.add("hidden");
     }
   }
 
@@ -8332,10 +8539,10 @@ function renderOverviewStatusRow() {
   if (kbTxt && kbDot) {
     if (state.presence?.tuf_connected) {
       kbDot.className = "ov-status-dot is-ok";
-      kbTxt.textContent = t("ov_stat_kb_tuf");
+      kbTxt.textContent = t("ov_stat_connected");
     } else if (state.presence?.motospeed_connected) {
       kbDot.className = "ov-status-dot is-ok";
-      kbTxt.textContent = state.presence.motospeed_model || t("moto_tile_default");
+      kbTxt.textContent = state.presence.motospeed_model || t("ov_stat_connected");
     } else {
       kbDot.className = "ov-status-dot";
       kbTxt.textContent = t("ov_stat_kb_none");
@@ -8344,20 +8551,24 @@ function renderOverviewStatusRow() {
 
   const hsDot = $("ovStatHeadsetDot");
   const hsTxt = $("ovStatHeadsetText");
+  const hsBattIco = $("ovStatHeadsetBattIco");
   if (hsTxt && hsDot) {
     if (Reading.hasValue(hsBatt)) {
       hsDot.className = Number(Reading.getValue(hsBatt)) <= 20 && !state.headsetBattery?.is_charging ? "ov-status-dot is-warn" : "ov-status-dot is-ok";
-      const hsLabel = (state.headsetBattery?.device_name || state.presence?.headset_name || t("audio_tile_default")).trim();
-      hsTxt.textContent = `${hsLabel} · ${Reading.getValue(hsBatt)}%`;
+      hsTxt.textContent = `${t("ov_stat_connected")} · ${Reading.getValue(hsBatt)}%`;
+      if (hsBattIco) hsBattIco.classList.remove("hidden");
     } else if (state.headsetBattery?.detected && state.headsetBattery?.is_charging) {
       hsDot.className = "ov-status-dot is-ok";
-      hsTxt.textContent = `${(state.headsetBattery.device_name || t("audio_tile_default")).trim()} · ${t("ov_stat_charging")}`;
+      hsTxt.textContent = `${t("ov_stat_connected")} · ${t("ov_stat_charging")}`;
+      if (hsBattIco) hsBattIco.classList.add("hidden");
     } else if (state.presence?.headset_name) {
-      hsDot.className = "ov-status-dot is-warn";
-      hsTxt.textContent = `${state.presence.headset_name} · ${t("ov_batt_unavailable")}`;
+      hsDot.className = "ov-status-dot is-ok";
+      hsTxt.textContent = t("ov_stat_connected");
+      if (hsBattIco) hsBattIco.classList.add("hidden");
     } else {
       hsDot.className = "ov-status-dot";
       hsTxt.textContent = t("ov_stat_headset_none");
+      if (hsBattIco) hsBattIco.classList.add("hidden");
     }
   }
 
@@ -8366,7 +8577,7 @@ function renderOverviewStatusRow() {
   const micChip = $("ovStatMic");
   if (micTxt && micDot) {
     micDot.className = state.micMuted ? "ov-status-dot is-off" : "ov-status-dot is-ok";
-    micTxt.textContent = state.micMuted ? t("ov_mic_muted") : t("ov_mic_on");
+    micTxt.textContent = state.micMuted ? t("ov_stat_mic_muted") : t("ov_stat_mic_on");
   }
   if (micChip) {
     micChip.title = t(state.micMuted ? "audio_mic_muted_tooltip" : "audio_mic_on_tooltip");
@@ -8374,8 +8585,43 @@ function renderOverviewStatusRow() {
 }
 
 let lastOvAudioSig = "";
+let lastOvProfileSig = "";
+function syncOverviewProfileSelect() {
+  const sel = $("ovProfileSelect");
+  if (!sel) return;
+  const activeGame = state.activeGameProfile && state.activeGameProfile.active
+    ? (state.activeGameProfile.rule_name || state.activeGameProfile.exe_name || "")
+    : "";
+  const pLabels = [t("ov_profile_p1"), t("ov_profile_p2"), t("ov_profile_p3")];
+  const sig = `${activeGame}|${pLabels.join("|")}`;
+  if (sig !== lastOvProfileSig) {
+    lastOvProfileSig = sig;
+    const frag = document.createDocumentFragment();
+    if (activeGame) {
+      const gameOpt = document.createElement("option");
+      gameOpt.value = "game:active";
+      gameOpt.disabled = true;
+      gameOpt.selected = true;
+      gameOpt.textContent = activeGame;
+      frag.appendChild(gameOpt);
+    }
+    pLabels.forEach((lbl, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = lbl;
+      if (!activeGame && Number(state.activeProfile) === idx) opt.selected = true;
+      frag.appendChild(opt);
+    });
+    sel.replaceChildren(frag);
+  }
+  if (document.activeElement !== sel) {
+    sel.value = activeGame ? "game:active" : String(Number(state.activeProfile) || 0);
+  }
+}
+
 function renderOverviewQuickActions() {
   const caps = state.capabilities || PlatformCapabilities("unknown");
+  syncOverviewProfileSelect();
   const audioGroup = $("ovAudioOutputGroup");
   const audioSel = $("ovAudioOutputSelect");
   if (audioGroup && audioSel) {
@@ -8412,10 +8658,17 @@ function renderOverviewQuickActions() {
   }
 
   const micBtn = $("ovMicMuteBtn");
+  const micSr = $("ovMicMuteSrText");
   if (micBtn) {
     const muted = Boolean(state.micMuted);
     micBtn.setAttribute("aria-pressed", muted ? "true" : "false");
-    micBtn.textContent = muted ? t("ov_mic_muted") : t("ov_mic_on");
+    micBtn.classList.toggle("is-on", !muted);
+    micBtn.classList.toggle("is-muted", muted);
+    if (micSr) {
+      micSr.textContent = muted ? t("ov_mic_muted") : t("ov_mic_on");
+    } else {
+      micBtn.textContent = muted ? t("ov_mic_muted") : t("ov_mic_on");
+    }
     micBtn.title = t(muted ? "audio_mic_muted_tooltip" : "audio_mic_on_tooltip");
     micBtn.disabled = reqCoord.isPending("mic");
   }
@@ -8433,6 +8686,7 @@ function renderOverviewQuickActions() {
       if (document.activeElement !== tufSlider) {
         tufSlider.value = String(pct);
       }
+      tufSlider.style.setProperty("--slider-pct", `${pct}%`);
       tufVal.textContent = `${pct}%`;
     }
   }
@@ -8450,13 +8704,14 @@ function renderOverviewRuleBar() {
       : t("ov_no_active_rule");
   }
   if (rgbEl) {
+    const isOff = Number(state.kb?.brightness ?? 100) === 0;
     const effect = state.kb?.effect ? String(state.kb.effect) : "static";
     if (state.presence?.tuf_connected) {
-      rgbEl.textContent = `${effect} · ASUS TUF`;
+      rgbEl.textContent = formatEffectDisplayName(isOff ? "off" : effect);
     } else if (state.presence?.motospeed_connected) {
       rgbEl.textContent = state.presence.motospeed_model || "Motospeed";
     } else if (state.presence?.mouse_connected) {
-      rgbEl.textContent = `${state.mouse?.lighting?.mode || effect} · Attack Shark X11`;
+      rgbEl.textContent = formatEffectDisplayName(state.mouse?.lighting?.mode || effect);
     } else {
       rgbEl.textContent = t("ov_rgb_target_none");
     }
@@ -8553,7 +8808,7 @@ function renderOverview() {
 
     const thumb = document.createElement("div");
     thumb.className = "ov-device-thumb";
-    thumb.appendChild(createDeviceSilhouetteSvg(item.kind));
+    thumb.appendChild(createOverviewDeviceThumbnail(item));
 
     const main = document.createElement("div");
     main.className = "ov-device-main";
@@ -8563,22 +8818,66 @@ function renderOverview() {
     nameEl.textContent = item.name;
     nameEl.title = item.name;
 
-    const capsEl = document.createElement("span");
-    capsEl.className = "ov-device-caps";
-    capsEl.textContent = item.caps.slice(0, 2).join(" · ");
+    const connEl = document.createElement("div");
+    connEl.className = "ov-device-conn";
+    const connDot = document.createElement("span");
+    connDot.className = item.connLevel === "warn" ? "ov-device-conn-dot is-warn" : "ov-device-conn-dot is-ok";
+    connDot.setAttribute("aria-hidden", "true");
+    const connTxt = document.createElement("span");
+    connTxt.textContent = item.connText || t("ov_stat_connected");
+    connEl.append(connDot, connTxt);
 
-    const statusEl = document.createElement("span");
-    statusEl.className = "ov-device-status num-readout";
-    statusEl.textContent = snap.compactMode ? item.compactMetric : item.statusText;
+    const statusEl = document.createElement("div");
+    statusEl.className = "ov-device-metrics ov-device-status num-readout";
+    if (snap.compactMode) {
+      statusEl.textContent = item.compactMetric;
+    } else {
+      const metrics = Array.isArray(item.metrics) && item.metrics.length
+        ? item.metrics
+        : [{ icon: null, text: item.statusText }];
+      metrics.forEach((m, mIdx) => {
+        if (mIdx > 0) {
+          const sep = document.createElement("span");
+          sep.className = "ov-metric-sep";
+          sep.setAttribute("aria-hidden", "true");
+          statusEl.appendChild(sep);
+        }
+        const chip = document.createElement("span");
+        chip.className = "ov-metric-chip";
+        if (m.icon) {
+          chip.appendChild(createMetricIconSvg(m.icon));
+        }
+        const txt = document.createElement("span");
+        txt.textContent = m.text;
+        chip.appendChild(txt);
+        statusEl.appendChild(chip);
+      });
+    }
 
-    main.append(nameEl, capsEl, statusEl);
+    main.append(nameEl, connEl, statusEl);
 
     const actionWrap = document.createElement("div");
     actionWrap.className = "ov-device-action";
     const cfgBtn = document.createElement("button");
     cfgBtn.type = "button";
-    cfgBtn.className = "cc-btn cc-btn-outline";
-    cfgBtn.textContent = t("cc_configure_btn");
+    cfgBtn.className = "cc-btn cc-btn-outline ov-device-btn";
+    const cfgLbl = document.createElement("span");
+    cfgLbl.textContent = t("cc_configure_btn");
+    const chevSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevSvg.setAttribute("class", "ov-chevron-ico");
+    chevSvg.setAttribute("viewBox", "0 0 16 16");
+    chevSvg.setAttribute("width", "14");
+    chevSvg.setAttribute("height", "14");
+    chevSvg.setAttribute("fill", "none");
+    chevSvg.setAttribute("stroke", "currentColor");
+    chevSvg.setAttribute("stroke-width", "1.8");
+    chevSvg.setAttribute("stroke-linecap", "round");
+    chevSvg.setAttribute("stroke-linejoin", "round");
+    chevSvg.setAttribute("aria-hidden", "true");
+    const chevPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    chevPath.setAttribute("d", "M6 3.5l4.5 4.5L6 12.5");
+    chevSvg.appendChild(chevPath);
+    cfgBtn.append(cfgLbl, chevSvg);
     cfgBtn.setAttribute("aria-label", `${t("cc_configure_btn")} ${item.name}`);
     cfgBtn.addEventListener("click", () => {
       navigateRoute(item.route, {
@@ -9150,6 +9449,16 @@ function wireControlCenterControls() {
     });
   }
 
+  const ovProfileSel = $("ovProfileSelect");
+  if (ovProfileSel) {
+    ovProfileSel.addEventListener("change", () => {
+      const idx = Number(ovProfileSel.value);
+      if (Number.isInteger(idx) && idx >= 0 && idx <= 2) {
+        selectProfileBank(idx);
+      }
+    });
+  }
+
   const ovMicBtn = $("ovMicMuteBtn");
   if (ovMicBtn) {
     ovMicBtn.addEventListener("click", () => performToggleMicMute(ovMicBtn));
@@ -9160,6 +9469,7 @@ function wireControlCenterControls() {
   if (ovBrightSlider) {
     ovBrightSlider.addEventListener("input", () => {
       const val = Math.max(0, Math.min(100, Number(ovBrightSlider.value) || 0));
+      ovBrightSlider.style.setProperty("--slider-pct", `${val}%`);
       if (ovBrightVal) ovBrightVal.textContent = `${val}%`;
       if (!isTufDraftDirty()) {
         state.kb.brightness = val;
