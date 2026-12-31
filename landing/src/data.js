@@ -1,7 +1,7 @@
 // All static content and translations live at module level (no re-creation on render).
-// Facts verified against DeviceHUB v2.0.0 (4.5 MB release binary, 249 unit tests, 73 Tauri IPC commands, 978 i18n keys).
+// Facts verified against DeviceHUB v2.0.1 (4.7 MB release binary, 249 unit tests, 73 Tauri IPC commands, 1001 i18n keys).
 
-export const VERSION = "2.0.0";
+export const VERSION = "2.0.1";
 export const REPO = "https://github.com/FafuckTuf/DeviceHUB";
 export const RELEASES_ALL = `${REPO}/releases`;
 export const LATEST_RELEASE_API = "https://api.github.com/repos/FafuckTuf/DeviceHUB/releases/latest";
@@ -71,8 +71,8 @@ export const COPY = {
     ctaPrimary: "Download for Windows",
     hero: {
       titleLines: ["Calm Control Center", "for RGB, audio and", "devices in 4.5 MB"],
-      sub: "DeviceHUB v2.0.0 brings a 7-section Device Control Center, in-window Compact Mode and safe-write confirmations across Windows, Linux and macOS — with per-game profiles, per-app audio, DDC/CI monitors, 8000 Hz tester, GPU overlay and Xbox 360 / DS4 emulation.",
-      proof: "v2.0.0 · GPL-3.0 · 249 tests · 73 IPC commands · 978 i18n keys · Zero telemetry",
+      sub: "DeviceHUB v2.0.1 brings a flat matte 7-section Device Control Center, studio device cards, Compact Mode and safe-write confirmations across Windows, Linux and macOS — with per-game profiles, per-app audio, DDC/CI monitors, 8000 Hz tester, GPU overlay and Xbox 360 / DS4 emulation.",
+      proof: "v2.0.1 · GPL-3.0 · 249 tests · 73 IPC commands · 1001 i18n keys · Zero telemetry",
     },
     brandsTitle: "Works with hardware from",
     stats: [
@@ -277,7 +277,7 @@ export const COPY = {
     backHome: "Back to home",
     privacy: {
       title: "Privacy policy",
-      updated: "Last updated: DeviceHUB v2.0.0",
+      updated: "Last updated: DeviceHUB v2.0.1",
       intro: "DeviceHUB runs locally on your PC and never phones home.",
       sections: [
         {
@@ -300,7 +300,7 @@ export const COPY = {
     },
     terms: {
       title: "Terms of use",
-      updated: "Last updated: DeviceHUB v2.0.0",
+      updated: "Last updated: DeviceHUB v2.0.1",
       intro: "DeviceHUB is free and open source software licensed under GPL 3.0 only.",
       sections: [
         {
@@ -346,8 +346,8 @@ export const COPY = {
     ctaPrimary: "Завантажити для Windows",
     hero: {
       titleLines: ["Спокійний центр", "керування RGB, аудіо", "та пристроями в 4.5 МБ"],
-      sub: "DeviceHUB v2.0.0 поєднує 7-роздільний Device Control Center, вбудований Compact Mode і захист від випадкового запису на Windows, Linux і macOS — автопрофілі ігор, мікшер програм, DDC/CI, тестер 8000 Гц, оверлей GPU та емуляцію Xbox 360 / DS4.",
-      proof: "v2.0.0 · GPL-3.0 · 249 тестів · 73 IPC-команди · 978 ключів i18n · Нуль телеметрії",
+      sub: "DeviceHUB v2.0.1 поєднує матовий 7-роздільний Device Control Center, студійні рендери пристроїв, Compact Mode і захист від випадкового запису на Windows, Linux і macOS — автопрофілі ігор, мікшер програм, DDC/CI, тестер 8000 Гц, оверлей GPU та емуляцію Xbox 360 / DS4.",
+      proof: "v2.0.1 · GPL-3.0 · 249 тестів · 73 IPC-команди · 1001 ключ i18n · Нуль телеметрії",
     },
     brandsTitle: "Працює з обладнанням від",
     stats: [
@@ -552,7 +552,7 @@ export const COPY = {
     backHome: "На головну",
     privacy: {
       title: "Політика приватності",
-      updated: "Оновлено: DeviceHUB v2.0.0",
+      updated: "Оновлено: DeviceHUB v2.0.1",
       intro: "DeviceHUB працює локально на вашому ПК і нікуди не надсилає дані.",
       sections: [
         {
@@ -575,7 +575,7 @@ export const COPY = {
     },
     terms: {
       title: "Умови використання",
-      updated: "Оновлено: DeviceHUB v2.0.0",
+      updated: "Оновлено: DeviceHUB v2.0.1",
       intro: "DeviceHUB є вільним програмним забезпеченням з відкритим кодом під ліцензією тільки GPL 3.0.",
       sections: [
         {
@@ -621,8 +621,8 @@ export const COPY = {
     ctaPrimary: "Скачать для Windows",
     hero: {
       titleLines: ["Спокойный центр", "управления RGB, аудио", "и устройствами в 4.5 МБ"],
-      sub: "DeviceHUB v2.0.0 объединяет 7-раздельный Device Control Center, встроенный Compact Mode и подтверждение записи на Windows, Linux и macOS — автопрофили игр, микшер приложений, DDC/CI, тестер 8000 Гц, оверлей GPU и эмуляцию Xbox 360 / DS4.",
-      proof: "v2.0.0 · GPL-3.0 · 249 тестов · 73 IPC-команды · 978 ключей i18n · Ноль телеметрии",
+      sub: "DeviceHUB v2.0.1 объединяет матовый 7-раздельный Device Control Center, студийные рендеры устройств, Compact Mode и подтверждение записи на Windows, Linux и macOS — автопрофили игр, микшер приложений, DDC/CI, тестер 8000 Гц, оверлей GPU и эмуляцию Xbox 360 / DS4.",
+      proof: "v2.0.1 · GPL-3.0 · 249 тестов · 73 IPC-команды · 1001 ключ i18n · Ноль телеметрии",
     },
     brandsTitle: "Работает с оборудованием от",
     stats: [
@@ -827,7 +827,7 @@ export const COPY = {
     backHome: "На главную",
     privacy: {
       title: "Политика конфиденциальности",
-      updated: "Обновлено: DeviceHUB v2.0.0",
+      updated: "Обновлено: DeviceHUB v2.0.1",
       intro: "DeviceHUB работает локально на вашем ПК и никуда не отправляет данные.",
       sections: [
         {
@@ -850,7 +850,7 @@ export const COPY = {
     },
     terms: {
       title: "Условия использования",
-      updated: "Обновлено: DeviceHUB v2.0.0",
+      updated: "Обновлено: DeviceHUB v2.0.1",
       intro: "DeviceHUB является свободным программным обеспечением с открытым кодом под лицензией только GPL-3.0.",
       sections: [
         {

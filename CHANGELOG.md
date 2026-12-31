@@ -5,6 +5,19 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2027-01-01
+
+### Changed & Polished
+- **Reference-Aligned Flat Matte Overview & Sidebar**:
+  - Replaced nested card wrappers on Overview (`Your devices`, `Quick controls`, bottom summary bar) with an open matte graphite canvas (`#151516`) and crisp `1px` structural hairline dividers (`#262628`).
+  - Grouped all 7 sidebar sections cleanly at top with uniform `18px` outline icons (Home, Display, RGB Triad, Audio, Gamepad, Flask, Settings), warm accent highlight bar, and quick profile selector pill in the Overview header.
+  - Added compact studio-lit dark device product renders (`mouse.jpg`, `tuf.jpg`, `earbuds.jpg`, `gamepad.jpg` — `21.6 KB` total) with seamless radial edge blending alongside studio-shaded SVG fallbacks for other peripherals.
+  - Upgraded Overview Quick controls with a pill-style `Microphone` toggle switch, custom filled accent `RGB brightness` slider, solid accessible `Sync lighting` CTA (`#C7500F` / `#FFFFFF`, `4.58:1` WCAG AA contrast), and hairline-divided bottom `Active profile | RGB | Power plan` footer bar.
+- **UI & Defensive Fixes**:
+  - Fixed CSS specificity so the mobile navigation drawer button stays hidden on desktop viewports (`>= 640px`).
+  - Added `Array.isArray(...)` guards across audio device rendering paths to prevent crashes on empty/null payloads.
+  - Expanded 3-language localization parity to **1001 / 1001 / 1001** keys across `en`, `uk`, and `ru`.
+
 ## [2.0.0] - 2026-12-31
 
 ### Added
