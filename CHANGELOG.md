@@ -5,6 +5,15 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.3] - 2027-01-01
+
+### Fixed
+- **A4Tech Bloody A70 (`09DA:1BDD`) DPI Jump-Back to `3200` & Polling Rate Preservation**:
+  - Removed the invalid `0x05` (`oscarInfo`) fallback from `BloodyController::read_settings_on_device()` — on Bloody 7 (`0xFF30` 72-byte) firmware, `07 05` returns Oscar flash bounds rather than DPI/stage, which clamped `bytes[8]` to stage 5 (`3200 DPI`), falsely marked `"Live"`, and immediately snapped the UI back to `3200` right after `0x0D` successfully applied `800 DPI`.
+  - Added verified `OpenMouse-Project` Flash Sector `0xE0` (`0x2F` safe read-modify-write + `0x20` unlock/lock + `0xA4A4A4A4` commit + `0x13` reset) and Bloody 7 Flash Page `0x1F` (`0x25` unlock + `0x02` page `0x1F` reader) alongside `50ms` settle delays after `0x0A` save.
+  - Added a disconnect-cleared session cache (`BloodyAppliedCache` with `live_ram_override`) so write-only `0x0D` / partial-readback Bloody mice preserve the exact applied DPI stage and polling rate across refreshes and background polls, and changing polling rate no longer resets DPI or stage count.
+  - Marked Bloody stage-tab selection as dirty in `ui/app.js` and passed `preserveDirty: true` on background polls/tab switches so active edits are never overwritten mid-interaction.
+
 ## [2.1.2] - 2027-01-01
 
 ### Fixed

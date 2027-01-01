@@ -1263,7 +1263,7 @@ function setActiveTab(target, options = {}) {
     }
     if (tasks.length) Promise.allSettled(tasks);
   } else if (target === "bloody") {
-    const tasks = [loadBloodyStatus()];
+    const tasks = [loadBloodyStatus({ preserveDirty: true })];
     if (!state.winMouseLoadedOnce && state.capabilities?.pointerSettings?.kind === "writable") {
       tasks.push(loadWindowsMouseSettings());
     }
@@ -3227,6 +3227,13 @@ function syncBloodyApplyButtonsState() {
   if (pollBtn) pollBtn.disabled = !connected || !hasPollingSelection || reqCoord.isPending("bloody-polling");
 }
 
+function selectBloodyStageTab(nextIdx) {
+  state.bloodyDraft.activeStage = nextIdx;
+  state.bloodyDraft.dpiDirty = true;
+  setInlineNotice($("bloodyDpiQuantizeNote"), "", "hidden");
+  renderBloodyDpiControls();
+}
+
 function renderBloodyDpiControls() {
   const { min, max, step } = getBloodyBounds();
   const draft = state.bloodyDraft;
@@ -3244,11 +3251,7 @@ function renderBloodyDpiControls() {
   const countSel = $("bloodyStageCountSelect");
   if (countSel) countSel.value = String(draft.stages.length);
 
-  renderDpiStageTabs($("bloodyStageTabs"), draft.stages, activeIdx, (nextIdx) => {
-    state.bloodyDraft.activeStage = nextIdx;
-    setInlineNotice($("bloodyDpiQuantizeNote"), "", "hidden");
-    renderBloodyDpiControls();
-  });
+  renderDpiStageTabs($("bloodyStageTabs"), draft.stages, activeIdx, selectBloodyStageTab);
 
   const slider = $("bloodyDpiSlider");
   const input = $("bloodyDpiInput");
@@ -3308,16 +3311,22 @@ function renderBloodyUI(st, options = {}) {
   }
 
   const { min, max, step } = getBloodyBounds();
-  const serverStages =
-    Array.isArray(st.dpi_stages) && st.dpi_stages.length
-      ? st.dpi_stages.slice(0, 5).map((v) => quantizeDpiValue(v, min, max, step))
-      : [...DEFAULT_BLOODY_STAGES];
+  const hasServerStages = Array.isArray(st.dpi_stages) && st.dpi_stages.length > 0;
+  const serverStages = hasServerStages
+    ? st.dpi_stages.slice(0, 5).map((v) => quantizeDpiValue(v, min, max, step))
+    : [...DEFAULT_BLOODY_STAGES];
   const serverActive =
     typeof st.active_stage === "number" &&
     st.active_stage >= 0 &&
     st.active_stage < serverStages.length
       ? st.active_stage
       : 0;
+  if (typeof st.current_dpi === "number") {
+    const quantizedCurrent = quantizeDpiValue(st.current_dpi, min, max, step);
+    if (!hasServerStages || serverStages[serverActive] !== quantizedCurrent) {
+      serverStages[serverActive] = quantizedCurrent;
+    }
+  }
   const serverPolling = typeof st.polling_rate_hz === "number" ? st.polling_rate_hz : null;
 
   if (!preserveDirty || !state.bloodyDraft.dpiDirty || !state.bloodyDraft.initialized) {
@@ -3333,11 +3342,11 @@ function renderBloodyUI(st, options = {}) {
   renderBloodyDpiControls();
 }
 
-async function loadBloodyStatus() {
+async function loadBloodyStatus(options = {}) {
   lastBloodyPollAt = Date.now();
   try {
     const st = await invoke("get_bloody_status");
-    renderBloodyUI(st);
+    renderBloodyUI(st, { preserveDirty: Boolean(options.preserveDirty) });
     setInlineNotice($("bloodyDpiErrorNotice"), "", "hidden");
     renderOverview();
     renderUnifiedDevicesInventory();
@@ -3346,7 +3355,7 @@ async function loadBloodyStatus() {
   }
 }
 
-$("btnRefreshBloody").addEventListener("click", loadBloodyStatus);
+$("btnRefreshBloody").addEventListener("click", () => loadBloodyStatus({ preserveDirty: false }));
 
 document.querySelectorAll("#bloodyBrightGroup button").forEach((btn) => {
   btn.addEventListener("click", async () => {
@@ -3386,11 +3395,12 @@ bindDpiSliderAndInput({
   onDpiChange: (val) => {
     state.bloodyDraft.stages[state.bloodyDraft.activeStage] = val;
     state.bloodyDraft.dpiDirty = true;
-    renderDpiStageTabs($("bloodyStageTabs"), state.bloodyDraft.stages, state.bloodyDraft.activeStage, (nextIdx) => {
-      state.bloodyDraft.activeStage = nextIdx;
-      setInlineNotice($("bloodyDpiQuantizeNote"), "", "hidden");
-      renderBloodyDpiControls();
-    });
+    renderDpiStageTabs(
+      $("bloodyStageTabs"),
+      state.bloodyDraft.stages,
+      state.bloodyDraft.activeStage,
+      selectBloodyStageTab
+    );
   },
 });
 
@@ -3428,8 +3438,17 @@ if ($("btnApplyBloodyDpi")) {
       renderBloodyUI(nextSt);
       renderOverview();
       renderUnifiedDevicesInventory();
+      const nextStStages = Array.isArray(nextSt?.dpi_stages) ? nextSt.dpi_stages : [];
+      const nextStActive =
+        typeof nextSt?.active_stage === "number" &&
+        nextSt.active_stage >= 0 &&
+        nextSt.active_stage < nextStStages.length
+          ? nextSt.active_stage
+          : 0;
       const appliedDpi =
-        nextSt?.current_dpi ?? state.bloodyDraft.stages[state.bloodyDraft.activeStage];
+        nextSt?.current_dpi ??
+        (nextStStages.length ? nextStStages[nextStActive] : null) ??
+        state.bloodyDraft.stages[state.bloodyDraft.activeStage];
       showToast(t("toast_bloody_dpi_applied", { dpi: appliedDpi }));
     } catch (err) {
       reqCoord.complete(
@@ -6544,8 +6563,20 @@ function syncPresenceUI(presence) {
   }
   if (Boolean(prev.bloody_connected) !== Boolean(presence.bloody_connected)) {
     reqCoord.bumpGeneration("bloody");
+    reqCoord.bumpGeneration("bloody-dpi");
+    reqCoord.bumpGeneration("bloody-polling");
     if (presence.bloody_connected) {
-      loadBloodyStatus().catch(() => {});
+      loadBloodyStatus({ preserveDirty: false }).catch(() => {});
+    } else {
+      state.bloodyDraft.dpiDirty = false;
+      state.bloodyDraft.pollingDirty = false;
+      state.bloodyDraft.initialized = false;
+      if (state.bloodyStatus) {
+        state.bloodyStatus.connected = false;
+        $("badgeBloody").textContent = t("bloody_disconnected");
+        $("badgeBloody").classList.remove("online");
+      }
+      syncBloodyApplyButtonsState();
     }
   }
 
@@ -8533,7 +8564,7 @@ async function pollPresence() {
       now - lastBloodyPollAt >= 10000
     ) {
       lastBloodyPollAt = now;
-      loadBloodyStatus().catch(() => {});
+      loadBloodyStatus({ preserveDirty: true }).catch(() => {});
     }
   } catch (_) {
     // Ignore transient polling failures
@@ -9340,11 +9371,18 @@ function collectFamiliarDevices() {
 
   if (state.presence?.bloody_connected) {
     const st = state.bloodyStatus;
+    const bloodyStages = Array.isArray(st?.dpi_stages) ? st.dpi_stages : [];
+    const bloodyActiveIdx =
+      typeof st?.active_stage === "number" &&
+      st.active_stage >= 0 &&
+      st.active_stage < bloodyStages.length
+        ? st.active_stage
+        : 0;
     const bloodyDpi =
       typeof st?.current_dpi === "number"
         ? st.current_dpi
-        : Array.isArray(st?.dpi_stages) && st.dpi_stages.length
-          ? st.dpi_stages[st.active_stage ?? 0]
+        : bloodyStages.length
+          ? bloodyStages[bloodyActiveIdx]
           : null;
     const bloodyHz = typeof st?.polling_rate_hz === "number" ? st.polling_rate_hz : null;
     const bloodyPct =
