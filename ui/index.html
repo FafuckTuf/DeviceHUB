@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0c0d10" />
+  <meta name="theme-color" content="#151516" />
   <title data-i18n="app_title">DeviceHUB — RGB &amp; Peripheral Control</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body data-shell="control-center">
   <a class="cc-skip-link" href="#ccMainWorkspace" data-i18n="cc_skip_to_content">Skip to main content</a>
   <div class="fusion-shell">
     <!-- TOP BAR -->
@@ -217,7 +217,7 @@
       </div>
 
       <!-- TAB 0: CONTROL CENTER OVERVIEW (FULL & COMPACT) -->
-      <section class="tab-panel" id="tab-overview" role="region" aria-labelledby="ovPageTitle">
+      <section class="tab-panel active" id="tab-overview" role="region" aria-labelledby="ovPageTitle">
         <div class="ov-header">
           <div class="ov-header-left">
             <button type="button" class="cc-btn cc-btn-ghost cc-mobile-nav-btn" id="btnOpenNavDrawer" aria-label="Open navigation menu" data-i18n-aria-label="cc_nav_open_aria">
@@ -449,7 +449,7 @@
         </div>
       </section>
       <!-- TAB 1: KEYBOARD (3-COLUMN STUDIO) -->
-      <section class="tab-panel active" id="tab-keyboard" role="tabpanel" aria-labelledby="tileTuf">
+      <section class="tab-panel" id="tab-keyboard" role="tabpanel" aria-labelledby="tileTuf">
         <div class="fusion-grid">
           <!-- LEFT: EFFECT LIST -->
           <aside class="fusion-panel effects-col">

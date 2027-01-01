@@ -761,14 +761,19 @@ impl AttackSharkController {
         payload: &[u8],
         trimmed_len: Option<usize>,
     ) -> Result<(), String> {
-        // 1) Try descriptor-trimmed length first (Windows HidD_SetFeature requires exact descriptor size)
-        if let Some(tlen) = trimmed_len {
-            if tlen <= payload.len() && dev.send_feature_report(&payload[..tlen]).is_ok() {
-                return Ok(());
+        // 1) Try full vendor payload length first (Windows X11 wireless descriptors use 56 / 15 / 9 bytes)
+        match dev.send_feature_report(payload) {
+            Ok(()) => Ok(()),
+            Err(full_err) => {
+                // 2) Fallback to descriptor-trimmed length (some wired descriptors use 52 / 13 / 7 bytes)
+                if let Some(tlen) = trimmed_len {
+                    if tlen < payload.len() && dev.send_feature_report(&payload[..tlen]).is_ok() {
+                        return Ok(());
+                    }
+                }
+                Err(full_err.to_string())
             }
         }
-        // 2) Try full vendor payload length
-        dev.send_feature_report(payload).map_err(|e| e.to_string())
     }
 
     /// Sends a Feature Report using the cached working collection path first, falling back
@@ -898,109 +903,128 @@ impl AttackSharkController {
         grant[3] = 0x00;
         grant[4] = param;
 
-        let mut sent_grant_len = None;
-        let mut last_grant_err = String::new();
-        for grant_len in [7usize, GRANT_LEN] {
-            match dev.send_feature_report(&grant[..grant_len]) {
-                Ok(()) => {
-                    sent_grant_len = Some(grant_len);
-                    break;
-                }
-                Err(e) => {
-                    last_grant_err = e.to_string();
-                }
-            }
-        }
-        let sent_len = sent_grant_len
-            .ok_or_else(|| format!("Grant SET_FEATURE 0xA0 failed: {last_grant_err}"))?;
-
-        let ack_lens = if sent_len == 7 {
-            [7usize, GRANT_LEN]
-        } else {
-            [GRANT_LEN, 7usize]
-        };
-        let mut granted = false;
-        for _ in 0..8 {
-            thread::sleep(Duration::from_millis(40));
-            for ack_len in ack_lens {
-                let mut grant_resp = [0u8; GRANT_LEN];
-                grant_resp[0] = RID_READ;
-                if let Ok(n) = dev.get_feature_report(&mut grant_resp[..ack_len]) {
-                    if n >= 2 && grant_resp[0] == RID_READ && grant_resp[1] == 0x01 {
-                        granted = true;
-                    }
-                    break;
-                }
-            }
-            if granted {
-                break;
-            }
-        }
-        if !granted {
-            log::debug!(
-                "Grant GET_FEATURE 0xA0 did not return 0x01 ack for 0x{rid:02X} within 320ms; attempting read anyway"
-            );
-        }
-
         let mut try_lens = Vec::with_capacity(2);
+        // Full vendor report length (56 / 15 / 9) matches Windows HID descriptors; trimmed (52 / 13 / 7) is fallback.
+        try_lens.push(len);
         if let Some(trimmed) = descriptor_trimmed_len(rid) {
             if trimmed < len {
                 try_lens.push(trimmed);
             }
         }
-        try_lens.push(len);
 
         let mut last_err = format!("GET_FEATURE 0x{rid:02X} failed");
-        for try_len in try_lens {
-            let mut payload = vec![0u8; try_len];
-            payload[0] = rid;
-            match dev.get_feature_report(&mut payload) {
-                Ok(read) => {
-                    if read < 4 {
-                        last_err =
-                            format!("Short read for 0x{rid:02X}: got {read}/{try_len} bytes");
-                        continue;
+        // Wireless 2.4GHz X11 dongles often need a second 0xA0 grant after waking/priming the RF buffer.
+        for attempt in 0..3 {
+            let mut sent_grant_len = None;
+            let mut last_grant_err = String::new();
+            for grant_len in [GRANT_LEN, 7usize] {
+                match dev.send_feature_report(&grant[..grant_len]) {
+                    Ok(()) => {
+                        sent_grant_len = Some(grant_len);
+                        break;
                     }
-                    if payload[0] != rid {
-                        last_err = format!(
-                            "Unexpected report ID for 0x{rid:02X}: got 0x{:02X}",
-                            payload[0]
-                        );
-                        continue;
+                    Err(e) => {
+                        last_grant_err = e.to_string();
                     }
-                    // Zero-pad if descriptor returned trimmed transfer size (e.g. 52 vs 56, 13 vs 15, 7 vs 9)
-                    payload.truncate(read);
-                    payload.resize(len, 0);
-                    return Ok(payload);
-                }
-                Err(e) => {
-                    last_err = format!("GET_FEATURE 0x{rid:02X} ({try_len}B) failed: {e}");
                 }
             }
+            let sent_len = match sent_grant_len {
+                Some(n) => n,
+                None => {
+                    last_err = format!("Grant SET_FEATURE 0xA0 failed: {last_grant_err}");
+                    continue;
+                }
+            };
+
+            let ack_lens = if sent_len == GRANT_LEN {
+                [GRANT_LEN, 7usize]
+            } else {
+                [7usize, GRANT_LEN]
+            };
+            let mut granted = false;
+            for _ in 0..8 {
+                thread::sleep(Duration::from_millis(40));
+                for ack_len in ack_lens {
+                    let mut grant_resp = [0u8; GRANT_LEN];
+                    grant_resp[0] = RID_READ;
+                    if let Ok(n) = dev.get_feature_report(&mut grant_resp[..ack_len]) {
+                        if n >= 2 && grant_resp[0] == RID_READ && grant_resp[1] == 0x01 {
+                            granted = true;
+                        }
+                        break;
+                    }
+                }
+                if granted {
+                    break;
+                }
+            }
+            if !granted {
+                log::debug!(
+                    "Grant GET_FEATURE 0xA0 did not return 0x01 ack for 0x{rid:02X} (attempt {})",
+                    attempt + 1
+                );
+                thread::sleep(Duration::from_millis(80));
+            }
+
+            for &try_len in &try_lens {
+                let mut payload = vec![0u8; try_len];
+                payload[0] = rid;
+                match dev.get_feature_report(&mut payload) {
+                    Ok(read) => {
+                        if read < 4 {
+                            last_err =
+                                format!("Short read for 0x{rid:02X}: got {read}/{try_len} bytes");
+                            continue;
+                        }
+                        if payload[0] != rid {
+                            last_err = format!(
+                                "Unexpected report ID for 0x{rid:02X}: got 0x{:02X}",
+                                payload[0]
+                            );
+                            continue;
+                        }
+                        payload.truncate(read);
+                        payload.resize(len, 0);
+                        return Ok(payload);
+                    }
+                    Err(e) => {
+                        last_err = format!("GET_FEATURE 0x{rid:02X} ({try_len}B) failed: {e}");
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(60));
         }
 
         Err(last_err)
+    }
+
+    fn read_active_profile_internal(dev: &HidDevice) -> u8 {
+        match Self::read_feature_with_grant(dev, 0x0C, 10, 0) {
+            Ok(raw) if raw.len() >= 3 && (1..=5).contains(&raw[2]) => raw[2],
+            _ => 1,
+        }
     }
 
     /// Reads only the hardware sub-reports that succeed and pass validation, leaving failed reads as `None`.
     pub fn read_status_partial(&self) -> PartialMouseStatus {
         let res = with_hid_cache(|cache| {
             let (dev, conn_mode) = Self::open_feature_device_cached(cache)?;
-            let dpi = match Self::read_dpi_internal(&dev) {
+            let active_profile = Self::read_active_profile_internal(&dev);
+            let dpi = match Self::read_dpi_internal(&dev, active_profile) {
                 Ok(v) => Some(v),
                 Err(e) => {
                     log::warn!("Attack Shark read_dpi failed: {e}");
                     None
                 }
             };
-            let lighting = match Self::read_lighting_internal(&dev) {
+            let lighting = match Self::read_lighting_internal(&dev, active_profile) {
                 Ok(v) => Some(v),
                 Err(e) => {
                     log::warn!("Attack Shark read_lighting failed: {e}");
                     None
                 }
             };
-            let polling_rate_hz = match Self::read_polling_internal(&dev) {
+            let polling_rate_hz = match Self::read_polling_internal(&dev, active_profile) {
                 Ok(v) => Some(v),
                 Err(e) => {
                     log::warn!("Attack Shark read_polling failed: {e}");
@@ -1078,13 +1102,13 @@ impl AttackSharkController {
         self.read_status_with_fallback(&MouseStatus::default()).0
     }
 
-    fn read_dpi_internal(dev: &HidDevice) -> Result<MouseDpiConfig, String> {
-        let raw = Self::read_feature_with_grant(dev, RID_DPI, DPI_LEN, 1)?;
+    fn read_dpi_internal(dev: &HidDevice, profile: u8) -> Result<MouseDpiConfig, String> {
+        let raw = Self::read_feature_with_grant(dev, RID_DPI, DPI_LEN, profile.clamp(1, 5))?;
         parse_dpi_response(&raw)
     }
 
-    fn read_lighting_internal(dev: &HidDevice) -> Result<MouseLightingConfig, String> {
-        let raw = Self::read_feature_with_grant(dev, RID_LIGHT, LIGHT_LEN, 1)?;
+    fn read_lighting_internal(dev: &HidDevice, profile: u8) -> Result<MouseLightingConfig, String> {
+        let raw = Self::read_feature_with_grant(dev, RID_LIGHT, LIGHT_LEN, profile.clamp(1, 5))?;
         let mode = byte_to_light_mode(raw[3] >> 4);
         let led_speed = (raw[4] & 0x0F).clamp(1, 5);
         let brightness = (raw[5] & 0x0F).clamp(1, 8);
@@ -1104,8 +1128,8 @@ impl AttackSharkController {
         })
     }
 
-    fn read_polling_internal(dev: &HidDevice) -> Result<u16, String> {
-        let raw = Self::read_feature_with_grant(dev, RID_POLL, POLL_LEN, 1)?;
+    fn read_polling_internal(dev: &HidDevice, profile: u8) -> Result<u16, String> {
+        let raw = Self::read_feature_with_grant(dev, RID_POLL, POLL_LEN, profile.clamp(1, 5))?;
         parse_polling_response(&raw)
     }
 
@@ -1134,21 +1158,38 @@ impl AttackSharkController {
         (None, None)
     }
 
-    /// Opens ALL vendor-defined HID collections on interface 2 of the Attack Shark dongle
-    /// (Windows splits MI_02 into separate COL01..COL04 handles; Report 0x03 interrupt-IN
-    /// events may arrive on a different collection than Feature Reports).
+    /// Opens Interrupt-IN event HID collections on interface 2 of the Attack Shark dongle.
+    ///
+    /// On Windows, MI_02 splits into Col01..Col04:
+    /// - `usage_page == 0x000A` (Col03) carries Report 0x03 Interrupt-IN events (DPI cycle `0x10`,
+    ///   battery `0x40/0x41`, profile change `0x80`).
+    /// - `usage_page == 0x000B` (Col04) is Feature-Report-only; calling `read_timeout` on it
+    ///   immediately returns Windows error `0x000006F8` and must NEVER be included here.
     pub fn open_all_vendor_collections() -> Vec<HidDevice> {
         with_hid_cache(|cache| {
             if let Err(e) = cache.api.refresh_devices() {
                 log::debug!("Attack Shark HID refresh_devices failed: {e}");
             }
+            let candidates = sorted_candidates(&cache.api);
+            let mut primary = Vec::new();
+            for info in &candidates {
+                if info.interface_number() == 2 && info.usage_page() == 0x000A {
+                    if let Ok(dev) = info.open_device(&cache.api) {
+                        primary.push(dev);
+                    }
+                }
+            }
+            if !primary.is_empty() {
+                return Ok(primary);
+            }
+
             let mut out = Vec::new();
-            for info in sorted_candidates(&cache.api) {
-                if info.interface_number() == 2
-                    || info.usage_page() >= 0xFF00
-                    || info.usage_page() == 0x000A
-                    || info.usage_page() == 0x000B
-                {
+            for info in candidates {
+                // Skip Feature-only command collection (0x000B) whose ReadFile always fails with 0x6F8.
+                if info.usage_page() == 0x000B {
+                    continue;
+                }
+                if info.interface_number() == 2 || info.usage_page() >= 0xFF00 {
                     if let Ok(dev) = info.open_device(&cache.api) {
                         out.push(dev);
                     }
@@ -1305,7 +1346,8 @@ impl RgbController for AttackSharkController {
     fn apply_static_color(&self, color: RgbColor) -> Result<(), String> {
         with_hid_cache(|cache| {
             let (dev, _) = Self::open_feature_device_cached(cache)?;
-            let current = Self::read_lighting_internal(&dev).map_err(|e| {
+            let active_profile = Self::read_active_profile_internal(&dev);
+            let current = Self::read_lighting_internal(&dev, active_profile).map_err(|e| {
                 log::warn!(
                     "Attack Shark apply_static_color aborted because reading existing lighting failed (refusing to overwrite user settings): {e}"
                 );

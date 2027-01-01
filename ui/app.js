@@ -2796,6 +2796,9 @@ async function applyMouseDpiFromForm() {
       state.mouseDpiDirty = false;
       renderDpiStages(applied);
       setActiveInGroup("mouseLodGroup", applied.lift_off_distance);
+      renderOverview();
+      renderUnifiedDevicesInventory();
+      syncMouseTileUI();
       if (diffEl) {
         if (diffs.length > 0) {
           diffEl.textContent = diffs

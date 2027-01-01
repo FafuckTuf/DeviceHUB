@@ -1272,16 +1272,18 @@ pub fn run() {
                 log::debug!("Failed to hide initial mouse tray icon: {e}");
             }
 
-            // B4: Thread 1 — Attack Shark HID interrupt-IN battery listener
+            // B4: Thread 1 — Attack Shark HID interrupt-IN battery & DPI listener
             let app_mouse = app.handle().clone();
             thread::spawn(move || {
                 let mut buf = [0u8; 16];
                 let mut last_mouse_info: Option<MouseBatteryInfo> = None;
                 let mut backoff_secs = MOUSE_BACKOFF_MIN_SECS;
+                let mut synced_live_once = false;
 
                 loop {
-                    let devices = AttackSharkController::open_all_vendor_collections();
+                    let mut devices = AttackSharkController::open_all_vendor_collections();
                     if devices.is_empty() {
+                        synced_live_once = false;
                         let disconnected = MouseBatteryInfo {
                             connected: false,
                             percent: None,
@@ -1343,12 +1345,81 @@ pub fn run() {
                         last_mouse_info = Some(initial_connected.mouse);
                     }
 
-                    let timeout_ms = if devices.len() <= 1 { 250 } else { 40 };
                     'poll: loop {
-                        for dev in &devices {
-                            match dev.read_timeout(&mut buf, timeout_ms) {
-                                Ok(0) => continue,
+                        if devices.is_empty() {
+                            break 'poll;
+                        }
+                        let mut idx = 0usize;
+                        while idx < devices.len() {
+                            let timeout_ms = if devices.len() <= 1 { 200 } else { 40 };
+                            match devices[idx].read_timeout(&mut buf, timeout_ms) {
+                                Ok(0) => {
+                                    idx += 1;
+                                    continue;
+                                }
                                 Ok(n) => {
+                                    idx += 1;
+                                    // First packet after connect/wake proves mouse RF link is awake:
+                                    // trigger a one-shot live DPI + polling rate sync so Overview never stays on sleep-stale cache.
+                                    if !synced_live_once && n >= 4 && buf[0] == 0x03 {
+                                        synced_live_once = true;
+                                        let app_wake = app_mouse.clone();
+                                        tauri::async_runtime::spawn_blocking(move || {
+                                            let st = app_wake.state::<AppState>();
+                                            let cached_batt =
+                                                lock_unpoisoned(&st.battery_summary).mouse.clone();
+                                            let saved = lock_unpoisoned(&st.config).mouse.clone();
+                                            let ctrl = AttackSharkController::new();
+                                            let fallback =
+                                                crate::backends::attack_shark::MouseStatus {
+                                                    connected: true,
+                                                    model: ctrl.device_name(),
+                                                    connection_mode: "2.4GHz / USB".into(),
+                                                    polling_rate_hz: saved.polling_rate_hz,
+                                                    battery_percent: cached_batt.percent,
+                                                    battery_state: cached_batt.state.clone(),
+                                                    dpi: saved.dpi,
+                                                    lighting: saved.lighting,
+                                                };
+                                            let partial = ctrl.read_status_partial();
+                                            let (mut live, any_live_read_ok) =
+                                                AttackSharkController::merge_status_with_fallback(
+                                                    &partial,
+                                                    &fallback,
+                                                );
+                                            if live.battery_percent.is_none() {
+                                                live.battery_percent = cached_batt.percent;
+                                                live.battery_state = cached_batt.state;
+                                            }
+                                            if any_live_read_ok {
+                                                let cfg_snapshot = {
+                                                    let mut cfg = lock_unpoisoned(&st.config);
+                                                    if let Some(hz) = partial.polling_rate_hz {
+                                                        cfg.mouse.polling_rate_hz = hz;
+                                                    }
+                                                    if let Some(dpi) = partial.dpi {
+                                                        cfg.mouse.dpi = dpi;
+                                                    }
+                                                    if let Some(lighting) = partial.lighting {
+                                                        cfg.mouse.lighting = lighting;
+                                                    }
+                                                    cfg.clone()
+                                                };
+                                                st.schedule_save(cfg_snapshot);
+                                                let resp = crate::commands::MouseStatusResponse {
+                                                    status: live,
+                                                    from_cache: false,
+                                                };
+                                                if let Err(e) =
+                                                    app_wake.emit("mouse-status-changed", &resp)
+                                                {
+                                                    log::debug!(
+                                                        "Failed to emit mouse-status-changed (wake sync): {e}"
+                                                    );
+                                                }
+                                            }
+                                        });
+                                    }
                                     if let Some((pct, state_str)) =
                                         AttackSharkController::parse_battery_event(&buf[..n])
                                     {
@@ -1488,9 +1559,12 @@ pub fn run() {
                                 }
                                 Err(e) => {
                                     log::debug!(
-                                        "Attack Shark HID read_timeout failed (re-scanning): {e}"
+                                        "Attack Shark HID read_timeout failed on handle {idx} (dropping handle): {e}"
                                     );
-                                    break 'poll;
+                                    devices.swap_remove(idx);
+                                    if devices.is_empty() {
+                                        break 'poll;
+                                    }
                                 }
                             }
                         }

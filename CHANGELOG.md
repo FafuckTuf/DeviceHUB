@@ -5,6 +5,15 @@ All notable changes to **DeviceHUB** (formerly **ASUSlightHub**) are documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.2] - 2027-01-01
+
+### Fixed
+- **Live Hardware Attack Shark X11 Event Loop & Grant Retry (Verified on Physical `1D57:FA60`)**:
+  - Excluded Feature-Report-only `Col04` (`usage_page == 0x000B`) from Interrupt-IN `read_timeout` polling (`ReadFile` error `0x000006F8` previously broke the listener loop on every pass and dropped physical DPI button `03 55 10` events); locked Interrupt-IN polling directly onto `Col03` (`interface 2, usage_page 0x000A`).
+  - Fixed Windows Feature Report grant & transfer sizes (`0xA0` = 8B, `0x04` = 56B, `0x06` = 9B, `0x05` = 15B first, with trimmed fallback) and added a 3-attempt grant retry + active profile query (`0x0C`) + wake-on-first-event live status sync for 2.4 GHz RF sleep recovery.
+- **Zero Startup Design Flash**:
+  - Set `data-shell="control-center"` and active `#tab-overview` directly in static `ui/index.html` so the legacy topbar/keyboard layout never flashes on startup.
+
 ## [2.1.1] - 2027-01-01
 
 ### Fixed
